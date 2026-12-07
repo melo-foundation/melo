@@ -341,6 +341,24 @@ private slots:
         QCOMPARE(ids(s.playAllTracks(false)), QStringList{"t2"});
         QCOMPARE(ids(s.allTracks()).size(), 4);   // Settings' Download all ignores the filter
     }
+    // Add to playlist lists every playlist whatever the Library filter holds
+    void allPlaylistsIgnoresTheFilter() {
+        LibraryStore s(sidecar_, settings_);
+        useLocalOrder(s);
+        QJsonObject lib = smallLibrary();
+        QJsonObject road = playlist("p2", {"t2"});
+        road["title"] = QStringLiteral("Road Trip");
+        lib["playlists"] = QJsonArray{playlist("p1", {"t3", "t1"}), road};
+        s.applyLibrary(lib);
+        s.setFilter(QStringLiteral("road"));
+        auto* pl = qobject_cast<JsonRowModel*>(s.playlists());
+        QTRY_COMPARE(pl->count(), 1);
+        const QVariantList all = s.allPlaylists();
+        QCOMPARE(all.size(), 2);
+        QCOMPARE(all[0].toMap()["playlistId"].toString(), QStringLiteral("p1"));
+        QCOMPARE(all[0].toMap()["trackCount"].toInt(), 2);
+        QCOMPARE(all[1].toMap()["title"].toString(), QStringLiteral("Road Trip"));
+    }
     // Local art that is gone falls to the next source, so a moved download
     // folder shows the web thumbnail instead of nothing.
     void missingLocalArtFallsBack() {

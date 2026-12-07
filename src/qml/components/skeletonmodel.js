@@ -10,6 +10,7 @@
 //  4. acceptBatch tells the caller whether another page is needed to
 //     resolve remaining placeholders.
 .pragma library
+.import "count.js" as Count
 
 // kind/year: a YouTube Music album's "Album", "2013"; album/albumId/artists: a
 // YouTube Music song's, artists and artistIds one per line (a ListModel role
@@ -65,7 +66,7 @@ function albumPart(row) {
 function playlistLabel(row, withCount) {
     const parts = [row.kind || "Playlist"]
     if (row.year) parts.push(String(row.year))
-    if (withCount && row.videoCount > 0) parts.push(row.videoCount + " videos")
+    if (withCount && row.videoCount > 0) parts.push(Count.of(row.videoCount, "video"))
     return parts.join(" · ")
 }
 

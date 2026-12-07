@@ -132,6 +132,8 @@ public:
     Q_INVOKABLE bool hasLargeArt(const QString& id) const;
     Q_INVOKABLE bool hasPlaylist(const QString& playlistId) const;
     Q_INVOKABLE QVariantMap playlistMeta(const QString& playlistId) const;
+    // every playlist as { playlistId, title, trackCount }, in the model's order; the Library filter does not apply
+    Q_INVOKABLE QVariantList allPlaylists() const;
     Q_INVOKABLE void createPlaylist(const QString& title, const QString& trackId = {});
     Q_INVOKABLE void removePlaylist(const QString& playlistId);
     Q_INVOKABLE void renamePlaylist(const QString& playlistId, const QString& title);

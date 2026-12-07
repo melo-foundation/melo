@@ -630,6 +630,20 @@ QVariantMap LibraryStore::playlistMeta(const QString& playlistId) const {
     return {};
 }
 
+QVariantList LibraryStore::allPlaylists() const {
+    QVariantList out;
+    out.reserve(rawPlaylists_.size());
+    for (const auto& v : rawPlaylists_) {
+        const QJsonObject p = v.toObject();
+        out.append(QVariantMap{
+            { "playlistId", p["playlistId"].toString() },
+            { "title", p["title"].toString() },
+            { "trackCount", p["trackIds"].toArray().size() },
+        });
+    }
+    return out;
+}
+
 QVariantList LibraryStore::playAllTracks(bool shuffle) const {
     // the tracks as the page lists them: the database's order, and its filter
     QVariantList out;

@@ -1,4 +1,5 @@
 .pragma library
+.import "count.js" as Count
 
 // The Channel view's model: what creator/sections and creator/tab answer,
 // turned into a header, a list of sections and flat display rows. Pure, so
@@ -164,7 +165,7 @@ function itemOf(it, owner) {
         const p = it.playlist
         const show = (p.playlistId || "").startsWith("MPSP")
         const sub = joinDot([p.kind && p.kind !== p.channel ? p.kind : "", p.channel || "",
-                             p.videoCount > 0 ? p.videoCount + " videos" : ""])
+                             p.videoCount > 0 ? Count.of(p.videoCount, "video") : ""])
         return { type: show ? "show" : "playlist", title: p.title || "", thumbnail: p.thumbnail || "", duration: 0,
                  sub: sub, cardSub: sub || "Playlist", value: "", playlistId: p.playlistId || "",
                  ref: show ? { id: p.playlistId, name: p.title || "" } : null,

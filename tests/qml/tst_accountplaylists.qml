@@ -40,6 +40,12 @@ TestCase {
         compare(rows[1].thumbnail, "lm.jpg")
     }
 
+    function test_one_track_is_singular() {
+        const rows = AP.merged([{ playlistId: "local-1", title: "Mine", trackCount: 1 }],
+                               [{ playlistId: "PLone", title: "One", count: 1 }], "")
+        compare(rows.map((r) => r.meta), ["1 track", "1 track"])
+    }
+
     function test_a_copy_under_an_account_id_is_two_cards_melos_one_plain() {
         const rows = AP.merged([{ playlistId: "PLown", title: "Road Trip", trackCount: 25 }], reply.playlists, "")
         compare(rows.map((r) => r.playlistId + ":" + r.account), ["PLown:false", "LM:true", "PLown:true", "PLsaved:true"])

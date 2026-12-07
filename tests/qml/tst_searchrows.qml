@@ -23,6 +23,11 @@ Item {
             compare(Flow.playlistLabel(row, true), "Playlist · 12 videos")
         }
 
+        function test_one_video_is_singular() {
+            const row = Flow.toRow({ id: "PLz", title: "Mix", channel: "Someone", isPlaylist: true, videoCount: 1 })
+            compare(Flow.playlistLabel(row, true), "Playlist · 1 video")
+        }
+
         function test_no_count_shows_no_count() {
             const row = Flow.toRow({ id: "PLy", title: "Mix", channel: "Someone", isPlaylist: true, videoCount: 0, kind: "Playlist" })
             compare(Flow.playlistLabel(row, true), "Playlist")

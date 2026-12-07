@@ -121,6 +121,8 @@ Item {
             compare(rs[0].type, "Playlist")
             compare(D.releaseMeta(rs[0]), "12 videos")
             compare(rs[1].key, "OLAKr")
+            compare(D.releaseMeta(D.itemRows([{ type: "playlist", playlist: { playlistId: "PL1", title: "One", videoCount: 1, thumbnail: "" } }])[0]),
+                    "1 video")
         }
         function test_open_release_lists_its_tracks() {
             const rs = D.releaseRows(rootItem.albums, [])

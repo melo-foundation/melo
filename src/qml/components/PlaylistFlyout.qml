@@ -28,13 +28,13 @@ Window {
     property bool download: false
     property var prompt: null      // PromptDialog, for the new-playlist name
     property var rows: []
+    property var library: typeof Library !== "undefined" ? Library : null
 
     // the account's lists take a track that is a YouTube video, while signed in
     readonly property bool toAccount: AccountPlaylists.signedIn && !!track && AP.videoIdOf(track).length > 0
     function rowsFor(filter) {
-        const local = []
-        for (let i = 0; i < Library.playlists.count; i++) local.push(Library.playlists.get(i))
-        return AP.targets(local, AccountPlaylists.playlists, toAccount, filter)
+        // every playlist: Library.playlists is narrowed by the Library filter
+        return AP.targets(library ? library.allPlaylists() : [], AccountPlaylists.playlists, toAccount, filter)
     }
     function firstPick() {
         for (const r of rows) if (!r.header) return r
@@ -83,12 +83,12 @@ Window {
         close()
         if (row.account) {
             AccountPlaylists.edit({ action: "add", playlistId: row.id, videoId: AP.videoIdOf(track), track: track })
-            if (download && !Library.isInLibrary(track.id)) Library.addTrack(track, true)
-            else if (download && !Library.isDownloaded(track.id)) Library.download(track.id)
+            if (download && !pop.library.isInLibrary(track.id)) pop.library.addTrack(track, true)
+            else if (download && !pop.library.isDownloaded(track.id)) pop.library.download(track.id)
             return
         }
-        Library.addTrackToPlaylist(row.id, track)   // adds to library if missing
-        if (download && !Library.isDownloaded(track.id)) Library.download(track.id)
+        pop.library.addTrackToPlaylist(row.id, track)   // adds to library if missing
+        if (download && !pop.library.isDownloaded(track.id)) pop.library.download(track.id)
     }
     function createOnYouTube() {
         const t = track, dl = download, typed = filterField.text.trim()
@@ -97,8 +97,8 @@ Window {
         prompt.promptDialog("New YouTube playlist name:", typed, (name) => {
             if (!name || !name.trim()) return
             AccountPlaylists.edit({ action: "create", title: name.trim(), videoIds: [AP.videoIdOf(t)] })
-            if (dl && !Library.isInLibrary(t.id)) Library.addTrack(t, true)
-            else if (dl && !Library.isDownloaded(t.id)) Library.download(t.id)
+            if (dl && !pop.library.isInLibrary(t.id)) pop.library.addTrack(t, true)
+            else if (dl && !pop.library.isDownloaded(t.id)) pop.library.download(t.id)
         })
     }
     function createNew() {
@@ -109,9 +109,9 @@ Window {
         // for by, so it is the name to offer
         prompt.promptDialog("New playlist name:", typed, (name) => {
             if (!name || !name.trim()) return
-            Library.addTrack(t, false)
-            Library.createPlaylist(name.trim(), t.id)
-            if (dl && !Library.isDownloaded(t.id)) Library.download(t.id)
+            pop.library.addTrack(t, false)
+            pop.library.createPlaylist(name.trim(), t.id)
+            if (dl && !pop.library.isDownloaded(t.id)) pop.library.download(t.id)
         })
     }
 

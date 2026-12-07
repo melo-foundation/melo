@@ -1,4 +1,5 @@
 .pragma library
+.import "count.js" as Count
 
 // The Channel view's rows, as pure functions over what creator/sections,
 // creator/discography and creator/tab return. One flat list: headings,
@@ -251,7 +252,7 @@ function fmtDur(s) {
 
 // a release row's second line: type and year, or a playlist's count
 function releaseMeta(m) {
-    if (m.type === "Playlist") return m.videoCount > 0 ? m.videoCount + " videos" : "Playlist"
+    if (m.type === "Playlist") return m.videoCount > 0 ? Count.of(m.videoCount, "video") : "Playlist"
     return m.year ? m.type + " · " + m.year : m.type
 }
 

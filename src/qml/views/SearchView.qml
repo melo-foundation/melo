@@ -6,6 +6,7 @@ import "../components/skeletonmodel.js" as SkeletonModel
 import "../components/attach.js" as Attach
 import "../components/downloads.js" as Dl
 import "../components/searchmerge.js" as SearchMerge
+import "../components/count.js" as Count
 
 // Search results: list / grid / compact layouts under a header of Back, the
 // source chips and the LayoutToggle. Model injected from Main.
@@ -376,7 +377,7 @@ HostedView {
                         alignRight: true
                         text: row.model.placeholder === true ? ""
                               : (!row.model.isPlaylist || row.model.duration > 0 ? view.fmtDur(row.model.duration)
-                                 : row.model.videoCount > 0 ? row.model.videoCount + " videos"
+                                 : row.model.videoCount > 0 ? Count.of(row.model.videoCount, "video")
                                  : SkeletonModel.playlistLabel(row.model, false))
                         loading: row.model.placeholder === true
                         placeholderWidth: 30; barHeight: 11

@@ -1,4 +1,5 @@
 .pragma library
+.import "count.js" as Count
 
 // Library's playlist cards: melo's own, then the signed-in account's from
 // account/playlists. A card's `account` says where an edit goes; `editable`
@@ -22,7 +23,7 @@ function kindOf(p) {
 
 function localCard(p) {
     return { playlistId: String(p.playlistId || ""), title: String(p.title || ""), thumbnail: String(p.thumbnail || ""),
-             meta: (p.trackCount || 0) + " tracks", account: false, editable: true, kind: "local", empty: !(p.trackCount > 0),
+             meta: Count.of(p.trackCount || 0, "track"), account: false, editable: true, kind: "local", empty: !(p.trackCount > 0),
              link: "https://www.youtube.com/playlist?list=" + String(p.playlistId || "") }
 }
 
@@ -31,7 +32,7 @@ function accountCard(p) {
     const n = Number(p.count)
     const id = String(p.playlistId || "")
     return { playlistId: id, title: String(p.title || ""), thumbnail: String(p.thumbnail || ""),
-             meta: n >= 0 ? n + " tracks" : String(p.subtitle || ""), account: true, editable: p.editable !== false,
+             meta: n >= 0 ? Count.of(n, "track") : String(p.subtitle || ""), account: true, editable: p.editable !== false,
              kind: kindOf(p), empty: n === 0,
              link: id === "FEhistory" ? "https://www.youtube.com/feed/history" : "https://www.youtube.com/playlist?list=" + id }
 }

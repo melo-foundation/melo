@@ -6,6 +6,7 @@ import "../components/attach.js" as Attach
 import "../components/accountplaylists.js" as AP
 import "../components/downloads.js" as Dl
 import "../components/textblock.js" as TB
+import "../components/count.js" as Count
 
 // Library page: header (stats, Play All, sort bar), collapsible Playlists
 // (melo's, then the signed-in account's) / Albums card sections, then all
@@ -401,7 +402,7 @@ HostedView {
             delegate: Card {
                 required property var model
                 title_: model.album
-                meta_: model.artist + " · " + model.trackCount + " tracks"
+                meta_: model.artist + " · " + Count.of(model.trackCount, "track")
                 art: model.art
                 // an album opens like a playlist; Play is in the menu,
                 // as it is for playlists
