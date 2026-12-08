@@ -791,6 +791,8 @@ void AudioEngine::loadTrack(const QString& pathOrUri, const QString& trackId, do
     // One that ended plays its tail out. The sink's mute is the user's, never melo's.
     const bool cut = tailCut_ || ((current_ || incoming_) && !currentEnded_);
     fadeTimer_.stop();
+    fadeFrozen_ = false;   // a fade held by a pause goes with its decks
+    fadePos_ = 0;
     forgetReplacement();
     incoming_.reset();
     retiring_.clear();      // hard cut: tear down everything old
@@ -892,7 +894,8 @@ void AudioEngine::crossfadeTo(const QString& pathOrUri, double seconds, const QS
             }
             fadePos_ = 0;
             fadeStep_ = 0.05 / seconds;   // 50 ms ticks
-            fadeTimer_.start();
+            if (paused_) fadeFrozen_ = true;   // a fade never runs during a pause
+            else fadeTimer_.start();
         }, Qt::QueuedConnection);
     });
     incoming_->syncState();
@@ -931,6 +934,8 @@ void AudioEngine::stop(bool keepPreparedVideo) {
     const bool cut = (current_ || incoming_) && !currentEnded_;
     dropVideoDecks(keepPreparedVideo);
     fadeTimer_.stop();
+    fadeFrozen_ = false;
+    fadePos_ = 0;
     forgetReplacement();
     incoming_.reset();
     retiring_.clear();

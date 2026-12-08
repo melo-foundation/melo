@@ -894,6 +894,41 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(eng->pipelinePlaying(), 5000);
     }
 
+    // A pause before the incoming deck's first buffer holds the fade; it runs once playing again
+    void aFadeWaitsOutAPause() {
+        const QString fixture = makeSeekFixture();
+        QVERIFY2(!fixture.isEmpty(), "could not create the WebM/Opus fixture");
+        auto eng = makeEngine();
+        eng->loadTrack(fixture);
+        QTRY_VERIFY_WITH_TIMEOUT(eng->duration() > 5.0, 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(eng->pipelinePlaying(), 5000);
+        eng->crossfadeTo(fixture, 4.0);
+        eng->setPaused(true);
+        QTest::qWait(1000);
+        QCOMPARE(eng->fadeProgress(), 0.0);
+        eng->setPaused(false);
+        QTRY_VERIFY_WITH_TIMEOUT(eng->fadeProgress() > 0.05, 5000);
+    }
+
+    // A fade held by a pause, then a hard cut: the new track never fades out on a later pause and play
+    void aHardCutDropsAHeldFade() {
+        const QString fixture = makeSeekFixture();
+        QVERIFY2(!fixture.isEmpty(), "could not create the WebM/Opus fixture");
+        auto eng = makeEngine();
+        eng->loadTrack(fixture);
+        QTRY_VERIFY_WITH_TIMEOUT(eng->pipelinePlaying(), 5000);
+        eng->crossfadeTo(fixture, 4.0);
+        eng->setPaused(true);
+        QTest::qWait(1000);
+        eng->loadTrack(fixture, QStringLiteral("C"));
+        QTRY_VERIFY_WITH_TIMEOUT(eng->pipelinePlaying(), 5000);
+        eng->setPaused(true);
+        eng->setPaused(false);
+        QTest::qWait(500);
+        QCOMPARE(eng->fadeProgress(), 0.0);
+        QVERIFY(eng->hasDeck());
+    }
+
     // Pause right as a crossfade's deck joins: the audio holds, it does not play on under a paused button
     void pauseHoldsAJoiningCrossfade() {
         const QString fixture = makeSeekFixture();

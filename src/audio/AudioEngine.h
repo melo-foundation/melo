@@ -57,6 +57,7 @@ public:
 
     void setPaused(bool paused);
     bool paused() const { return paused_; }
+    bool hasDeck() const { return current_ || incoming_; }   // a track is loaded, heard or not
     // complete an in-flight crossfade instantly (incoming to full volume,
     // outgoing retired) — a seek means the user took control of the track
     void finishFadeNow();

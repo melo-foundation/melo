@@ -141,7 +141,9 @@ PlaybackCoordinator::PlaybackCoordinator(AudioEngine* engine, SidecarService* si
             errorRetryId_ = t.id;
             std::fprintf(stderr, "[melo] stream error — retrying %s with a fresh resolve\n",
                          t.id.toUtf8().constData());
+            const bool held = state_->loading() ? loadPaused_ : engine_->paused();
             playTrack(t, 0);
+            if (held) holdLoad(true);   // a reload keeps the listener's pause
             if (at > 1) { pendingLoadSeek_ = at; state_->setPosition(at); }
         } else {
             std::fprintf(stderr, "[melo] stream error again on %s — stopping there\n",
@@ -241,6 +243,7 @@ void PlaybackCoordinator::playTrack(const Track& t, int forceCrossfade, PlayInte
     state_->clearFailure();
     prefetchFailedId_.clear();
     queueEnded_ = false;
+    loadPaused_ = false;
     resumeAt_ = -1;
     resumeId_.clear();
     endHold_.stop();
@@ -334,6 +337,9 @@ void PlaybackCoordinator::playTrack(const Track& t, int forceCrossfade, PlayInte
     // (with one, it keeps playing and fades when the new deck produces audio).
     state_->setPosition(0);
     state_->setDuration(t.duration);
+    // a picked track shows Pause while it loads, so one press pauses it; after the new
+    // position and length, which its stateChanged carries
+    state_->setIsPlaying(true);
     // the picture prepared for this track stays for when its stream resolves
     if (!wantCrossfade) engine_->stop(videoPrefetchedMatches);
     else engine_->dropVideoDecks(videoPrefetchedMatches);   // the outgoing picture never plays under the new title
@@ -396,7 +402,12 @@ void PlaybackCoordinator::onStreamResolved(const Track& t, quint64 gen,
     if (state_->videoWanted() && !engine_->hasVideoDeck()) requestVideo(t, false);
     else std::fprintf(stderr, "[%9.1f] [video] not asked at play (wanted %d, deck %d)\n", meloLogMs(),
                       int(state_->videoWanted()), int(engine_->hasVideoDeck()));
-    beginAudio(intent);
+    if (loadPaused_) {
+        holdLoad(true);
+        loadPaused_ = false;   // the held deck's paused engine carries the pause from here
+    } else {
+        beginAudio(intent);
+    }
     crossfadeHandling_ = false;
 
     flushWatchtime();
@@ -472,13 +483,17 @@ void PlaybackCoordinator::answerFailure(const QString& action) {
     if (action == QLatin1String("update")) {
         // loading while yt-dlp downloads; a play made meanwhile wins
         const quint64 gen = ++playGen_;
+        loadPaused_ = false;
         state_->setLoading(true);
+        state_->setIsPlaying(true);
         auto* c = sidecar_->call("ytdlp/setChannel", {{"channel", "nightly"}}, 360000);
         auto then = [this, gen, t] {
             settings_->refresh();
             if (playGen_ != gen) return;
             state_->setLoading(false);
+            const bool held = loadPaused_;
             playTrack(t, 0, PlayIntent::UserSelect, true);
+            if (held) holdLoad(true);
         };
         connect(c, &RpcCall::finished, this, then);
         connect(c, &RpcCall::failed, this, then);
@@ -996,18 +1011,23 @@ void PlaybackCoordinator::nextBuiltin() {   // crossfadeOnSkip defaults to false
     // Skip during a load: orphan the in-flight resolve NOW. The radio/
     // autoplay advance below is async — without this the pending track's
     // stream lands mid-gap and starts playing at 0:00 before the target.
-    if (state_->loading()) { playGen_++; state_->setLoading(false); }
+    const bool orphaned = state_->loading();
+    if (orphaned) { playGen_++; state_->setLoading(false); }
+    const quint64 gen = playGen_;   // a play made before radio answers wins
     const bool cfOnSkip = settings_->uiGet("crossfadeOnSkip", false).toBool();
     // honorRepeatOne=false: a manual next moves on even under repeat-one;
     // shuffle and repeat-all still apply, as with Winamp's next button. Radio
     // only when the queue is exhausted: it is topped up in batches, since one
     // track per skip would keep the queue looking empty.
     if (state_->radioActive() && queue_->currentIndex() + 1 >= queue_->count()) {
-        appendRadioTrackThen([this, cfOnSkip](bool) {
+        appendRadioTrackThen([this, cfOnSkip, orphaned, gen](bool) {
+            if (playGen_ != gen) return;
             const int target = upcomingIndex(/*honorRepeatOne=*/false);
             if (target >= 0) {
                 queue_->setCurrentIndex(target);
                 playTrack(queue_->at(target), cfOnSkip ? 1 : 0);
+            } else if (orphaned) {
+                dropOutgoing();
             }
         });
         return;
@@ -1019,7 +1039,15 @@ void PlaybackCoordinator::nextBuiltin() {   // crossfadeOnSkip defaults to false
     } else if (autoplayNext().isValid()) {
         // Played, not queued — see the same branch in advance().
         playTrack(autoplayNext(), cfOnSkip ? 1 : 0);
+    } else if (orphaned) {
+        dropOutgoing();
     }
+}
+
+void PlaybackCoordinator::dropOutgoing() {
+    engine_->stop();
+    state_->setIsPlaying(false);
+    queueEnded_ = true;
 }
 
 void PlaybackCoordinator::previous() {
@@ -1038,38 +1066,45 @@ void PlaybackCoordinator::previousBuiltin() {
         moveTo(start, true);
         return;
     }
-    if (state_->loading()) { playGen_++; state_->setLoading(false); }
+    const bool orphaned = state_->loading();
+    if (orphaned) { playGen_++; state_->setLoading(false); }
     if (queue_->currentIndex() > 0) {
         queue_->setCurrentIndex(queue_->currentIndex() - 1);
         playTrack(queue_->at(queue_->currentIndex()), 0);
     } else if (!playHistory_.isEmpty()) {   // history fallback
         const Track prev = playHistory_.takeLast();
         playTrack(prev, 0);
+    } else if (orphaned) {
+        dropOutgoing();
     }
 }
 
 void PlaybackCoordinator::togglePlay() {
-    if (state_->loading()) return;
-    const QString action = engine_->paused() || queueEnded_ ? QStringLiteral("play")
-                                                            : QStringLiteral("pause");
-    if (offer(action)) return;
+    const bool paused = state_->loading() ? !state_->isPlaying() : engine_->paused() || queueEnded_;
+    if (offer(paused ? QStringLiteral("play") : QStringLiteral("pause"))) return;
     playOrPauseBuiltin();
 }
+void PlaybackCoordinator::holdLoad(bool paused) {
+    loadPaused_ = paused;
+    // with no deck, a playing pipeline would only run the mixer on silence
+    if (engine_->hasDeck()) engine_->setPaused(paused);
+    state_->setIsPlaying(!paused);
+}
 void PlaybackCoordinator::playOrPauseBuiltin() {
-    if (state_->loading()) return;
+    if (state_->loading()) { holdLoad(state_->isPlaying()); return; }
     if (queueEnded_ && state_->hasTrack()) { playTrack(state_->currentTrack(), 0, PlayIntent::UserSelect); return; }
     engine_->setPaused(!engine_->paused());
     state_->setIsPlaying(!engine_->paused());
 }
 void PlaybackCoordinator::playBuiltin() {
-    if (state_->loading()) return;
+    if (state_->loading()) { holdLoad(false); return; }
     if (queueEnded_ && state_->hasTrack()) { playTrack(state_->currentTrack(), 0, PlayIntent::UserSelect); return; }
     if (!engine_->paused()) return;
     engine_->setPaused(false);
     state_->setIsPlaying(true);
 }
 void PlaybackCoordinator::pauseBuiltin() {
-    if (state_->loading()) return;
+    if (state_->loading()) { holdLoad(true); return; }
     if (engine_->paused()) return;
     engine_->setPaused(true);
     state_->setIsPlaying(false);

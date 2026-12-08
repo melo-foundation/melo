@@ -7,7 +7,7 @@ let settings = { prefetchPercent: 0, crossfadeSeconds: 0, silenceSkip: false, ui
 // set by fake/set: the picture yt/getVideoStream answers with, and how late the
 // video and silence answers come
 // next: yt/getNext's autoplay by video id, nextDelayMs: how late its answer comes by video id
-const fake = { videoUrl: "", videoDelayMs: 0, silenceDelayMs: 0, next: {}, nextDelayMs: {} };
+const fake = { videoUrl: "", videoDelayMs: 0, silenceDelayMs: 0, next: {}, nextDelayMs: {}, channelDelayMs: 0, radioDelayMs: 0 };
 const walls = {
   guestwall: [-32040, "YouTube is refusing guest playback from this address."],
   browserwall: [-32041, "YouTube is refusing playback from this address, even with your browser's account."],
@@ -22,13 +22,23 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   switch (msg.method) {
     case "settings/get": return reply(msg.id, { result: settings });
     case "settings/set": Object.assign(settings, p.patch ?? {}); return reply(msg.id, { result: settings });
-    case "ytdlp/setChannel": settings.ytdlpChannel = p.channel; return reply(msg.id, { result: { ok: true } });
+    case "ytdlp/setChannel":
+      settings.ytdlpChannel = p.channel;
+      return setTimeout(() => reply(msg.id, { result: { ok: true } }), fake.channelDelayMs);
+    // radio has nothing more to add
+    case "radio/next": return setTimeout(() => reply(msg.id, { result: {} }), fake.radioDelayMs);
     case "yt/getStream": {
       // short<n>: a 2 s file said to be 100 s long, 6 s on a fresh resolve; dropped<n>: the
       // same, and the relay says it gave up on it; whole<n>: the 2 s file at its own length
       const kind = String(p.videoId).replace(/\d+$/, "");
       // quiet<n>: 30 s of silence said to be 100 s long, for a track that must keep playing
       if (kind === "quiet") return reply(msg.id, { result: { ok: true, url: process.env.MELO_FAKE_QUIET_URL, duration: 100 } });
+      // slow<n>: the same, answered after 3 s, for a click made while a track loads
+      if (kind === "slow")
+        return setTimeout(() => reply(msg.id, { result: { ok: true, url: process.env.MELO_FAKE_QUIET_URL, duration: 100 } }), 3000);
+      // wallonce<n>: the guest wall, then on a fresh resolve the quiet track
+      if (kind === "wallonce" && p.fresh) return reply(msg.id, { result: { ok: true, url: process.env.MELO_FAKE_QUIET_URL, duration: 100 } });
+      if (kind === "wallonce") return reply(msg.id, { error: { code: walls.guestwall[0], message: walls.guestwall[1] } });
       const url = p.fresh && kind !== "whole" ? process.env.MELO_FAKE_LONG_URL : process.env.MELO_FAKE_SHORT_URL;
       if (kind === "short" || kind === "whole" || kind === "dropped") {
         reply(msg.id, { result: { ok: true, url, duration: kind === "whole" ? 2 : 100 } });

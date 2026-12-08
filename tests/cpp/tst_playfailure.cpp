@@ -107,6 +107,23 @@ class TestPlayFailure : public QObject {
         coord_ = std::make_unique<PlaybackCoordinator>(engine_.get(), sidecar_.get(), &state_,
                                                        &queue_, &suggestions_, settings_.get());
     }
+    // the mixer's output reaches the visualizer tap within 400 ms: a deck is heard.
+    // Not the position: a paused deck still buffers ahead
+    bool heard() {
+        pcm_.drain([](const float*, std::size_t) {});
+        QTest::qWait(400);
+        std::size_t floats = 0;
+        pcm_.drain([&floats](const float*, std::size_t n) { floats += n; });
+        return floats > 0;
+    }
+    // a fresh player with this crossfade, used on a click too
+    void crossfadeOnSkip(double seconds) {
+        freshPlayer();
+        settings_->setCrossfadeSeconds(seconds);
+        settings_->uiSet(QStringLiteral("crossfadeOnSkip"), seconds > 0);
+        QTRY_COMPARE_WITH_TIMEOUT(settings_->crossfadeSeconds(), seconds, 3000);
+        QTRY_COMPARE_WITH_TIMEOUT(settings_->uiGet("crossfadeOnSkip", false).toBool(), seconds > 0, 3000);
+    }
     void playFails(const QStringList& ids, int start = 0) {
         QJsonArray arr;
         for (const auto& id : ids) arr.append(track(id));
@@ -682,6 +699,185 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(suggestions_.autoplayTrack().id, QString("quiet612"), 3000);
         ticks(3, 2);
         QTRY_COMPARE_WITH_TIMEOUT(streamRequests("quiet612").size(), 1, 3000);
+        coord_->stop();
+    }
+    // a click made while a track plays, then Pause before the click's stream comes:
+    // what is heard stops, and the clicked track starts paused
+    void aPauseWhileATrackLoadsHolds_data() {
+        QTest::addColumn<double>("crossfade");
+        QTest::newRow("crossfade on skip") << 2.0;
+        QTest::newRow("hard cut") << 0.0;
+    }
+    void aPauseWhileATrackLoadsHolds() {
+        QFETCH(double, crossfade);
+        crossfadeOnSkip(crossfade);
+        const QJsonArray rows{track("quiet60"), track("quiet61"), track("slow1")};
+        coord_->playQueue(rows, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(state_.isPlaying() && !state_.loading(), 10000);
+        QVERIFY(heard());
+        coord_->playQueue(rows, 2);
+        QVERIFY(state_.loading());
+        QCOMPARE(heard(), crossfade > 0);   // a crossfade's outgoing track plays on
+        coord_->togglePlay();
+        QVERIFY(!state_.isPlaying());
+        QVERIFY(!heard());
+        QTRY_VERIFY_WITH_TIMEOUT(!state_.loading(), 5000);
+        QCOMPARE(state_.currentTrack().id, QString("slow1"));
+        QTest::qWait(300);
+        QVERIFY(!state_.isPlaying());
+        QVERIFY(engine_->paused());
+        QVERIFY(!heard());
+        coord_->togglePlay();
+        QVERIFY(state_.isPlaying());
+        QVERIFY(heard());
+        coord_->stop();
+        crossfadeOnSkip(0);
+    }
+
+    // Pause then Play while the click's stream resolves: the outgoing track carries on
+    // and the clicked one starts playing
+    void aPlayAfterThatPauseStartsTheTrack_data() { aPauseWhileATrackLoadsHolds_data(); }
+    void aPlayAfterThatPauseStartsTheTrack() {
+        QFETCH(double, crossfade);
+        crossfadeOnSkip(crossfade);
+        const QJsonArray rows{track("quiet62"), track("quiet63"), track("slow2")};
+        coord_->playQueue(rows, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(state_.isPlaying() && !state_.loading(), 10000);
+        QVERIFY(heard());
+        coord_->playQueue(rows, 2);
+        QVERIFY(state_.loading());
+        coord_->togglePlay();
+        QVERIFY(!state_.isPlaying());
+        QVERIFY(!heard());
+        coord_->togglePlay();
+        QVERIFY(state_.isPlaying());
+        QVERIFY(!engine_->paused());
+        QCOMPARE(heard(), crossfade > 0);
+        QTRY_VERIFY_WITH_TIMEOUT(!state_.loading(), 5000);
+        QCOMPARE(state_.currentTrack().id, QString("slow2"));
+        QVERIFY(state_.isPlaying());
+        QVERIFY(!engine_->paused());
+        QVERIFY(heard());
+        coord_->stop();
+        crossfadeOnSkip(0);
+    }
+
+    // Pause in one action for a load started while nothing plays: the bar's button, or a
+    // pause from MPRIS or a plugin (pauseBuiltin, asked only while playing)
+    void aLoadStartedWhilePausedPausesInOneAction_data() {
+        QTest::addColumn<bool>("builtin");
+        QTest::newRow("toggle") << false;
+        QTest::newRow("pauseBuiltin") << true;
+    }
+    void aLoadStartedWhilePausedPausesInOneAction() {
+        QFETCH(bool, builtin);
+        freshPlayer();
+        const QJsonArray rows{track("quiet72"), track("quiet73"), track("slow3")};
+        coord_->playQueue(rows, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(state_.isPlaying() && !state_.loading(), 10000);
+        coord_->togglePlay();
+        QVERIFY(!state_.isPlaying());
+        coord_->playQueue(rows, 2);
+        QVERIFY(state_.loading());
+        QVERIFY(state_.isPlaying());
+        if (builtin) coord_->pauseBuiltin();
+        else coord_->togglePlay();
+        QVERIFY(!state_.isPlaying());
+        QTRY_VERIFY_WITH_TIMEOUT(!state_.loading(), 5000);
+        QCOMPARE(state_.currentTrack().id, QString("slow3"));
+        QTest::qWait(300);
+        QVERIFY(!state_.isPlaying());
+        QVERIFY(!heard());
+        coord_->stop();
+    }
+
+    // Stop while a click loads: nothing heard, the track waits paused at its start
+    void aStopWhileATrackLoadsHolds() {
+        crossfadeOnSkip(2);
+        const QJsonArray rows{track("quiet74"), track("quiet75"), track("slow4")};
+        coord_->playQueue(rows, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(state_.isPlaying() && !state_.loading(), 10000);
+        coord_->playQueue(rows, 2);
+        coord_->stop();
+        QVERIFY(!state_.isPlaying());
+        QVERIFY(!heard());
+        QTRY_VERIFY_WITH_TIMEOUT(!state_.loading(), 5000);
+        QCOMPARE(state_.currentTrack().id, QString("slow4"));
+        QTest::qWait(300);
+        QVERIFY(!state_.isPlaying());
+        QVERIFY(!heard());
+        QCOMPARE(state_.position(), 0.0);
+        coord_->togglePlay();
+        QVERIFY(heard());
+        coord_->stop();
+        crossfadeOnSkip(0);
+    }
+
+    // Next with nothing after it while a held load resolves: the outgoing track goes, and
+    // Play starts the track the bar names
+    void aNextWithNoTargetDropsTheHeldOutgoingTrack() {
+        crossfadeOnSkip(2);
+        const QJsonArray rows{track("quiet76"), track("slow5")};
+        coord_->playQueue(rows, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(state_.isPlaying() && !state_.loading(), 10000);
+        coord_->playQueue(rows, 1);
+        coord_->togglePlay();
+        QVERIFY(engine_->hasDeck());   // the outgoing track, held
+        coord_->next();
+        QVERIFY(!state_.loading());
+        QCOMPARE(state_.currentTrack().id, QString("slow5"));
+        QVERIFY(!state_.isPlaying());
+        QVERIFY(!engine_->hasDeck());
+        coord_->togglePlay();
+        QVERIFY(state_.loading());
+        QTRY_COMPARE_WITH_TIMEOUT(streamRequests("slow5").size(), 2, 3000);
+        QTRY_VERIFY_WITH_TIMEOUT(!state_.loading(), 5000);
+        QVERIFY(state_.isPlaying());
+        QVERIFY(heard());
+        coord_->stop();
+        crossfadeOnSkip(0);
+    }
+
+    // Pause while Update yt-dlp runs: the track it retries starts paused
+    void aPauseDuringTheUpdateHolds() {
+        freshPlayer();
+        coord_->playQueue(QJsonArray{track("wallonce1")}, 0);
+        QTRY_COMPARE_WITH_TIMEOUT(state_.failCause(), QString("guestWall"), 5000);
+        fakeSet({{"channelDelayMs", 1000}});
+        coord_->answerFailure("update");
+        QVERIFY(state_.loading());
+        QVERIFY(state_.isPlaying());
+        coord_->togglePlay();
+        QVERIFY(!state_.isPlaying());
+        QTRY_COMPARE_WITH_TIMEOUT(streamRequests("wallonce1").size(), 2, 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(!state_.loading(), 5000);
+        QTest::qWait(300);
+        QVERIFY(state_.failCause().isEmpty());
+        QVERIFY(!state_.isPlaying());
+        QVERIFY(!heard());
+        fakeSet({{"channelDelayMs", 0}});
+        coord_->stop();
+    }
+
+    // Next during a load with only radio left, then a click before radio answers:
+    // radio's empty answer leaves the clicked song playing
+    void aClickBeforeRadioAnswersKeepsPlaying() {
+        freshPlayer();
+        coord_->playQueue(QJsonArray{track("quiet80"), track("slow9")}, 1);
+        QVERIFY(state_.loading());
+        state_.setRadioActive(true);
+        fakeSet({{"radioDelayMs", 1000}});
+        coord_->next();
+        coord_->playQueue(QJsonArray{track("quiet81")}, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(state_.isPlaying() && !state_.loading(), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(asks("radio/next", "", "") > 0, 3000);
+        QTest::qWait(1500);   // radio has answered
+        QCOMPARE(state_.currentTrack().id, QString("quiet81"));
+        QVERIFY(state_.isPlaying());
+        QVERIFY(engine_->hasDeck());
+        QVERIFY(heard());
+        fakeSet({{"radioDelayMs", 0}});
+        state_.setRadioActive(false);
         coord_->stop();
     }
 };
