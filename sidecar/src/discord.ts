@@ -52,11 +52,13 @@ const text = (s: unknown, fallback: string) => {
   return t.length >= 2 ? t : t.padEnd(2, "⠀");
 };
 const isWeb = (u?: string) => /^https?:\/\//.test(u || "");
+// a YouTube video id; an import's own id is local-<uuid>
+const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
 // the YouTube video a track is: its own id, or an imported file's linked video; "" for none
 function videoOf(t: Track): string {
   if (t.source && t.source !== "youtube") return "";
-  if (t.id && !t.id.startsWith("local:")) return t.id;
-  return t.youtubeId || "";
+  if (t.id && VIDEO_ID.test(t.id)) return t.id;
+  return t.youtubeId && VIDEO_ID.test(t.youtubeId) ? t.youtubeId : "";
 }
 
 // melo's own art when Discord can fetch it, else the album cover, else the video's thumbnail

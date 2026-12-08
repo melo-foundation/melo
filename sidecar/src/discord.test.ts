@@ -71,10 +71,10 @@ describe("discord activity", () => {
                                large_url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" });
   });
   it("links an imported file through its linked video, and one without a video not at all", () => {
-    const linked: any = activityFor({ ...track, id: "local:abc", youtubeId: "VID12345678" }, true, 0);
+    const linked: any = activityFor({ ...track, id: "local-9b2f6c1e-3d4a-4f5b-8c7d-0e1f2a3b4c5d", youtubeId: "VID12345678" }, true, 0);
     expect(linked.details_url).toBe("https://www.youtube.com/watch?v=VID12345678");
     expect(linked.assets.large_image).toBe("https://i.ytimg.com/vi/VID12345678/hqdefault.jpg");
-    const plain: any = activityFor({ ...track, id: "local:abc", thumbnail: "file:///m/a.jpg" }, true, 0);
+    const plain: any = activityFor({ ...track, id: "local-9b2f6c1e-3d4a-4f5b-8c7d-0e1f2a3b4c5d", thumbnail: "file:///m/a.jpg" }, true, 0);
     expect(plain.details_url).toBeUndefined();
     expect(plain.buttons).toBeUndefined();
     expect(plain.assets).toBeUndefined();
