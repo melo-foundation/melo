@@ -1783,6 +1783,12 @@ if(Qt6Test_FOUND)
     target_include_directories(tst_gstcheck PRIVATE src/audio)
     target_link_libraries(tst_gstcheck PRIVATE Qt6::Core Qt6::Test ${MELO_GST_LIB})
     add_test(NAME gstcheck COMMAND tst_gstcheck)
+
+    # avdec_opus from a gst-libav that trims Opus ranks above opusdec
+    add_executable(tst_libavranks tests/cpp/tst_libavranks.cpp src/audio/LibavRanks.h)
+    target_include_directories(tst_libavranks PRIVATE src/audio)
+    target_link_libraries(tst_libavranks PRIVATE Qt6::Core Qt6::Test ${MELO_GST_LIB})
+    add_test(NAME libavranks COMMAND tst_libavranks)
     add_executable(tst_pcmqueue tests/cpp/tst_pcmqueue.cpp)
     target_include_directories(tst_pcmqueue PRIVATE src/audio)
     target_link_libraries(tst_pcmqueue PRIVATE Qt6::Core Qt6::Test)

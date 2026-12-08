@@ -108,12 +108,30 @@ QString decode(const QString& path, CheckRun& r) {
 
 }
 
+QString meloOpusDecoder() {
+    GList* all = gst_element_factory_list_get_elements(GST_ELEMENT_FACTORY_TYPE_DECODABLE, GST_RANK_MARGINAL);
+    GstCaps* opus = gst_caps_from_string("audio/x-opus, channel-mapping-family=(int)0, channels=(int)2");
+    GList* fit = gst_element_factory_list_filter(all, opus, GST_PAD_SINK, FALSE);
+    fit = g_list_sort(fit, gst_plugin_feature_rank_compare_func);   // decodebin's order
+    QString name;
+    for (GList* l = fit; l && name.isEmpty(); l = l->next) {
+        const gchar* klass = gst_element_factory_get_metadata(GST_ELEMENT_FACTORY(l->data), GST_ELEMENT_METADATA_KLASS);
+        if (klass && strstr(klass, "Decoder")) name = QString::fromUtf8(GST_OBJECT_NAME(l->data));
+    }
+    gst_plugin_feature_list_free(fit);
+    gst_plugin_feature_list_free(all);
+    gst_caps_unref(opus);
+    return name;
+}
+
 int meloGstCheck(const QString& dir) {
     const QFileInfoList files = QDir(dir).entryInfoList(QDir::Files, QDir::Name);
     GList* plugins = gst_registry_get_plugin_list(gst_registry_get());
     std::fprintf(stderr, "[gst-check] %u plugins, %lld file(s) in %s\n", g_list_length(plugins),
                  static_cast<long long>(files.size()), qPrintable(QDir::toNativeSeparators(dir)));
     gst_plugin_list_free(plugins);
+    const QString opus = meloOpusDecoder();
+    std::fprintf(stderr, "[gst-check] opus: %s\n", opus.isEmpty() ? "no decoder" : qPrintable(opus));
     if (files.isEmpty()) return 1;
     int failed = 0;
     for (const QFileInfo& fi : files) {

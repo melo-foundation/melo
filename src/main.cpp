@@ -107,6 +107,7 @@ static void onQuitSignal(int sig) {
 #include "SourceDeck.h"
 #include "VideoDeck.h"
 #include "GstCheck.h"
+#include "LibavRanks.h"
 #include "SidecarService.h"
 #include "StableQmlDir.h"
 #include "Splash.h"
@@ -647,6 +648,8 @@ int main(int argc, char** argv) {
     // loads: a hang or heap corruption instead of a core
     gst_segtrap_set_enabled(FALSE);
     gst_init(&argc, &argv);
+    if (rankUpLibavOpus(gst_registry_get()))
+        std::fprintf(stderr, "[%9.1f] [audio] Opus decodes to float through avdec_opus\n", meloLogMs());
     splashLog("melo", QStringLiteral("gstreamer ready in %1 ms").arg(gstTimer.elapsed()));
 
     // The startup sound waits at its sink before the main window shows, and plays as

@@ -507,6 +507,7 @@ jobs:
           $log
           "exit code: $($p.ExitCode)"
           if ($log -notmatch '\[gst-check\] 0 failed') { throw "packaged GStreamer cannot decode every format" }
+          if ($log -notmatch '\[gst-check\] opus: avdec_opus') { throw "Opus does not decode through avdec_opus" }
           if ($log -match 'missing GStreamer elements') { throw "packaged GStreamer incomplete" }
           if ($p.ExitCode -ne 0) { throw "melo --check-gst exit $($p.ExitCode)" }
 

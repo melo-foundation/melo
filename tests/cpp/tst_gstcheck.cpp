@@ -1,9 +1,11 @@
 // melo --check-gst: a file decodes or its line says what is missing.
 #include "GstCheck.h"
+#include "LibavRanks.h"
 #include <QFile>
 #include <QTemporaryDir>
 #include <QTest>
 #include <gst/gst.h>
+#include <cstring>
 
 class TstGstCheck : public QObject {
     Q_OBJECT
@@ -58,6 +60,65 @@ private slots:
         gst_plugin_feature_list_free(all);
         gst_caps_unref(opus);
         QCOMPARE(failed, 1);
+    }
+
+    // the decoder uridecodebin plugs for an Opus file and the raw format it hands on
+    static QPair<QString, QString> opusDecode(const QString& path) {
+        struct Seen { QString decoder, format; } seen;
+        GstElement* pipe = gst_pipeline_new(nullptr);
+        GstElement* dec = gst_element_factory_make("uridecodebin", nullptr);
+        gst_bin_add(GST_BIN(pipe), dec);
+        gchar* uri = gst_filename_to_uri(path.toUtf8().constData(), nullptr);
+        g_object_set(dec, "uri", uri, nullptr);
+        g_free(uri);
+        g_signal_connect(dec, "deep-element-added", G_CALLBACK(+[](GstBin*, GstBin*, GstElement* e, gpointer u) {
+            GstElementFactory* f = gst_element_get_factory(e);
+            const gchar* klass = f ? gst_element_factory_get_metadata(f, GST_ELEMENT_METADATA_KLASS) : nullptr;
+            if (klass && strstr(klass, "Decoder")) static_cast<Seen*>(u)->decoder = QString::fromUtf8(GST_OBJECT_NAME(f));
+        }), &seen);
+        g_signal_connect(dec, "pad-added", G_CALLBACK(+[](GstElement* d, GstPad* pad, gpointer u) {
+            GstElement* sink = gst_element_factory_make("fakesink", nullptr);
+            gst_bin_add(GST_BIN(GST_ELEMENT_PARENT(d)), sink);
+            gst_element_sync_state_with_parent(sink);
+            GstPad* in = gst_element_get_static_pad(sink, "sink");
+            gst_pad_link(pad, in);
+            gst_object_unref(in);
+            if (GstCaps* caps = gst_pad_get_current_caps(pad)) {
+                const gchar* f = gst_structure_get_string(gst_caps_get_structure(caps, 0), "format");
+                static_cast<Seen*>(u)->format = QString::fromUtf8(f ? f : "");
+                gst_caps_unref(caps);
+            }
+        }), &seen);
+        gst_element_set_state(pipe, GST_STATE_PLAYING);
+        GstBus* bus = gst_element_get_bus(pipe);
+        if (GstMessage* m = gst_bus_timed_pop_filtered(bus, 10 * GST_SECOND,
+                GstMessageType(GST_MESSAGE_EOS | GST_MESSAGE_ERROR))) gst_message_unref(m);
+        gst_element_set_state(pipe, GST_STATE_NULL);
+        gst_object_unref(bus);
+        gst_object_unref(pipe);
+        return {seen.decoder, seen.format};
+    }
+
+    // with gst-libav 1.22 or later, Opus decodes through avdec_opus to float; without it opusdec stays
+    void opusDecodesToFloat() {
+        GstPluginFeature* f = gst_registry_lookup_feature(gst_registry_get(), "avdec_opus");
+        if (!f) QSKIP("no avdec_opus installed");
+        if (!libavOpusFeatureTrims(gst_registry_get(), f)) { gst_object_unref(f); QSKIP("gst-libav before 1.22"); }
+        const guint was = gst_plugin_feature_get_rank(f);
+        QVERIFY(rankUpLibavOpus(gst_registry_get()));
+        QCOMPARE(meloOpusDecoder(), QStringLiteral("avdec_opus"));
+        const auto [decoder, format] = opusDecode(dir_.filePath("opus.webm"));
+        QCOMPARE(decoder, QStringLiteral("avdec_opus"));
+        QCOMPARE(format, QStringLiteral("F32LE"));
+
+        gst_plugin_feature_set_rank(f, GST_RANK_NONE);
+        const QString without = meloOpusDecoder();
+        const auto [plainDecoder, plainFormat] = opusDecode(dir_.filePath("opus.webm"));
+        gst_plugin_feature_set_rank(f, was);
+        gst_object_unref(f);
+        QCOMPARE(without, QStringLiteral("opusdec"));
+        QCOMPARE(plainDecoder, QStringLiteral("opusdec"));
+        QCOMPARE(plainFormat, QStringLiteral("S16LE"));
     }
 
     void unreadableFileFails() {
