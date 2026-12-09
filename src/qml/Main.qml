@@ -4310,6 +4310,8 @@ Window {
         const isDownloaded = Library.isDownloaded(t.id)
         const ld = Settings.uiGet("libraryDefault", "both")
         const pd = Settings.uiGet("playlistDefault", "both")
+        // Download is offered while neither downloaded nor downloading
+        const canDownload = !isDownloaded && Downloads.mark(t.id) !== "active"
         const acts = []
 
         // The playing track cannot queue after itself, so it gets neither entry.
@@ -4332,16 +4334,16 @@ Window {
         // panel, which is what a submenu is. The panel goes in the window the
         // menu is in: always naming the main window put it far off the mini
         // player's menu.
-        if (pd === "both" || pd === "add" || isDownloaded)
+        if (pd === "both" || pd === "add" || !canDownload)
             acts.push({ label: "Add to Playlist", sub: true,
                         act: (gx, gy) => playlistFlyout.openAt(contextMenu.hostWin || root, gx, gy, t, false) })
-        if ((pd === "both" || pd === "download") && !isDownloaded)
+        if ((pd === "both" || pd === "download") && canDownload)
             acts.push({ label: "Add to Playlist & Download", sub: true,
                         act: (gx, gy) => playlistFlyout.openAt(contextMenu.hostWin || root, gx, gy, t, true) })
 
         if (inLibrary) {
             const video = Library.videoInfo(t.id)
-            if (!isDownloaded)
+            if (canDownload)
                 acts.push({ label: "Download", act: () => Library.download(t.id) })
             for (const e of Downloads.deleteEntries(t.id)) acts.push(e)
             for (const e of VideoEntries.entries(t.id, video, Library, root.pickTrackVideo)) acts.push(e)

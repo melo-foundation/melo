@@ -19,7 +19,7 @@ vi.mock("./ytdlp", () => ({
 }));
 
 import { setEnv } from "./env";
-import { initLibrary, addTrack, getLibrary, downloadTrack, downloadVideo, downloadError, videoFormat } from "./library";
+import { initLibrary, addTrack, getLibrary, downloadTrack, downloadVideo, downloadError, videoFormat, onDownloadState } from "./library";
 
 const ID = "F5V5fxKVLXo";
 // three clients, as streams.downloadAttempts gives them: each a set of yt-dlp arguments
@@ -61,6 +61,34 @@ describe("download clients", () => {
     answers = ["file", NOT_AVAILABLE, "file"];
     expect(await downloadVideo(ID, clients, 720, ["vp9"])).toBe(true);
     expect(calls.map(clientOf)).toEqual(["default", "default", "web_music"]);
+    expect(getLibrary().tracks[0].videoFile).toBe(`${ID}.webm`);
+  });
+
+  it("a second request while the first runs joins it, and one after it is done fetches nothing", async () => {
+    const seen: string[] = [];
+    onDownloadState((s) => seen.push(s.state));
+    const [a, b] = await Promise.all([downloadTrack(ID, clients), downloadTrack(ID, clients)]);
+    expect([a, b]).toEqual([true, true]);
+    expect(calls.length).toBe(1);
+    expect(seen).toEqual(["queued", "active", "done"]);
+    seen.length = 0;
+    expect(await downloadTrack(ID, clients)).toBe(true);
+    expect(calls.length).toBe(1);
+    expect(seen).toEqual([]);
+  });
+
+  it("a second video request joins the first, and one after it is done fetches nothing", async () => {
+    const [a, b] = await Promise.all([downloadVideo(ID, clients, 720, ["vp9"]), downloadVideo(ID, clients, 720, ["vp9"])]);
+    expect([a, b]).toEqual([true, true]);
+    expect(calls.length).toBe(2);   // the audio, then the picture
+    expect(await downloadVideo(ID, clients, 720, ["vp9"])).toBe(true);
+    expect(calls.length).toBe(2);
+  });
+
+  it("a video request while the audio downloads waits for that audio instead of fetching it again", async () => {
+    const [a, v] = await Promise.all([downloadTrack(ID, clients), downloadVideo(ID, clients, 720, ["vp9"])]);
+    expect([a, v]).toEqual([true, true]);
+    expect(calls.length).toBe(2);   // the audio once, the picture once
     expect(getLibrary().tracks[0].videoFile).toBe(`${ID}.webm`);
   });
 

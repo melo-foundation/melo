@@ -534,13 +534,47 @@ async function viaClients(videoId: string, attempts: DownloadAttempts, args: str
   throw err ?? new Error("no client to download with");
 }
 
-export function downloadTrack(videoId: string, attempts: DownloadAttempts): Promise<boolean> {
-  return new Promise((resolve) => {
-    const s: DownloadState = { videoId, kind: "audio", state: "queued", progress: 0 };
+// One job per track and kind: a request while one is queued or running joins it.
+const inflight = new Map<string, Promise<boolean>>();
+const audioKey = (videoId: string) => `audio:${videoId}`;
+
+function joinOrRun(key: string, start: () => Promise<boolean>): Promise<boolean> {
+  const running = inflight.get(key);
+  if (running) return running;
+  const p = start().finally(() => { if (inflight.get(key) === p) inflight.delete(key); });
+  inflight.set(key, p);
+  return p;
+}
+
+function enqueue(videoId: string, kind: "audio" | "video", run: (s: DownloadState) => Promise<boolean>): Promise<boolean> {
+  return joinOrRun(`${kind}:${videoId}`, () => new Promise((resolve) => {
+    const s: DownloadState = { videoId, kind, state: "queued", progress: 0 };
     report({ ...s });
-    downloadQueue.push({ run: () => tracked(s, (on) => doDownload(videoId, attempts, on)), resolve });
+    downloadQueue.push({ run: () => tracked(s, run), resolve });
     processQueue();
-  });
+  }));
+}
+
+function audioOnDisk(t: LibraryTrack | undefined): boolean {
+  return !!(t?.downloaded && t.fileName && existsSync(join(downloadPath, t.fileName)));
+}
+function videoOnDisk(t: LibraryTrack | undefined): boolean {
+  return !!(t?.videoFile && existsSync(join(downloadPath, VIDEO_DIR, t.videoFile)));
+}
+
+export function downloadTrack(videoId: string, attempts: DownloadAttempts): Promise<boolean> {
+  if (audioOnDisk(trackById(videoId))) return Promise.resolve(true);
+  return enqueue(videoId, "audio", (on) => doDownload(videoId, attempts, on));
+}
+
+// A video job's audio step: it waits for an audio download already under way, and an audio
+// request during the step joins it. Its share of the progress, or false when the audio failed.
+async function audioStep(track: LibraryTrack, attempts: DownloadAttempts, s?: DownloadState): Promise<number | false> {
+  const running = inflight.get(audioKey(track.id));
+  if (running && !(await running)) return false;
+  const share = audioOnDisk(track) ? 0 : AUDIO_SHARE;
+  const ok = await joinOrRun(audioKey(track.id), () => doDownload(track.id, attempts, s, [0, share]));
+  return ok ? share : false;
 }
 
 // A job's states around its run: active from the start, done or failed at the end.
@@ -599,12 +633,9 @@ export function videoFormat(maxHeight: number, codecs: string[]): string {
 /** The audio, if it is not downloaded yet, then the picture as video/<id>.<ext>. */
 export function downloadVideo(videoId: string, attempts: DownloadAttempts,
                               maxHeight: number, codecs: string[]): Promise<boolean> {
-  return new Promise((resolve) => {
-    const s: DownloadState = { videoId, kind: "video", state: "queued", progress: 0 };
-    report({ ...s });
-    downloadQueue.push({ run: () => tracked(s, (on) => doDownloadVideo(videoId, attempts, maxHeight, codecs, on)), resolve });
-    processQueue();
-  });
+  const t = trackById(videoId);
+  if (audioOnDisk(t) && videoOnDisk(t)) return Promise.resolve(true);
+  return enqueue(videoId, "video", (on) => doDownloadVideo(videoId, attempts, maxHeight, codecs, on));
 }
 
 // the audio step is the first quarter of a video download that needs it
@@ -618,9 +649,8 @@ async function doDownloadVideo(videoId: string, attempts: DownloadAttempts,
   if (!isSafeIdForPath(videoId) || videoId.startsWith("local-")) {
     downloadErrors.set(videoId, "not a YouTube video"); return false;
   }
-  const needsAudio = !(track.downloaded && track.fileName && existsSync(join(downloadPath, track.fileName)));
-  const audioShare = needsAudio ? AUDIO_SHARE : 0;
-  if (!(await doDownload(videoId, attempts, s, [0, audioShare]))) return false;
+  const audioShare = await audioStep(track, attempts, s);
+  if (audioShare === false) return false;
   const dir = join(downloadPath, VIDEO_DIR);
   if (track.videoFile && existsSync(join(dir, track.videoFile))) return true;
   try {
