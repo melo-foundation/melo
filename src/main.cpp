@@ -432,6 +432,8 @@ int main(int argc, char** argv) {
         }
         if (QDir(appDir + "/gio-modules").exists())
             setEnvW(L"GIO_EXTRA_MODULES", appDir + "/gio-modules");
+        // libsoup offers only HTTP/1.1, so the bundled nghttp2 1.61.0 is never called (CVE-2026-27135)
+        setEnvW(L"SOUP_FORCE_HTTP1", QStringLiteral("1"));
 
         // Portable writes nothing to %LOCALAPPDATA%: caches go under data\, and Qt's
         // automatic pipeline cache is off (its file goes under data\ once the API is known)
