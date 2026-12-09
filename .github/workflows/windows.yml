@@ -465,6 +465,7 @@ jobs:
           $fixtures = [ordered]@{
             'opus.webm'  = "$a ! opusenc ! webmmux ! filesink location=OUT"
             'aac.m4a'    = "$a ! avenc_aac ! aacparse ! mp4mux ! filesink location=OUT"
+            'alac.m4a'   = "$a ! avenc_alac ! mp4mux ! filesink location=OUT"
             'mp3.mp3'    = "$a ! lamemp3enc ! id3v2mux ! filesink location=OUT"
             'flac.flac'  = "$a ! flacenc ! filesink location=OUT"
             'vorbis.ogg' = "$a ! vorbisenc ! oggmux ! filesink location=OUT"

@@ -1,6 +1,41 @@
 #pragma once
 #include <gst/gst.h>
 #include <cstdio>
+#include <cstring>
+
+// Only AAC, ALAC, H.264 and Opus autoplug from gst-libav on Windows: every other FFmpeg decoder,
+// demuxer and muxer is out of reach of crafted media (21 open CVEs).
+inline bool libavFeatureKept(const char* name) {
+    static const char* const keep[] = {"avdec_aac", "avdec_alac", "avdec_h264", "avdec_opus"};
+    for (const char* k : keep)
+        if (std::strcmp(name, k) == 0) return true;
+    return false;
+}
+
+// true when the feature changed
+inline bool rankDownLibavFeature(GstPluginFeature* f) {
+    if (libavFeatureKept(gst_plugin_feature_get_name(f)) || gst_plugin_feature_get_rank(f) == GST_RANK_NONE)
+        return false;
+    gst_plugin_feature_set_rank(f, GST_RANK_NONE);
+    return true;
+}
+
+inline void rankDownAddedLibavFeature(GstRegistry*, GstPluginFeature* f, gpointer plugin) {
+    if (g_strcmp0(gst_plugin_feature_get_plugin_name(f), static_cast<const char*>(plugin)) == 0)
+        rankDownLibavFeature(f);
+}
+
+// The plugin's features to GST_RANK_NONE but the kept ones, now and as a stale registry adds
+// them at plugin load; returns how many changed. plugin must outlive the registry.
+inline int rankDownLibav(GstRegistry* registry, const char* plugin = "libav") {
+    GList* features = gst_registry_get_feature_list_by_plugin(registry, plugin);
+    int down = 0;
+    for (GList* l = features; l; l = l->next)
+        down += rankDownLibavFeature(GST_PLUGIN_FEATURE(l->data));
+    gst_plugin_feature_list_free(features);
+    g_signal_connect(registry, "feature-added", G_CALLBACK(rankDownAddedLibavFeature), const_cast<char*>(plugin));
+    return down;
+}
 
 // avdec_opus decodes to float and opusdec to S16 only, which clips a loud Opus at decode: avdec_opus ranks above it.
 inline constexpr guint kLibavOpusRank = GST_RANK_PRIMARY + 1;

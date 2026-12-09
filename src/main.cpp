@@ -648,6 +648,10 @@ int main(int argc, char** argv) {
     // loads: a hang or heap corruption instead of a core
     gst_segtrap_set_enabled(FALSE);
     gst_init(&argc, &argv);
+#ifdef Q_OS_WIN
+    std::fprintf(stderr, "[%9.1f] [audio] gst-libav: %d elements ranked down\n", meloLogMs(),
+                 rankDownLibav(gst_registry_get()));
+#endif
     if (rankUpLibavOpus(gst_registry_get()))
         std::fprintf(stderr, "[%9.1f] [audio] Opus decodes to float through avdec_opus\n", meloLogMs());
     splashLog("melo", QStringLiteral("gstreamer ready in %1 ms").arg(gstTimer.elapsed()));
