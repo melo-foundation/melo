@@ -100,6 +100,8 @@ overrides:
       - libxcb-xkb1
       - libsm6
       - libice6
+    recommends:
+      - gstreamer1.0-libav   # avdec_opus: Opus decodes to float
   rpm:
     scripts:
       postremove: ./packaging/rpm/postun
@@ -155,6 +157,8 @@ overrides:
       - libxkbcommon.so.0()(64bit)
       - libxkbcommon-x11.so.0()(64bit)
       - libz.so.1()(64bit)
+    recommends:
+      - (gstreamer1-plugin-libav or gstreamer-plugins-libav)   # avdec_opus: Opus decodes to float
   archlinux:
     depends:
       - gstreamer
@@ -172,6 +176,9 @@ overrides:
       - xcb-util-renderutil
       - libsm
       - libice
+    # optdepends; nfpm writes them from 2.48
+    recommends:
+      - gst-libav   # avdec_opus: Opus decodes to float
 
 # xz: the bundled Node is ~100 MB; gzip would leave the deb/rpm ~15 MB bigger
 deb:
