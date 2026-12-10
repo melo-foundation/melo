@@ -1,5 +1,32 @@
 # Changelog
 
+## Alpha 5.1
+
+### Security Fixes
+
+**Security update.**
+
+- Fix melo on Windows reading OpenSSL settings from a folder any user can create
+- Fix crafted media files reaching unused FFmpeg decoders on Windows (21 FFmpeg CVEs)
+- Fix a malicious HTTPS server crashing melo on Windows (nghttp2 CVE-2026-27135)
+- Fix a crafted server certificate exhausting melo's memory on Windows (OpenSSL CVE-2026-35189)
+- Update the bundled Node.js to 22.24.0
+- Update the full AppImage's bundled libraries to Ubuntu's security fixes
+
+### Fixes
+
+- Keep the sign-in through a crash while saving cookies
+- Fix Next replaying the same song while its suggestions load
+- Fix a crossfade playing on through Pause before it starts
+- Fix Pause not working while a picked song loads
+- Fix loud Opus songs clipping
+- Fix pictures waiting 8 s when IPv6 fails
+- Fix Add to playlist hiding playlists the Library search leaves out
+- Fix a Japanese or Chinese album dropping below the artist's name on hover
+- Fix Discord linking a dead video for an imported file
+- Fix a second Download click starting a second download
+- Fix plugin settings buttons sitting off their switch
+
 ## Alpha 5
 
 ### Security Fixes

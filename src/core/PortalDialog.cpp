@@ -1,15 +1,24 @@
 #include "PortalDialog.h"
+#include "PortalParent.h"
 #include "../plugins/PluginJsGuard.h"
 
 #include <QDBusArgument>
 #include <QDBusConnection>
-#include <QDBusInterface>
+#include <QDBusMessage>
 #include <QDBusMetaType>
 #include <QDBusPendingCall>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
 #include <QDBusObjectPath>
 #include <QUrl>
+#include <QWindow>
+
+#if __has_include(<QtGui/private/qdesktopunixservices_p.h>)
+#include <QtGui/private/qdesktopunixservices_p.h>
+#include <QtGui/private/qguiapplication_p.h>
+#include <qpa/qplatformintegration.h>
+#define MELO_PORTAL_SERVICES
+#endif
 
 // portal filter wire types: a(sa(us)) — (name, [(kind, pattern)...]),
 // kind 0 = glob pattern
@@ -103,14 +112,32 @@ void PortalDialog::openFile(const QString& tag, const QString& title,
         options.insert(QStringLiteral("filters"), QVariant::fromValue(filters));
     }
 
-    QDBusInterface chooser(QStringLiteral("org.freedesktop.portal.Desktop"),
-                           QStringLiteral("/org/freedesktop/portal/desktop"),
-                           QStringLiteral("org.freedesktop.portal.FileChooser"),
-                           QDBusConnection::sessionBus());
-    // parent_window "": non-parented (a wayland handle needs xdg_foreign
-    // plumbing; portals accept the empty string)
-    QDBusPendingCall call = chooser.asyncCall(QStringLiteral("OpenFile"),
-                                              QString(), title, options);
+    request(QStringLiteral("OpenFile"), tag, title, options);
+}
+
+// Qt's own: "wayland:" + an xdg-foreign export of the toplevel, or "x11:" + its id
+QString PortalDialog::parentHandle(QWindow* w) const {
+    if (!w) return QString();
+#ifdef MELO_PORTAL_SERVICES
+    if (auto* services = dynamic_cast<QDesktopUnixServices*>(QGuiApplicationPrivate::platformIntegration()->services()))
+        return services->portalWindowIdentifier(w);
+    return QString();
+#else
+    if (QGuiApplication::platformName() == QLatin1String("xcb"))
+        return QStringLiteral("x11:") + QString::number(w->winId(), 16);
+    return QString();
+#endif
+}
+
+void PortalDialog::request(const QString& method, const QString& tag, const QString& title,
+                           const QVariantMap& options) {
+    QDBusMessage msg = QDBusMessage::createMethodCall(
+        QStringLiteral("org.freedesktop.portal.Desktop"),
+        QStringLiteral("/org/freedesktop/portal/desktop"),
+        QStringLiteral("org.freedesktop.portal.FileChooser"), method);
+    // the compositor keeps a parented dialog above its window, pinned or not
+    msg << parentHandle(portalParentWindow()) << title << options;
+    QDBusPendingCall call = QDBusConnection::sessionBus().asyncCall(msg);
     auto* watcher = new QDBusPendingCallWatcher(call, this);
     connect(watcher, &QDBusPendingCallWatcher::finished, this,
             [this, tag](QDBusPendingCallWatcher* w) {
@@ -136,20 +163,7 @@ void PortalDialog::saveFile(const QString& tag, const QString& title,
         options.insert(QStringLiteral("filters"), QVariant::fromValue(filters));
     }
 
-    QDBusInterface chooser(QStringLiteral("org.freedesktop.portal.Desktop"),
-                           QStringLiteral("/org/freedesktop/portal/desktop"),
-                           QStringLiteral("org.freedesktop.portal.FileChooser"),
-                           QDBusConnection::sessionBus());
-    QDBusPendingCall call = chooser.asyncCall(QStringLiteral("SaveFile"),
-                                              QString(), title, options);
-    auto* watcher = new QDBusPendingCallWatcher(call, this);
-    connect(watcher, &QDBusPendingCallWatcher::finished, this,
-            [this, tag](QDBusPendingCallWatcher* w) {
-        w->deleteLater();
-        QDBusPendingReply<QDBusObjectPath> reply = *w;
-        if (reply.isError()) { emit cancelled(tag); return; }
-        new PortalRequestReceiver(this, tag, reply.value().path());
-    });
+    request(QStringLiteral("SaveFile"), tag, title, options);
 }
 
 

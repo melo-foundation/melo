@@ -24,7 +24,7 @@ import { queueAhead } from "./tokens-ahead";
 import { setUpFetch, undiciVersion } from "./proxy";
 import { startClientVersionRefresh } from "./client-version";
 
-const SIDECAR_VERSION = "0.5.0";
+const SIDECAR_VERSION = "0.5.1";
 
 let initialized = false;
 

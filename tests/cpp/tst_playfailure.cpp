@@ -107,8 +107,8 @@ class TestPlayFailure : public QObject {
         coord_ = std::make_unique<PlaybackCoordinator>(engine_.get(), sidecar_.get(), &state_,
                                                        &queue_, &suggestions_, settings_.get());
     }
-    // the mixer's output reaches the visualizer tap within 400 ms: a deck is heard.
-    // Not the position: a paused deck still buffers ahead
+    // a deck is heard when the mixer's output reaches the visualizer tap within 400 ms;
+    // the position cannot tell, since a paused deck still buffers ahead
     bool heard() {
         pcm_.drain([](const float*, std::size_t) {});
         QTest::qWait(400);

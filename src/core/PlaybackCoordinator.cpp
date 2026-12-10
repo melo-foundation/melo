@@ -337,8 +337,8 @@ void PlaybackCoordinator::playTrack(const Track& t, int forceCrossfade, PlayInte
     // (with one, it keeps playing and fades when the new deck produces audio).
     state_->setPosition(0);
     state_->setDuration(t.duration);
-    // a picked track shows Pause while it loads, so one press pauses it; after the new
-    // position and length, which its stateChanged carries
+    // a picked track shows Pause while it loads, so one press pauses it; set after the
+    // position and length, since the stateChanged it sends carries them
     state_->setIsPlaying(true);
     // the picture prepared for this track stays for when its stream resolves
     if (!wantCrossfade) engine_->stop(videoPrefetchedMatches);

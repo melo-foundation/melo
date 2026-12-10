@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(melo VERSION 0.5.0 LANGUAGES C CXX)   # C: generated wayland protocol code
+project(melo VERSION 0.5.1 LANGUAGES C CXX)   # C: generated wayland protocol code
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -346,13 +346,13 @@ qt_add_resources(melo "melo_sounds" PREFIX "/melo/sounds" BASE resources/sounds
                  FILES resources/sounds/startup.mp3)
 if(WIN32)
     # PortalDialog.h listed: AUTOMOC pairs a header only with a same-name source
-    target_sources(melo PRIVATE src/core/PortalDialog.h src/core/PortalDialog_win.cpp src/core/PortalFilter.h)
+    target_sources(melo PRIVATE src/core/PortalDialog.h src/core/PortalDialog_win.cpp src/core/PortalFilter.h src/core/PortalParent.h)
     target_sources(melo PRIVATE src/core/CrashLog_win.cpp src/core/CrashLog_win.h)
     target_sources(melo PRIVATE src/core/SmtcService_win.cpp src/core/SmtcService_win.h)
     target_sources(melo PRIVATE src/core/ReleaseCheck.cpp src/core/ReleaseCheck.h)
     target_link_libraries(melo PRIVATE ole32 shell32 runtimeobject)
 else()
-    target_sources(melo PRIVATE src/core/MprisService.cpp src/core/PortalDialog.cpp)
+    target_sources(melo PRIVATE src/core/MprisService.cpp src/core/PortalDialog.cpp src/core/PortalParent.h)
 endif()
 
 target_include_directories(melo PRIVATE src/audio src/vis src/rpc src/core src/plugins src/ui src/media)
@@ -1459,6 +1459,20 @@ if(Qt6Test_FOUND)
     set_tests_properties(subscriptionstore PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+    # File dialogs against a fake FileChooser portal on a private bus
+    find_program(MELO_DBUS_RUN_SESSION dbus-run-session)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND MELO_DBUS_RUN_SESSION)
+        add_executable(tst_portalparent tests/cpp/tst_portalparent.cpp
+            src/core/PortalDialog.cpp src/core/PortalDialog.h src/core/PortalParent.h)
+        target_include_directories(tst_portalparent PRIVATE src/core)
+        target_link_libraries(tst_portalparent PRIVATE Qt6::Gui Qt6::DBus Qt6::Test)
+        add_test(NAME portalparent COMMAND ${MELO_DBUS_RUN_SESSION}
+                 --config-file=${CMAKE_CURRENT_SOURCE_DIR}/tests/cpp/data/dbus-session.conf
+                 -- $<TARGET_FILE:tst_portalparent>)
+        set_tests_properties(portalparent PROPERTIES
+            ENVIRONMENT "MELO_PRIVATE_BUS=1;QT_QPA_PLATFORM=offscreen")
+    endif()
+
     # The Subscriptions page's groups, new counts, seen state per identity,
     # filters and sorts over handed-in list and feed replies; no sidecar runs.
     add_executable(tst_subscriptionreader
@@ -1784,7 +1798,7 @@ if(Qt6Test_FOUND)
     target_link_libraries(tst_gstcheck PRIVATE Qt6::Core Qt6::Test ${MELO_GST_LIB})
     add_test(NAME gstcheck COMMAND tst_gstcheck)
 
-    # avdec_opus from a gst-libav that trims Opus ranks above opusdec
+    # Windows keeps four gst-libav decoders; avdec_opus ranks above opusdec when its gst-libav trims Opus
     add_executable(tst_libavranks tests/cpp/tst_libavranks.cpp src/audio/LibavRanks.h)
     target_include_directories(tst_libavranks PRIVATE src/audio)
     target_link_libraries(tst_libavranks PRIVATE Qt6::Core Qt6::Test ${MELO_GST_LIB})

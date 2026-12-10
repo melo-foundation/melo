@@ -4,6 +4,7 @@
 // on both and QtQuick.Dialogs stays out of the build (and out of plugin engines).
 #include "PortalDialog.h"
 #include "PortalFilter.h"
+#include "PortalParent.h"
 #include "../plugins/PluginJsGuard.h"
 
 #include <QDir>
@@ -32,12 +33,9 @@ bool ok(HRESULT hr, const char* step) {
     return false;
 }
 
-// Modal on the focused melo window, else any visible one.
+// Modal on the window that opened it (PortalParent.h).
 HWND ownerWindow() {
-    QWindow* w = QGuiApplication::focusWindow();
-    if (!w)
-        for (QWindow* t : QGuiApplication::topLevelWindows())
-            if (t->isVisible()) { w = t; break; }
+    QWindow* w = portalParentWindow();
     return w ? reinterpret_cast<HWND>(w->winId()) : nullptr;
 }
 

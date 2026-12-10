@@ -191,7 +191,7 @@ private:
     bool offer(const QString& action);
     void beginAudio(PlayIntent intent);                         // after loadTrack/crossfadeTo
     void playOrPauseBuiltin();
-    // play or pause while a track loads: the crossfade's outgoing deck follows, the loading track starts so
+    // play or pause while a track loads: the crossfade's outgoing deck follows, and the loading track starts in that state
     bool loadPaused_ = false;
     void holdLoad(bool paused);
     // Next or Previous gave up a load with nothing to play: the outgoing deck goes, Play starts the named track
