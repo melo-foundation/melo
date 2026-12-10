@@ -1,5 +1,5 @@
 name: melo Windows build dependencies
-description: GStreamer, Node and pnpm, projectM, ffmpeg and the presets, for both Windows jobs
+description: GStreamer, Node and pnpm, projectM, OpenSSL, ffmpeg and the presets, for both Windows jobs
 inputs:
   gst-version: { required: true }
   gst-sha256: { required: true }
@@ -62,8 +62,13 @@ runs:
           "$name=$v-$($port.'port-version')"
         }
         "version=$((PortVersion glew).Split('=')[1])" | Out-File -Append $env:GITHUB_OUTPUT
+        # OpenSSL replaces GStreamer's 3.5.0 (deploy-win.ps1): 3.5.9+ or 3.6.5+ for CVE-2026-35189; 4.x renames the DLLs
+        $ossl = [version](PortVersion openssl).Split('=')[1].Split('-')[0]
+        if (-not ($ossl.Major -eq 3 -and (($ossl.Minor -eq 5 -and $ossl.Build -ge 9) -or ($ossl.Minor -eq 6 -and $ossl.Build -ge 5)))) {
+          throw "vcpkg's openssl port is $ossl; melo needs 3.5.9+ or 3.6.5+ within 3.x"
+        }
         # the binary cache is only valid for these port versions and this compiler
-        $ports = 'glew', 'glm', 'zlib', 'opengl', 'opengl-registry', 'egl-registry', 'vcpkg-cmake', 'vcpkg-cmake-config' | ForEach-Object { PortVersion $_ }
+        $ports = 'glew', 'glm', 'zlib', 'openssl', 'opengl', 'opengl-registry', 'egl-registry', 'vcpkg-cmake', 'vcpkg-cmake-config', 'vcpkg-cmake-get-vars' | ForEach-Object { PortVersion $_ }
         $stamp = ($ports + "msvc=$env:VCToolsVersion") -join ';'
         Write-Host $stamp
         $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($stamp))).Substring(0, 16).ToLower()
@@ -100,7 +105,7 @@ runs:
           $dest = "$env:VCPKG_INSTALLATION_ROOT\downloads\KhronosGroup-OpenGL-Registry-$sha.tar.gz"
           curl.exe -fL --retry 12 --retry-delay 20 --retry-all-errors -o $dest "https://codeload.github.com/KhronosGroup/OpenGL-Registry/tar.gz/$sha"
         }
-        & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install glew:x64-windows glm:x64-windows zlib:x64-windows
+        & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install glew:x64-windows glm:x64-windows zlib:x64-windows openssl:x64-windows
         if ($LASTEXITCODE) { throw "vcpkg failed" }
         $env:VCPKG_ROOT = $env:VCPKG_INSTALLATION_ROOT
         ./scripts/setup-vendor-win.ps1

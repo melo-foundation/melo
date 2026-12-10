@@ -58,6 +58,12 @@ Write-Host "zlib: $($zlibDll[0])"
 # GStreamer: runtime DLLs beside melo.dll, plugins and gio modules in the
 # folders main.cpp points GST_PLUGIN_PATH / GIO_EXTRA_MODULES at
 Copy-Item -Force "$GstRoot\bin\*.dll" $App
+# vcpkg's OpenSSL over GStreamer's 3.5.0 (CVE-2026-35189): same DLL names, same 3.x ABI
+foreach ($n in 'libcrypto-3-x64.dll', 'libssl-3-x64.dll') {
+  if (-not (Test-Path "$VcpkgBin\$n")) { throw "vcpkg has no $n in $VcpkgBin" }
+  Copy-Item -Force "$VcpkgBin\$n" $App
+}
+Copy-Item "$VcpkgBin\..\share\openssl\copyright" "$App\openssl-LICENSE.txt"
 # proxy-1.dll (gio's libproxy module) imports pxbackend-1.0.dll from lib\libproxy
 Copy-Item -Force "$GstRoot\lib\libproxy\*.dll" $App
 New-Item -ItemType Directory "$App\gst-plugins", "$App\gio-modules" | Out-Null

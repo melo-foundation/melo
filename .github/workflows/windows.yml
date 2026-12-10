@@ -308,9 +308,25 @@ jobs:
       - name: Deploy
         run: ./scripts/deploy-win.ps1
 
-      # main.cpp points OPENSSL_CONF here: present and loading nothing
-      - name: OpenSSL config is melo's
+      # CVE-2026-35189: vcpkg's OpenSSL replaces GStreamer's 3.5.0; a config or
+      # module folder outside Program Files is one a normal user could plant
+      - name: Bundled OpenSSL is patched
         run: |
+          foreach ($n in 'libcrypto-3-x64.dll', 'libssl-3-x64.dll') {
+            $i = (Get-Item "dist\app\$n").VersionInfo
+            $v = [version]::new($i.FileMajorPart, $i.FileMinorPart, $i.FileBuildPart)
+            Write-Host "$n $v"
+            if (-not ($v.Major -eq 3 -and (($v.Minor -eq 5 -and $v.Build -ge 9) -or ($v.Minor -eq 6 -and $v.Build -ge 5)))) {
+              throw "$n is OpenSSL $v; melo needs 3.5.9+ or 3.6.5+"
+            }
+          }
+          $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("dist\app\libcrypto-3-x64.dll"))
+          foreach ($k in 'OPENSSLDIR', 'ENGINESDIR', 'MODULESDIR') {
+            if (-not ($text -match ('{0}: "([^"]*)"' -f $k))) { throw "no $k in libcrypto-3-x64.dll" }
+            Write-Host "$k $($Matches[1])"
+            if (-not $Matches[1].StartsWith("$env:ProgramW6432\", 'OrdinalIgnoreCase')) { throw "$k is $($Matches[1]), outside $env:ProgramW6432" }
+          }
+          # main.cpp points OPENSSL_CONF here: present and loading nothing
           $cnf = 'dist\app\sidecar\openssl.cnf'
           if (-not (Test-Path $cnf)) { throw "dist\app is missing sidecar\openssl.cnf" }
           if (@(Get-Content $cnf | Where-Object { $_ -match '^\s*[^#\s]' }).Count) { throw "$cnf is not empty" }

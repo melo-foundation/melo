@@ -95,6 +95,7 @@ AppImage and the Arch package use the system's Node.js.
 | projectM 4.1.7, modified | LGPL-2.1-or-later | shared |
 | GLEW | BSD-3-Clause AND MIT | shared |
 | zlib | Zlib | shared |
+| OpenSSL 3, in place of the GStreamer runtime's copy | Apache-2.0; text in `app\openssl-LICENSE.txt` | shared |
 | FFmpeg 9.1, minimal build, unmodified | LGPL-2.1-or-later; text in `app\ffmpeg-COPYING.LGPLv2.1` | separate program |
 | Chromaprint 1.6.0 `fpcalc` with KissFFT, unmodified, linked with the FFmpeg above | LGPL-2.1-or-later as a whole (own code MIT, KissFFT BSD-3-Clause); text in `app\chromaprint-LICENSE.md` | separate program |
 | GStreamer runtime DLLs (bad plugins modified: `wasapi2`, `av1parse`) | LGPL-2.1-or-later; the notices shipped with the GStreamer runtime | shared |
