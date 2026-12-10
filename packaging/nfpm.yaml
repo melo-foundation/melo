@@ -101,7 +101,7 @@ overrides:
       - libsm6
       - libice6
     recommends:
-      - gstreamer1.0-libav   # avdec_opus: Opus decodes to float
+      - gstreamer1.0-libav   # avdec_opus decodes Opus to float, so loud songs do not clip
   rpm:
     scripts:
       postremove: ./packaging/rpm/postun
@@ -158,7 +158,7 @@ overrides:
       - libxkbcommon-x11.so.0()(64bit)
       - libz.so.1()(64bit)
     recommends:
-      - (gstreamer1-plugin-libav or gstreamer-plugins-libav)   # avdec_opus: Opus decodes to float
+      - (gstreamer1-plugin-libav or gstreamer-plugins-libav)   # avdec_opus decodes Opus to float, so loud songs do not clip
   archlinux:
     depends:
       - gstreamer
@@ -176,9 +176,9 @@ overrides:
       - xcb-util-renderutil
       - libsm
       - libice
-    # optdepends; nfpm writes them from 2.48
+    # nfpm 2.48+ writes these as optdepends
     recommends:
-      - gst-libav   # avdec_opus: Opus decodes to float
+      - gst-libav   # avdec_opus decodes Opus to float, so loud songs do not clip
 
 # xz: the bundled Node is ~100 MB; gzip would leave the deb/rpm ~15 MB bigger
 deb:

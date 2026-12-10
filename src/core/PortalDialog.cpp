@@ -115,7 +115,7 @@ void PortalDialog::openFile(const QString& tag, const QString& title,
     request(QStringLiteral("OpenFile"), tag, title, options);
 }
 
-// Qt's own: "wayland:" + an xdg-foreign export of the toplevel, or "x11:" + its id
+// Qt's private portalWindowIdentifier; without its header, only X11 gets a handle
 QString PortalDialog::parentHandle(QWindow* w) const {
     if (!w) return QString();
 #ifdef MELO_PORTAL_SERVICES

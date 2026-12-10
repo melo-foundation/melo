@@ -9,10 +9,8 @@
 #include "PortalDialog.h"
 #include "PortalParent.h"
 
-// Every file dialog names the window that opened it as the portal's
-// parent_window, so the compositor keeps it above that window (and above a
-// pinned melo). A fake FileChooser on a private session bus records each
-// request (ctest runs this under dbus-run-session with MELO_PRIVATE_BUS=1).
+// A file dialog sends the window that opened it as the portal's parent_window.
+// A fake FileChooser on a private session bus records each request.
 
 bool meloRefuseFromPlugin(const char*) { return false; }
 
@@ -49,7 +47,7 @@ class TstPortalParent : public QObject {
     FakeChooser chooser_;
     TitledPortal portal_;
 
-    // Each Portal entry point once; returns the parent_window each sent.
+    // Each PortalDialog entry point once; returns the parent_window each sent.
     QStringList openAll() {
         chooser_.methods.clear();
         chooser_.parents.clear();

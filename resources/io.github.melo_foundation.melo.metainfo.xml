@@ -82,7 +82,7 @@
           <li>Update the full AppImage's bundled libraries to Ubuntu's security fixes</li>
           <li>Keep the sign-in through a crash while saving cookies</li>
           <li>Fix Next replaying the same song while its suggestions load</li>
-          <li>Fix a crossfade playing on through Pause before it starts</li>
+          <li>Fix Pause not stopping the sound as the next song fades in</li>
           <li>Fix Pause not working while a picked song loads</li>
           <li>Fix loud Opus songs clipping</li>
           <li>Fix pictures waiting 8 s when IPv6 fails</li>
@@ -91,6 +91,8 @@
           <li>Fix Discord linking a dead video for an imported file</li>
           <li>Fix a second Download click starting a second download</li>
           <li>Fix plugin settings buttons sitting off their switch</li>
+          <li>Fix a count of one reading "1 tracks"</li>
+          <li>Fix file pickers opening behind a pinned melo</li>
         </ul>
       </description>
     </release>

@@ -17,7 +17,7 @@
 
 - Keep the sign-in through a crash while saving cookies
 - Fix Next replaying the same song while its suggestions load
-- Fix a crossfade playing on through Pause before it starts
+- Fix Pause not stopping the sound as the next song fades in
 - Fix Pause not working while a picked song loads
 - Fix loud Opus songs clipping
 - Fix pictures waiting 8 s when IPv6 fails
@@ -26,6 +26,8 @@
 - Fix Discord linking a dead video for an imported file
 - Fix a second Download click starting a second download
 - Fix plugin settings buttons sitting off their switch
+- Fix a count of one reading "1 tracks"
+- Fix file pickers opening behind a pinned melo
 
 ## Alpha 5
 
