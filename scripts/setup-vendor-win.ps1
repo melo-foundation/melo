@@ -9,6 +9,8 @@ $Root = Resolve-Path "$PSScriptRoot/.."
 $Vendor = "$Root/vendor"
 $Src = "$Vendor/projectm-src"
 $PmVer = "v4.1.7"
+# the commit PmVer names; a moved tag is refused
+$PmCommit = "e0b0a967f0ffd7d332106c366668ed271718472b"
 
 if (Test-Path "$Prefix/lib/cmake/projectM4/projectM4Config.cmake") {
   Write-Host "projectM already built at $Prefix - skipping."
@@ -22,6 +24,8 @@ if (-not (Test-Path $Src)) {
   git -c core.autocrlf=false clone --recursive --depth 1 --branch $PmVer `
     https://github.com/projectM-visualizer/projectm.git $Src
   if ($LASTEXITCODE) { throw "git clone failed" }
+  $head = (& git -C $Src rev-parse HEAD).Trim()
+  if ($head -ne $PmCommit) { Remove-Item -Recurse -Force $Src; throw "projectM $PmVer is $head, not $PmCommit" }
 }
 
 Push-Location $Src

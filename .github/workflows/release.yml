@@ -21,6 +21,9 @@ concurrency:
 env:
   QT_VERSION: 6.12.0
   ICU_VERSION: 73.2
+  # icu4c-73_2-src.tgz and icu4c-73_2-data.zip, as in the release's SHASUM512.txt
+  ICU_SRC_SHA256: 818a80712ed3caacd9b652305e01afc7fa167e6f2e94996da44b90c2ab604ce1
+  ICU_DATA_SHA256: ca1ee076163b438461e484421a7679fc33a64cd0a54f9d4b401893fa1eb42701
   NODE_VERSION: 22.24.0
   # node-v$NODE_VERSION-linux-x64.tar.xz, as in src/rpc/NodeBootstrap.cpp
   NODE_SHA256: d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2
@@ -133,6 +136,10 @@ jobs:
           U=${ICU_VERSION/./-}; F=${ICU_VERSION/./_}
           curl -fsSLo icu-src.tgz "https://github.com/unicode-org/icu/releases/download/release-$U/icu4c-$F-src.tgz"
           curl -fsSLo icu-data.zip "https://github.com/unicode-org/icu/releases/download/release-$U/icu4c-$F-data.zip"
+          sha256sum -c --quiet <<SUMS
+          $ICU_SRC_SHA256  icu-src.tgz
+          $ICU_DATA_SHA256  icu-data.zip
+          SUMS
           tar xzf icu-src.tgz
           # the source tarball's prebuilt .dat ignores the filter; build the data
           # from the separate data sources instead
@@ -179,6 +186,7 @@ jobs:
           BASE="https://download.qt.io/archive/qt/${V%.*}/$V/submodules"
           for m in qtbase qtshadertools qtdeclarative qtwayland qtimageformats qt5compat; do
             curl -fsSLo $m.tar.xz "$BASE/$m-everywhere-src-$V.tar.xz"
+            "$GITHUB_WORKSPACE/scripts/check-qt-source.sh" $m.tar.xz $m-everywhere-src-$V.tar.xz
             tar xJf $m.tar.xz
           done
           # every patches/qt{declarative,base}-$V-*.patch, in name order (THIRD-PARTY.md);
@@ -397,9 +405,8 @@ jobs:
           # every bundle the sidecar build writes ships
           cp sidecar/dist/melo-*.mjs $D/share/melo/
           # jsdom reads data files beside its package, so it ships unbundled
-          JSDOM_VER=$(node -p "require('./sidecar/node_modules/jsdom/package.json').version")
-          npm install --omit=dev --no-fund --no-audit --silent --prefix $D/share/melo "jsdom@$JSDOM_VER"
-          rm -f $D/share/melo/package.json $D/share/melo/package-lock.json
+          # copied from the lockfile install: no registry resolve, no install scripts
+          node scripts/bundle-jsdom.mjs $D/share/melo
           NM=$D/share/melo/node_modules
           find "$NM" \( -name '*.map' -o -name '*.d.ts' -o -name '*.d.mts' -o -name '*.d.cts' \
                         -o -iname '*.md' -o -iname 'CHANGELOG*' \) -delete
@@ -411,15 +418,21 @@ jobs:
 
       - name: Tools
         run: |
+          # continuous, pinned by hash; upstream republishes it, so a new build fails here until repinned
+          LINUXDEPLOY_SHA256=36afdc02a991409fc418c110ecc23b1d0e89b792b437551d64a165c585efb0a1
           curl -fsSLo linuxdeploy https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          got=$(sha256sum linuxdeploy | cut -d' ' -f1)
+          [ "$got" = "$LINUXDEPLOY_SHA256" ] || { echo "::error::linuxdeploy continuous changed: its SHA-256 is now $got (pinned $LINUXDEPLOY_SHA256). Review the new build, then repin with scripts/repin-linuxdeploy.sh"; exit 1; }
           curl -fsSLo appimagetool https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
           # the full and lite AppImages' runtime; release-sources.sh ships its source
           curl -fsSLo runtime-x86_64 https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
+          curl -fsSLo nfpm.tar.gz https://github.com/goreleaser/nfpm/releases/download/v2.49.1/nfpm_2.49.1_Linux_x86_64.tar.gz
           sha256sum -c <<'SUMS'
           ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  appimagetool
           2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d  runtime-x86_64
+          381db5efc5b65219f14b91aae0493577191ac399d1108abd5d1387a6ff900dd6  nfpm.tar.gz
           SUMS
-          curl -fsSL https://github.com/goreleaser/nfpm/releases/download/v2.49.1/nfpm_2.49.1_Linux_x86_64.tar.gz | tar xz nfpm
+          tar xzf nfpm.tar.gz nfpm
           chmod +x linuxdeploy appimagetool nfpm
 
       # built by the node job with pointer compression, full ICU as the official build has

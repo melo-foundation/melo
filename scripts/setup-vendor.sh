@@ -6,6 +6,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 VENDOR="$ROOT/vendor"
 PM_VER="v4.1.7"
+# the commit PM_VER names; a moved tag is refused
+PM_COMMIT="e0b0a967f0ffd7d332106c366668ed271718472b"
 
 STATIC=OFF
 [ "${1:-}" = "--static" ] && STATIC=ON
@@ -21,6 +23,8 @@ cd "$VENDOR"
 if [ ! -d projectm-src ]; then
     git clone --recursive --depth 1 --branch "$PM_VER" \
         https://github.com/projectM-visualizer/projectm.git projectm-src
+    [ "$(git -C projectm-src rev-parse HEAD)" = "$PM_COMMIT" ] \
+        || { echo "FATAL: projectM $PM_VER is not commit $PM_COMMIT" >&2; rm -rf projectm-src; exit 1; }
 fi
 
 cd projectm-src

@@ -163,6 +163,7 @@ jobs:
           # qt5compat: HomeView.qml's OpacityMask; qtsvg: SVG shape images
           for m in qtbase qtshadertools qtdeclarative qtsvg qtimageformats qt5compat; do
             curl -fsSL --retry 5 --retry-all-errors -o $m.tar.xz "$BASE/$m-everywhere-src-$QT_VERSION.tar.xz"
+            "$(cygpath -u "$GITHUB_WORKSPACE")/scripts/check-qt-source.sh" $m.tar.xz $m-everywhere-src-$QT_VERSION.tar.xz
             tar xJf $m.tar.xz && rm $m.tar.xz
           done
           # every patches/<module>-<version>-*.patch into that module, in name order (THIRD-PARTY.md)
@@ -594,11 +595,11 @@ jobs:
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) {
-            choco install innosetup -y --no-progress
+            choco install innosetup --version=6.7.1 -y --no-progress
             if ($LASTEXITCODE) { throw "innosetup install failed" }
           }
           $ver = (Select-String -Path CMakeLists.txt -Pattern 'project\(melo VERSION ([0-9.]+)').Matches[0].Groups[1].Value
-          python -m pip install --quiet pillow numpy
+          python -m pip install --quiet --only-binary :all: pillow==13.0.0 numpy==2.5.5
           if ($LASTEXITCODE) { throw "pip install failed" }
           python scripts/installer-art.py parts build-installer-art $ver
           if ($LASTEXITCODE) { throw "installer art failed" }

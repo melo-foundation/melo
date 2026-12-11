@@ -82,8 +82,24 @@ Write-Host "GStreamer plugins: $($plugins.Count) of $(@(Get-ChildItem "$GstRoot\
 Copy-Item "$GstRoot\lib\gio\modules\*.dll" "$App\gio-modules"
 Copy-Item "$GstRoot\libexec\gstreamer-1.0\gst-plugin-scanner.exe" $App
 
-# Node + sidecar; jsdom reads data files beside its package, so it ships unbundled
-$node = (Get-Command node).Source
+# Node + sidecar; jsdom reads data files beside its package, so it ships unbundled.
+# node.exe is nodejs.org's own build, its SHA-256 from their signed SHASUMS256.txt
+$NodeVersion = '22.24.0'
+$NodeZipSha256 = '4263b6f719b291ceec663d4416100e745429f3981e76eb97d362409e635e3366'
+$nodeName = "node-v$NodeVersion-win-x64"
+$nodeZip = "$Build\$nodeName.zip"
+if (-not (Test-Path $nodeZip)) {
+  Invoke-WebRequest -OutFile "$nodeZip.part" "https://nodejs.org/dist/v$NodeVersion/$nodeName.zip"
+  Move-Item -Force "$nodeZip.part" $nodeZip
+}
+if ((Get-FileHash -Algorithm SHA256 $nodeZip).Hash -ne $NodeZipSha256) {
+  Remove-Item -Force $nodeZip
+  throw "$nodeName.zip does not match its pinned SHA-256"
+}
+$nodeDir = "$Build\node-official"
+if (Test-Path $nodeDir) { Remove-Item -Recurse -Force $nodeDir }
+Expand-Archive -Path $nodeZip -DestinationPath $nodeDir
+$node = "$nodeDir\$nodeName\node.exe"
 Copy-Item $node "$App\node.exe"
 Copy-Item "$Build\melo-plugin-box.exe" $App
 $nodeLicense = Join-Path (Split-Path $node) "LICENSE"
@@ -93,10 +109,9 @@ New-Item -ItemType Directory "$App\sidecar" | Out-Null
 Copy-Item "$Root\sidecar\dist\melo-sidecar.mjs", "$Root\sidecar\dist\melo-plugin-host.mjs", "$Root\sidecar\dist\melo-potoken.mjs" "$App\sidecar"
 # the OpenSSL config main.cpp names: empty, so no provider or engine loads
 Set-Content -NoNewline -Encoding ascii "$App\sidecar\openssl.cnf" ""
-$jsdom = (Get-Content "$Root\sidecar\node_modules\jsdom\package.json" | ConvertFrom-Json).version
-& npm install --omit=dev --no-fund --no-audit --silent --prefix "$App\sidecar" "jsdom@$jsdom"
-if ($LASTEXITCODE) { throw "npm install jsdom failed" }
-Remove-Item "$App\sidecar\package.json", "$App\sidecar\package-lock.json" -ErrorAction SilentlyContinue
+# copied from the lockfile install: no registry resolve, no install scripts
+& node "$Root\scripts\bundle-jsdom.mjs" "$App\sidecar"
+if ($LASTEXITCODE) { throw "bundle-jsdom failed" }
 $nm = "$App\sidecar\node_modules"
 Get-ChildItem $nm -Recurse -File -Include *.map, *.d.ts, *.d.mts, *.d.cts, *.md, CHANGELOG* | Remove-Item -Force
 Get-ChildItem $nm -Recurse -Directory -Include test, tests, __tests__, .github, example, examples |

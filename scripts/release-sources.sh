@@ -28,13 +28,17 @@ QT=6.12.0
 QTBASE="https://download.qt.io/archive/qt/${QT%.*}/$QT/submodules"
 for m in qtbase qtshadertools qtdeclarative qtwayland qtsvg qtimageformats qt5compat; do
     curl -fsSLo "$S/qt/$m-everywhere-src-$QT.tar.xz" "$QTBASE/$m-everywhere-src-$QT.tar.xz"
+    "$ROOT/scripts/check-qt-source.sh" "$S/qt/$m-everywhere-src-$QT.tar.xz" "$m-everywhere-src-$QT.tar.xz"
 done
 cp "$ROOT"/patches/qt*-"$QT"-*.patch "$S/qt/"
 
 # --- projectM: the tag setup-vendor.sh pins, with submodules, and the patch --
 PM="$(sed -n 's/^PM_VER="\(.*\)"$/\1/p' "$ROOT/scripts/setup-vendor.sh")"
+PMC="$(sed -n 's/^PM_COMMIT="\(.*\)"$/\1/p' "$ROOT/scripts/setup-vendor.sh")"
 git clone -q --recursive --depth 1 --branch "$PM" \
     https://github.com/projectM-visualizer/projectm.git "$W/projectm-$PM"
+[ "$(git -C "$W/projectm-$PM" rev-parse HEAD)" = "$PMC" ] \
+    || { echo "FATAL: projectM $PM is not commit $PMC" >&2; exit 1; }
 tar -C "$W" --exclude=.git -czf "$S/projectm/projectm-$PM.tar.gz" "projectm-$PM"
 cp "$ROOT/patches/projectm-caller-fbo.patch" "$S/projectm/"
 

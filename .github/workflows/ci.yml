@@ -86,7 +86,7 @@ jobs:
       - name: Install Qt
         if: steps.qt-cache.outputs.cache-hit != 'true'
         run: |
-          python3 -m pip install --break-system-packages 'aqtinstall==3.3.*'
+          python3 -m pip install --break-system-packages 'aqtinstall==3.3.0'
           aqt install-qt linux desktop "$QT_VERSION" linux_gcc_64 \
             -m qtshadertools qt5compat qtimageformats -O "$GITHUB_WORKSPACE/Qt"
       - name: Put Qt on the path
