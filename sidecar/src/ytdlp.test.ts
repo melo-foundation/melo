@@ -49,8 +49,15 @@ beforeAll(async () => {
 
 const sha = (s: string | Buffer) => createHash("sha256").update(s).digest("hex");
 
-/** A release's three files: the binary, SHA2-256SUMS and its detached signature. */
-async function release(binary: string, opts: { signWith?: Keys; listedHash?: string } = {}) {
+// the stable channel's latest tag in these releases
+const TAG = "2026.09.01";
+const LATEST = "https://github.com/yt-dlp/yt-dlp/releases/latest";
+const BIN_URL = ytdlpReleaseUrl("stable", ASSET, TAG);
+
+/** A release's three files at `tag`: the binary, SHA2-256SUMS and its detached signature, and releases/latest
+ *  redirecting to the tag. */
+async function release(binary: string, opts: { signWith?: Keys; listedHash?: string; tag?: string } = {}) {
+  const tag = opts.tag ?? TAG;
   const sums = Buffer.from(`${opts.listedHash ?? sha(binary)}  ${ASSET}\n${"0".repeat(64)}  yt-dlp.tar.gz\n`);
   const sig = await openpgp.sign({
     message: await openpgp.createMessage({ binary: new Uint8Array(sums) }),
@@ -59,25 +66,32 @@ async function release(binary: string, opts: { signWith?: Keys; listedHash?: str
     format: "binary",
   });
   return new Map<string, Buffer>([
-    [ytdlpReleaseUrl("stable"), Buffer.from(binary)],
-    [ytdlpReleaseUrl("stable", "SHA2-256SUMS"), sums],
-    [ytdlpReleaseUrl("stable", "SHA2-256SUMS.sig"), Buffer.from(sig as Uint8Array)],
+    [LATEST, Buffer.from(`https://github.com/yt-dlp/yt-dlp/releases/tag/${tag}`)],
+    [ytdlpReleaseUrl("stable", ASSET, tag), Buffer.from(binary)],
+    [ytdlpReleaseUrl("stable", "SHA2-256SUMS", tag), sums],
+    [ytdlpReleaseUrl("stable", "SHA2-256SUMS.sig", tag), Buffer.from(sig as Uint8Array)],
   ]);
+}
+
+/** A file of `files` as GitHub answers it; releases/latest is a redirect to its tag. */
+function answer(files: Map<string, Buffer>, url: string): Response {
+  const body = files.get(url);
+  if (!body) return new Response(null, { status: 404 });
+  if (url === LATEST) return new Response(null, { status: 302, headers: { location: body.toString() } });
+  return new Response(new Uint8Array(body), { status: 200, headers: { "content-length": String(body.length) } });
 }
 
 function stubFetch(files: Map<string, Buffer>, gate?: Promise<void>) {
   const fetchMock = vi.fn(async (url: string) => {
     if (gate) await gate;
-    const body = files.get(url);
-    if (!body) return new Response(null, { status: 404 });
-    return new Response(new Uint8Array(body), { status: 200, headers: { "content-length": String(body.length) } });
+    return answer(files, url);
   });
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
 }
 
 const binaryFetches = (m: ReturnType<typeof stubFetch>) =>
-  m.mock.calls.filter(([url]) => url === ytdlpReleaseUrl("stable")).length;
+  m.mock.calls.filter(([url]) => url === BIN_URL).length;
 
 /** A temp dir with the binary at its yt-dlp path, or no binary when contents is null. */
 function setupBin(contents: string | null): string {
@@ -208,14 +222,11 @@ describe.skipIf(!scriptsRun)("first-run install", () => {
     trustSigner();
     const bin = setupBin(null);
     const files = await release(GOOD + "#".repeat(8000));
-    const binary = files.get(ytdlpReleaseUrl("stable"))!;
+    const binary = files.get(BIN_URL)!;
     const fetchMock = stubFetch(files);
     // the binary arrives in 10 chunks, 60 ms apart
     fetchMock.mockImplementation(async (url: string) => {
-      if (url !== ytdlpReleaseUrl("stable")) {
-        const b = files.get(url)!;
-        return new Response(new Uint8Array(b), { status: 200 });
-      }
+      if (url !== BIN_URL) return answer(files, url);
       let i = 0;
       const step = Math.ceil(binary.length / 10);
       const stream = new ReadableStream<Uint8Array>({
@@ -263,6 +274,53 @@ describe.skipIf(!scriptsRun)("first-run install", () => {
 });
 
 describe.skipIf(!scriptsRun)("updates", () => {
+  it("fetches the sums, signature and binary from the one tag releases/latest names", async () => {
+    trustSigner();
+    setupBin(OLD);
+    const fetchMock = stubFetch(await release(GOOD, { tag: "2026.09.05" }));
+    captureLog();
+    await maybeUpdateYtdlp();
+    const urls = fetchMock.mock.calls.map(([u]) => u as string);
+    expect(urls[0]).toBe(LATEST);
+    expect(urls.slice(1).sort()).toEqual([ASSET, "SHA2-256SUMS", "SHA2-256SUMS.sig"]
+      .map((f) => ytdlpReleaseUrl("stable", f, "2026.09.05")).sort());
+  });
+
+  it("is a network failure, not a refusal, when releases/latest names no tag", async () => {
+    trustSigner();
+    const bin = setupBin(OLD);
+    const files = await release(GOOD);
+    files.delete(LATEST);
+    stubFetch(files);
+    const logged = captureLog();
+    await maybeUpdateYtdlp();
+    expect(readFileSync(bin, "utf8")).toBe(OLD);
+    expect(logged()).toMatch(/\[ytdlp\] download failed: .*no latest release tag/);
+    // not throttled: the next check tries again
+    expect(Date.now() - statSync(bin).mtimeMs).toBeGreaterThan(60000);
+  });
+
+  it("refuses a signed build older than the installed one", async () => {
+    trustSigner();
+    const bin = setupBin(GOOD);
+    stubFetch(await release(OLD));
+    const logged = captureLog();
+    await maybeUpdateYtdlp();
+    expect(readFileSync(bin, "utf8")).toBe(GOOD);
+    expect(existsSync(bin + ".part")).toBe(false);
+    expect(existsSync(previousPath(bin))).toBe(false);
+    expect(logged()).toMatch(/update refused: the downloaded build 2025\.01\.01 is older than the installed 2026\.09\.01/);
+  });
+
+  it("installs an older build when the user switches channel", async () => {
+    trustSigner();
+    const bin = setupBin(GOOD);
+    stubFetch(await release(OLD));
+    captureLog();
+    expect(await updateNow("stable")).toBe(true);
+    expect(readFileSync(bin, "utf8")).toBe(OLD);
+  });
+
   it("replaces an outdated binary with the verified release", async () => {
     trustSigner();
     const bin = setupBin(OLD);
@@ -447,6 +505,8 @@ describe("release channel", () => {
     expect(ytdlpReleaseUrl("stable")).not.toContain("nightly");
     expect(ytdlpReleaseUrl("stable")).toContain("/yt-dlp/yt-dlp/releases/");
     expect(ytdlpReleaseUrl("nightly", "SHA2-256SUMS.sig")).toMatch(/nightly-builds\/releases\/latest\/download\/SHA2-256SUMS\.sig$/);
+    expect(ytdlpReleaseUrl("nightly", "SHA2-256SUMS", "2026.11.16.232655"))
+      .toBe("https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/download/2026.11.16.232655/SHA2-256SUMS");
   });
 
   it("treats anything that is not nightly as stable", () => {

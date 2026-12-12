@@ -59,9 +59,11 @@ function releaseRepo(channel: string): string {
   return channel === "nightly" ? "yt-dlp/yt-dlp-nightly-builds" : "yt-dlp/yt-dlp";
 }
 
-/** Release URL for a channel's file (the binary by default). Nightly lives in its own repo. */
-export function ytdlpReleaseUrl(channel: string, file: string = ytdlpAssetName()): string {
-  return `https://github.com/${releaseRepo(channel)}/releases/latest/download/${file}`;
+/** Release URL for a channel's file (the binary by default), in release `tag` or the latest.
+ *  Nightly lives in its own repo. */
+export function ytdlpReleaseUrl(channel: string, file: string = ytdlpAssetName(), tag?: string): string {
+  const at = tag ? `download/${tag}` : "latest/download";
+  return `https://github.com/${releaseRepo(channel)}/releases/${at}/${file}`;
 }
 
 interface Trust { armoredKey: string; fingerprint: string; checkElf: boolean }
@@ -112,10 +114,10 @@ const sha256 = (buf: Buffer): string => createHash("sha256").update(buf).digest(
 
 /** The asset's sha256 from the channel's SHA2-256SUMS, trusted only after its
  *  detached signature verifies against the pinned key. */
-async function verifiedHash(channel: string): Promise<string> {
+async function verifiedHash(channel: string, tag: string): Promise<string> {
   const [sums, sig] = await Promise.all([
-    fetchBytes(ytdlpReleaseUrl(channel, "SHA2-256SUMS"), 30000),
-    fetchBytes(ytdlpReleaseUrl(channel, "SHA2-256SUMS.sig"), 30000),
+    fetchBytes(ytdlpReleaseUrl(channel, "SHA2-256SUMS", tag), 30000),
+    fetchBytes(ytdlpReleaseUrl(channel, "SHA2-256SUMS.sig", tag), 30000),
   ]);
   const key = await openpgp.readKey({ armoredKey: trust.armoredKey });
   if (key.getFingerprint().toLowerCase() !== trust.fingerprint.toLowerCase())
@@ -168,12 +170,18 @@ export async function selfTest(bin: string): Promise<string> {
   }
 }
 
+async function versionAt(bin: string): Promise<string> {
+  try { return (await runYtdlp(bin, ["--version"], { timeout: 20000 })).stdout.trim().split("\n")[0]; }
+  catch { return ""; }
+}
+
 /** Download to a staging file beside dest, check it, then rename it over dest,
- *  so dest only ever holds a verified binary. */
-async function installVerified(channel: string, expected: string, onProgress?: Progress): Promise<void> {
+ *  so dest only ever holds a verified binary. Never an older build than the installed one, unless `older`. */
+async function installVerified(channel: string, tag: string, expected: string, older: boolean,
+                               onProgress?: Progress): Promise<void> {
   const dest = getEnv().ytdlpPath;
   const part = partPath(dest);
-  const url = ytdlpReleaseUrl(channel);
+  const url = ytdlpReleaseUrl(channel, ytdlpAssetName(), tag);
   log(`[ytdlp] downloading ${url}`);
   const buf = await fetchStreamed(url, 300000, onProgress ?? (() => {}));
   const got = sha256(buf);
@@ -190,6 +198,11 @@ async function installVerified(channel: string, expected: string, onProgress?: P
     chmodSync(part, 0o755);
     const staged = await selfTest(part);
     if (staged) throw new Refused(`the downloaded binary failed its self-test (${staged}); not installed`);
+    if (had && !older) {
+      const [have, got] = await Promise.all([versionAt(dest), versionAt(part)]);
+      if (have && newerVersion(have, got))
+        throw new Refused(`the downloaded build ${got} is older than the installed ${have}; not installed`);
+    }
     if (had) copyFileSync(dest, prev);
     renameSync(part, dest);
   } finally {
@@ -210,19 +223,22 @@ const succeeded = (o: Outcome) => o === "ok" || o === "updated";
 
 /** Bring dest to the channel's verified release: nothing to do when the
  *  installed binary already hashes to the signed entry. */
-async function syncOnce(channel: string): Promise<Outcome> {
+async function syncOnce(channel: string, older: boolean): Promise<Outcome> {
   const dest = getEnv().ytdlpPath;
   const firstRun = !existsSync(dest);
   if (firstRun) notify("ytdlp/status", { state: "downloading" });
   let outcome: Outcome;
   try {
-    const expected = await verifiedHash(channel);
+    // one release for the sums and the binary: latest can move between the two fetches
+    const tag = await latestTag(channel);
+    if (!tag) throw new Error(`no latest release tag for ${releaseRepo(channel)}`);
+    const expected = await verifiedHash(channel, tag);
     if (!firstRun && sha256(readFileSync(dest)) === expected) {
       log(`[ytdlp] ${channel} build is current`);
       outcome = "ok";
     } else {
       // Progress is reported only for the first-run download, the one the UI shows.
-      await installVerified(channel, expected, firstRun
+      await installVerified(channel, tag, expected, older, firstRun
         ? (received, total) => notify("ytdlp/status", { state: "downloading", received, total })
         : undefined);
       outcome = "updated";
@@ -247,10 +263,10 @@ const refused = new Set<string>();
 
 /** Concurrent calls for one channel share a run; a different channel waits
  *  for the current run, since both stage to the same .part file. */
-function sync(channel: string): Promise<Outcome> {
+function sync(channel: string, older = false): Promise<Outcome> {
   if (pending?.channel === channel) return pending.run;
   const before = (pending?.run ?? Promise.resolve()).catch(() => undefined);
-  const job = { channel, run: before.then(() => syncOnce(channel)) };
+  const job = { channel, run: before.then(() => syncOnce(channel, older)) };
   job.run = job.run.finally(() => { if (pending === job) pending = null; });
   pending = job;
   return job.run;
@@ -331,11 +347,11 @@ export async function updateOnEvidence(message: string): Promise<"updated" | "cu
   return o === "updated" ? "updated" : o === "ok" ? "current" : "failed";
 }
 
-/** Immediate update, used when the user switches channel. */
+/** Immediate update, used when the user switches channel: nightly back to stable installs an older build. */
 export async function updateNow(channel?: string): Promise<boolean> {
   const c = channel ?? ytdlpChannel();
   refused.delete(`${getEnv().ytdlpPath}\n${c}`);
-  return succeeded(await sync(c));
+  return succeeded(await sync(c, true));
 }
 
 /** The installed binary's --version, read once per build. */
@@ -350,13 +366,14 @@ export async function installedVersion(): Promise<string> {
   return versionOf.version;
 }
 
-/** The newest nightly's tag (2026.11.16.232655), from where releases/latest redirects. */
-export async function latestNightly(): Promise<string> {
-  const res = await fetch(`https://github.com/${releaseRepo("nightly")}/releases/latest`,
+/** The channel's newest tag (2026.11.16, a nightly's 2026.11.16.232655), from where releases/latest redirects. */
+export async function latestTag(channel: string): Promise<string> {
+  const res = await fetch(`https://github.com/${releaseRepo(channel)}/releases/latest`,
                           { redirect: "manual", signal: AbortSignal.timeout(15000) });
   res.body?.cancel?.();
   return /\/releases\/tag\/([\d.]+)$/.exec(res.headers.get("location") ?? "")?.[1] ?? "";
 }
+export const latestNightly = (): Promise<string> => latestTag("nightly");
 
 /** a is newer than b, comparing dotted numbers; 2026.11.16.232655 is newer than 2026.11.16 */
 export function newerVersion(a: string, b: string): boolean {
