@@ -29,10 +29,11 @@ jobs:
       run:
         working-directory: sidecar
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with: { version: '${{ env.PNPM_VERSION }}' }
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '${{ env.NODE_VERSION }}'
           cache: pnpm
@@ -50,15 +51,16 @@ jobs:
       run:
         shell: pwsh
     steps:
-      - uses: actions/checkout@v7
-      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
         with: { arch: x64 }
 
       # restore/save split: a cache is kept as soon as its step succeeds, even
       # when a later step fails the job
       - name: Restore Qt
         id: qt-cache
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ github.workspace }}\Qt
           key: qt-${{ env.QT_VERSION }}-msvc2022_64-v1
@@ -76,7 +78,7 @@ jobs:
           if (-not (Test-Path $qmake)) { throw "Qt missing at $qmake" }
       - name: Save Qt
         if: always() && steps.qt-install.outcome == 'success' && steps.qt-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ github.workspace }}\Qt
           key: qt-${{ env.QT_VERSION }}-msvc2022_64-v1
@@ -141,13 +143,14 @@ jobs:
     env:
       QT_STATIC: ${{ github.workspace }}\qt-static
     steps:
-      - uses: actions/checkout@v7
-      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
         with: { arch: x64 }
 
       - name: Restore static Qt
         id: qt-cache
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ github.workspace }}\qt-static
           key: qt-static-${{ env.QT_VERSION }}-msvc2022_64-v1-winsdkicu-${{ hashFiles(format('patches/qt*-{0}-*.patch', env.QT_VERSION)) }}
@@ -242,7 +245,7 @@ jobs:
 
       - name: Save static Qt
         if: always() && steps.qt-build.outcome == 'success' && steps.qt-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ github.workspace }}\qt-static
           key: ${{ steps.qt-cache.outputs.cache-primary-key }}
@@ -628,18 +631,20 @@ jobs:
           if ($top -ne 'app,melo.exe,portable') { throw "portable zip's top level is $top" }
           if (Test-Path dist\portable) { throw "dist\portable exists: the installer would ship portable mode" }
 
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
           name: melo-setup
           path: dist-installer/melo-setup.exe
           if-no-files-found: error
-      - uses: actions/upload-artifact@v5
+          retention-days: 3
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
           name: melo-windows-x86_64
           path: melo-windows-x86_64.zip
           if-no-files-found: error
+          retention-days: 3
       # the PDBs, with the binaries they belong to: a minidump from this build resolves against them
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         if: always()
         with:
           name: melo-symbols
@@ -649,6 +654,7 @@ jobs:
             build/melo.exe
             build/melo_exe.pdb
           if-no-files-found: warn
+          retention-days: 3
 
       # a fresh install as a user gets it: Program Files, %LOCALAPPDATA%\melo, Home answered
       - name: Installed build loads Home

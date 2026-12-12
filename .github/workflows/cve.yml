@@ -14,7 +14,6 @@ on:
 
 permissions:
   contents: read
-  issues: write
 
 concurrency:
   group: cve
@@ -23,9 +22,13 @@ concurrency:
 jobs:
   scan:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
 
       - name: SBOMs
         env:
@@ -38,7 +41,7 @@ jobs:
           python3 scripts/sbom.py --workflow .github/workflows/release.yml --ref main -o main.cdx.json
 
       - name: Restore the advisory cache
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: cve-cache
           key: cve-cache-${{ github.run_id }}
@@ -60,18 +63,18 @@ jobs:
           # 1 is "findings", which the issues carry; 2 is a source that failed
           [ "$status" -ne 2 ]
 
-      - uses: actions/cache/save@v6
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         if: always()
         with:
           path: cve-cache
           key: cve-cache-${{ github.run_id }}
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: cve-report
           path: |
             report.md
             findings.json
-          retention-days: 30
+          retention-days: 3
           if-no-files-found: ignore

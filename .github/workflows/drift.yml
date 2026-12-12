@@ -47,10 +47,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with: { version: 10.30.3 }
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '22'
           cache: pnpm
@@ -64,23 +65,24 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
       - name: Versions
         run: |
           sed -n 's/^  \(QT_VERSION\|ICU_VERSION\): \(.*\)$/\1=\2/p' .github/workflows/release.yml >> "$GITHUB_ENV"
           sed -n 's/^  QT_VERSION: \(.*\)$/CI_QT_VERSION=\1/p' .github/workflows/ci.yml >> "$GITHUB_ENV"
       - id: icu
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: icu-out
           key: icu-${{ env.ICU_VERSION }}-${{ hashFiles('scripts/icu-filter.json') }}
       - id: qt
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: qt-static
           key: qt-static-${{ env.QT_VERSION }}-${{ hashFiles(format('patches/qt*-{0}-*.patch', env.QT_VERSION)) }}
       - id: vendor
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
             vendor/projectm4
@@ -89,12 +91,12 @@ jobs:
             vendor/presets
           key: vendor-static-${{ hashFiles('scripts/setup-vendor.sh', 'scripts/build-ffmpeg.sh', 'scripts/fetch-presets.sh', 'patches/projectm-caller-fbo.patch') }}
       - id: ci-qt
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ github.workspace }}/Qt
           key: qt-${{ env.CI_QT_VERSION }}-gcc64-v1
       - id: ci-vendor
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
             vendor/projectm4

@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
@@ -52,7 +52,8 @@ jobs:
       kind: ${{ steps.plan.outputs.kind }}
       build: ${{ steps.plan.outputs.build }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
       - id: plan
         run: |
           if [[ "$GITHUB_REF" == refs/tags/alpha-* ]]; then
@@ -90,18 +91,19 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 240
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
 
       - name: Look up ICU
         id: icu
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: icu-out
           key: icu-${{ env.ICU_VERSION }}-${{ hashFiles('scripts/icu-filter.json') }}
           lookup-only: true
       - name: Look up Qt
         id: qt
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: qt-static
           key: qt-static-${{ env.QT_VERSION }}-sbom-${{ hashFiles(format('patches/qt*-{0}-*.patch', env.QT_VERSION)) }}
@@ -124,7 +126,7 @@ jobs:
 
       - name: Restore ICU
         if: steps.icu.outputs.cache-hit == 'true' && steps.qt.outputs.cache-hit != 'true'
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: icu-out
           key: ${{ steps.icu.outputs.cache-primary-key }}
@@ -154,7 +156,7 @@ jobs:
 
       - name: Save ICU
         if: steps.icu.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: icu-out
           key: ${{ steps.icu.outputs.cache-primary-key }}
@@ -226,7 +228,7 @@ jobs:
 
       - name: Save Qt
         if: steps.qt.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: qt-static
           key: ${{ steps.qt.outputs.cache-primary-key }}
@@ -239,10 +241,11 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 300
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
       - name: Look up Node
         id: node
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: node-ptrc
           key: node-ptrc-${{ env.NODE_VERSION }}-${{ hashFiles('patches/node-*.patch') }}
@@ -268,7 +271,7 @@ jobs:
           strip ../node-ptrc/node
       - name: Save Node
         if: steps.node.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: node-ptrc
           key: ${{ steps.node.outputs.cache-primary-key }}
@@ -292,7 +295,8 @@ jobs:
       # the nightly follows the nightly; every release follows the latest release
       UPDATE_CHANNEL: ${{ needs.plan.outputs.kind == 'nightly' && 'nightly' || 'latest' }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
 
       - name: Packages
         run: |
@@ -308,27 +312,27 @@ jobs:
           up=$(apt list --upgradable 2>/dev/null | awk -F/ '/jammy-(security|updates)/ {print $1}')
           [ -z "$up" ] || sudo apt-get install -y --only-upgrade --no-install-recommends $up
 
-      - uses: actions/cache/restore@v6
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: icu-out
           key: icu-${{ env.ICU_VERSION }}-${{ hashFiles('scripts/icu-filter.json') }}
           fail-on-cache-miss: true
-      - uses: actions/cache/restore@v6
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: qt-static
           key: qt-static-${{ env.QT_VERSION }}-sbom-${{ hashFiles(format('patches/qt*-{0}-*.patch', env.QT_VERSION)) }}
           fail-on-cache-miss: true
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with: { version: '${{ env.PNPM_VERSION }}' }
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '22'
           cache: pnpm
           cache-dependency-path: sidecar/pnpm-lock.yaml
 
       - name: Cache vendor
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
             vendor/projectm4
@@ -436,7 +440,7 @@ jobs:
           chmod +x linuxdeploy appimagetool nfpm
 
       # built by the node job with pointer compression, full ICU as the official build has
-      - uses: actions/cache/restore@v6
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: node-ptrc
           key: node-ptrc-${{ env.NODE_VERSION }}-${{ hashFiles('patches/node-*.patch') }}
@@ -631,7 +635,7 @@ jobs:
       # are pinned versions, fetched once and kept: the fetch alone is 40 minutes
       - name: Restore the Arch sources
         if: env.KIND == 'alpha'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: src-cache
           key: arch-sources-${{ hashFiles('anylinux/arch-sources.txt') }}
@@ -649,7 +653,7 @@ jobs:
 
       - name: Keep the Arch sources
         if: env.KIND == 'alpha'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: src-cache
           key: arch-sources-${{ hashFiles('anylinux/arch-sources.txt') }}
@@ -663,9 +667,39 @@ jobs:
             --node-modules all=AppDir/usr/share/melo/node_modules \
             --ref "$GITHUB_REF_NAME" -o melo-sbom.cdx.json
 
-      - uses: actions/download-artifact@v5
+      # the publish job alone holds the write token; it runs no code from the tree
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: release-files
+          path: |
+            melo-*.AppImage
+            melo-*.AppImage.zsync
+            melo-*.rpm
+            melo_*.deb
+            melo-x86_64.pkg.tar.zst
+            melo-sbom.cdx.json
+            melo-sources.tar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+  publish:
+    needs: [plan, package, windows]
+    if: ${{ !cancelled() && needs.package.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      KIND: ${{ needs.plan.outputs.kind }}
+    steps:
+      # the nightly tag is pushed with this checkout's token
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with: { name: release-files }
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
         with: { name: melo-setup }
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
         with: { name: melo-windows-x86_64 }
 
       - name: Publish

@@ -40,10 +40,14 @@ jobs:
       run:
         working-directory: sidecar
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - name: No TLS check turned off
+        run: scripts/check-insecure-tls.sh
+        working-directory: .
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with: { version: '${{ env.PNPM_VERSION }}' }
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '22'
           cache: pnpm
@@ -57,7 +61,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
 
       # Ubuntu's own Qt is 6.4, below melo's 6.5 floor, so Qt comes from aqt.
       # The X libraries are what an aqt Qt needs to open a window under xvfb.
@@ -79,7 +84,7 @@ jobs:
       # the same Qt version the release links statically, unpatched
       - name: Cache Qt
         id: qt-cache
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ github.workspace }}/Qt
           key: qt-${{ env.QT_VERSION }}-gcc64-v1
@@ -102,9 +107,9 @@ jobs:
           } >> "$GITHUB_ENV"
 
       # CMake builds the sidecar, so pnpm has to be on the path
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with: { version: '${{ env.PNPM_VERSION }}' }
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '22'
           cache: pnpm
@@ -113,7 +118,7 @@ jobs:
       # projectM, ffmpeg and the presets are built or fetched by the first
       # configure; the cache keeps them between runs
       - name: Cache vendor
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
             vendor/projectm4
