@@ -155,6 +155,7 @@ static void onQuitSignal(int sig) {
 #include "DragOutcome.h"
 #ifndef Q_OS_WIN
 #include "AppImageUpdater.h"
+#include "MeloBuild.h"
 #include "DesktopEntry.h"
 #else
 #include "ReleaseCheck.h"
@@ -1190,6 +1191,7 @@ int main(int argc, char** argv) {
     }
 #else
     if (updater.supported()) {
+        updater.setBuildEpoch(MELO_BUILD_EPOCH);
         auto syncUpdates = [&settings, &updater] {
             updater.setSkipped(settings.uiGet(QStringLiteral("updateSkipped"), QString()).toString());
             updater.setLaterUntil(settings.uiGet(QStringLiteral("updateLaterUntil"), 0).toLongLong());

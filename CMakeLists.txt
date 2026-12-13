@@ -1,6 +1,23 @@
 cmake_minimum_required(VERSION 3.21)
 project(melo VERSION 0.5.1 LANGUAGES C CXX)   # C: generated wayland protocol code
 
+# the build date: SOURCE_DATE_EPOCH, else the commit's (the nightly's update check compares it), else now
+if(DEFINED ENV{SOURCE_DATE_EPOCH})
+    set(MELO_BUILD_EPOCH "$ENV{SOURCE_DATE_EPOCH}")
+else()
+    find_package(Git QUIET)
+    if(GIT_FOUND)
+        execute_process(COMMAND "${GIT_EXECUTABLE}" log -1 --format=%ct
+                        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+                        OUTPUT_VARIABLE MELO_BUILD_EPOCH OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    endif()
+    if(NOT MELO_BUILD_EPOCH MATCHES "^[0-9]+$")
+        string(TIMESTAMP MELO_BUILD_EPOCH "%s" UTC)
+    endif()
+endif()
+file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/generated/MeloBuild.h"
+     CONTENT "#pragma once\n#define MELO_BUILD_EPOCH ${MELO_BUILD_EPOCH}LL\n")
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
@@ -468,6 +485,7 @@ target_compile_definitions(melo PRIVATE
     MELO_DEV_FFMPEG="${MELO_FFMPEG}"
     MELO_VERSION="${PROJECT_VERSION}"
 )
+target_include_directories(melo PRIVATE "${CMAKE_BINARY_DIR}/generated")
 
 # --- curated QML import directory for plugin engines ---
 # Plugin QML resolves imports ONLY from here. See "What containment does not

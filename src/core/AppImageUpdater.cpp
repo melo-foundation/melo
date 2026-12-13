@@ -87,6 +87,7 @@ AppImageUpdater::AppImageUpdater(const QString& appImage, QObject* parent)
     if (!supported()) return;
     apiUrl_ = QUrl(info_.apiUrl());
     releasesUrl_ = QUrl(info_.releasesUrl());
+    commitsUrl_ = QUrl(info_.commitsUrl());
     nam_ = new QNetworkAccessManager(this);
     nam_->setRedirectPolicy(QNetworkRequest::NoLessSafeRedirectPolicy);
     nam_->setTransferTimeout(timeoutMs_);
@@ -241,8 +242,38 @@ void AppImageUpdater::check() {
     connect(r, &QNetworkReply::finished, this, [this, r] {
         r->deleteLater();
         if (r->error() != QNetworkReply::NoError) return checkFailed(r->errorString());
-        onRelease(r->readAll());
+        const QByteArray json = r->readAll();
+        const QString tag = QJsonDocument::fromJson(json).object().value("tag_name").toString();
+        if (tag.isEmpty() || !tagVersion(tag).isNull()) return onRelease(json);
+        // a named channel (nightly) rolls: only a build committed after this one is offered
+        withTagEpoch(tag, [this, json, tag](qint64 epoch) {
+            if (epoch <= buildEpoch_) return notNewer(QStringLiteral("%1 is not newer than this build").arg(tag));
+            onRelease(json);
+        });
     });
+}
+
+void AppImageUpdater::withTagEpoch(const QString& tag, std::function<void(qint64)> then) {
+    const QUrl url = commitsUrl_.resolved(QUrl(QString::fromLatin1(QUrl::toPercentEncoding(tag))));
+    QNetworkRequest req(url);
+    req.setRawHeader("Accept", "application/vnd.github+json");
+    req.setHeader(QNetworkRequest::UserAgentHeader, QByteArray("melo/") + QCoreApplication::applicationVersion().toUtf8());
+    QNetworkReply* c = get(req, kMaxReleaseBytes);
+    connect(c, &QNetworkReply::finished, this, [this, c, url, then] {
+        c->deleteLater();
+        if (c->error() != QNetworkReply::NoError) return checkFailed(c->errorString());
+        const QDateTime when = QDateTime::fromString(QJsonDocument::fromJson(c->readAll()).object()
+            .value("commit").toObject().value("committer").toObject().value("date").toString(), Qt::ISODate);
+        if (!when.isValid()) return checkFailed(QStringLiteral("%1: no commit date").arg(url.toString()));
+        then(when.toSecsSinceEpoch());
+    });
+}
+
+void AppImageUpdater::notNewer(const QString& why) {
+    logLine(why);
+    setChecking(false, QStringLiteral("current"));
+    if (state_ == QLatin1String("available")) setState({});
+    emit checkDone();
 }
 
 void AppImageUpdater::onRelease(const QByteArray& json) {

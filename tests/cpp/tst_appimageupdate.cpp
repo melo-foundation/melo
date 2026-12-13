@@ -98,6 +98,7 @@ public:
     qint64 bodyBytes = 0;
     int requests = 0, rangeRequests = 0, redirects = 0;
     QHash<QByteArray, QByteArray> corrupt;   // path -> served instead
+    QList<QByteArray> asked;                 // every path requested
 
     Server() {
         tcp.listen(QHostAddress::LocalHost);
@@ -120,6 +121,7 @@ public:
         ++requests;
         const QList<QByteArray> lines = req.left(req.indexOf("\r\n\r\n")).split('\n');
         const QByteArray path = lines.value(0).split(' ').value(1);
+        asked << path;
         QByteArray range;
         for (const QByteArray& l : lines)
             if (l.toLower().startsWith("range:")) range = l.mid(6).trimmed();
@@ -237,6 +239,12 @@ struct Release {
         QJsonObject r = entry(tag, "2026-11-02", "- notes of " + tag);
         r["assets"] = QJsonArray { QJsonObject { { "name", "m.zsync" }, { "browser_download_url", QString(gh.base() + "/m.zsync") } } };
         gh.files["latest"] = QJsonDocument(r).toJson();
+        setCommit(tag, "2026-11-02T12:00:00Z");
+    }
+    // the commit a tag names, which a rolling tag (nightly) is dated by
+    void setCommit(const QString& tag, const QString& date) {
+        gh.files["commits/" + tag.toUtf8()] = QJsonDocument(QJsonObject { { "sha", "abc" },
+            { "commit", QJsonObject { { "committer", QJsonObject { { "date", date } } } } } }).toJson();
     }
     static QJsonObject entry(const QString& tag, const QString& date, const QString& body,
                              bool draft = false, bool pre = false) {
@@ -1200,6 +1208,51 @@ private slots:
         QVERIFY(checked.wait(10000));
         QCOMPARE(u.state(), QString("available"));
         QVERIFY(u.notes().isEmpty());
+    }
+
+    // a nightly is offered only when its tag's commit is newer than the running build
+    void anOlderNightlyIsNotOffered() {
+        QTemporaryDir dir;
+        Release rel(dir.path(), "nightly");
+        rel.setCommit("nightly", "2026-11-01T12:00:00Z");
+        const qint64 built = QDateTime::fromString("2026-11-02T12:00:00Z", Qt::ISODate).toSecsSinceEpoch();
+        AppImageUpdater u(rel.app);
+        u.setApiUrl(rel.api());
+        u.setBuildEpoch(built);
+        QSignalSpy checked(&u, &AppImageUpdater::checkDone);
+        u.check();
+        QVERIFY(checked.wait(10000));
+        QVERIFY(rel.gh.asked.contains("/commits/nightly"));
+        QCOMPARE(u.checkResult(), QString("current"));
+        QCOMPARE(u.state(), QString());
+        QVERIFY(!rel.gh.asked.contains("/m.zsync"));
+        // the same commit as the build is not newer either
+        rel.setCommit("nightly", "2026-11-02T12:00:00Z");
+        u.check();
+        QVERIFY(checked.wait(10000));
+        QCOMPARE(u.checkResult(), QString("current"));
+        QVERIFY(!rel.gh.asked.contains("/m.zsync"));
+        // a later one is
+        rel.setCommit("nightly", "2026-11-03T12:00:00Z");
+        u.check();
+        QVERIFY(checked.wait(10000));
+        QCOMPARE(u.state(), QString("available"));
+        QCOMPARE(u.offeredTag(), QString("nightly"));
+    }
+
+    // a numbered release is not dated by its commit
+    void aNumberedReleaseAsksNoCommit() {
+        QTemporaryDir dir;
+        Release rel(dir.path(), "alpha-5");
+        AppImageUpdater u(rel.app);
+        u.setApiUrl(rel.api());
+        u.setCurrentVersion("0.4.0");
+        u.setBuildEpoch(QDateTime::currentSecsSinceEpoch());
+        QSignalSpy checked(&u, &AppImageUpdater::checkDone);
+        u.check();
+        QVERIFY(checked.wait(10000));
+        QCOMPARE(u.state(), QString("available"));
+        for (const QByteArray& p : rel.gh.asked) QVERIFY(!p.startsWith("/commits/"));
     }
 
     void safeMarkdownLoadsNothing() {

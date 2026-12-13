@@ -93,7 +93,11 @@ public:
     void setEnabled(bool on);
     // where the release is read from; the update information's by default
     // (tests: the release list is then read from beside it, at "releases")
-    void setApiUrl(const QUrl& url) { apiUrl_ = url; releasesUrl_ = url.resolved(QUrl(QStringLiteral("releases"))); }
+    void setApiUrl(const QUrl& url) {
+        apiUrl_ = url;
+        releasesUrl_ = url.resolved(QUrl(QStringLiteral("releases")));
+        commitsUrl_ = url.resolved(QUrl(QStringLiteral("commits/")));
+    }
     // the release list the notes come from; the update information's by default
     void setReleasesUrl(const QUrl& url) { releasesUrl_ = url; }
     // what Skip this version and Later stored (ui.updateSkipped, ui.updateLaterUntil)
@@ -103,6 +107,8 @@ public:
     void setQuit(std::function<void()> quit) { quit_ = std::move(quit); }
     // MELO_VERSION by default
     void setCurrentVersion(const QString& v) { current_ = v; }
+    // the running build's commit time (MELO_BUILD_EPOCH): a nightly is newer when its tag's commit is
+    void setBuildEpoch(qint64 secs) { buildEpoch_ = secs; }
     // a request that moves no data for this long fails; 30 s by default
     void setTransferTimeout(int ms);
 
@@ -139,6 +145,9 @@ private:
     void setState(const QString& s);
     void failWith(const QString& kind, const QString& detail);
     void onRelease(const QByteArray& json);
+    // a rolling tag's build is its commit time: `then` gets it, a failure ends the check
+    void withTagEpoch(const QString& tag, std::function<void(qint64)> then);
+    void notNewer(const QString& why);
     void onControl(const QByteArray& bytes, const QUrl& from, const QString& tag,
                    const QString& name, const QString& html, const QVariantList& own);
     void withLocalSha1(std::function<void(QByteArray)> then);
@@ -154,7 +163,8 @@ private:
 
     QString appImage_;
     appimage::UpdateInfo info_;
-    QUrl apiUrl_, releasesUrl_;
+    QUrl apiUrl_, releasesUrl_, commitsUrl_;
+    qint64 buildEpoch_ = 0;
     QString tag_, skipped_, checkResult_;
     qint64 laterUntilMs_ = 0;
     bool manual_ = false;
