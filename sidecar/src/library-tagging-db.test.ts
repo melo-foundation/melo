@@ -100,6 +100,23 @@ describe("auto-tag over stored tags", () => {
     lib.addTrack({ id: "ccccccccccc", title: "Nirvana - Smells Like Teen Spirit", channel: "My Music Harbourage", duration: 301, thumbnail: "" });
   });
 
+  it("a Save during a pending lookup survives its answer", async () => {
+    let answer!: () => void;
+    const answered = new Promise<void>((r) => { answer = r; });
+    globalThis.fetch = (async (u: any) => {
+      if (!String(u).includes("deezer.com/search")) return new Response("img", { status: 200 });
+      await answered;
+      return new Response(JSON.stringify({ data: [{ title: "Smells Like Teen Spirit", artist: { name: "Nirvana" }, duration: 301,
+                                                     album: { title: "Nevermind", cover_xl: "https://x/n.jpg" } }] }), { status: 200 });
+    }) as any;
+    const run = enrichTrack(row("ccccccccccc"), "api", S);
+    await new Promise((r) => setTimeout(r, 50));
+    lib.updateTrackMetadata("ccccccccccc", { source: "manual", cleanTitle: "Teen Spirit", artist: "Nirvana" });
+    answer();
+    await run;
+    expect(row("ccccccccccc").metadata).toEqual({ source: "manual", cleanTitle: "Teen Spirit", artist: "Nirvana" });
+  });
+
   it("a miss after a hit keeps album, year and art", async () => {
     globalThis.fetch = (async () => new Response(JSON.stringify({ data: [] }), { status: 200 })) as any;
     lib.updateTrackMetadata("ccccccccccc", { artist: "Nirvana", cleanTitle: "Smells Like Teen Spirit", album: "Nevermind", year: 1991,

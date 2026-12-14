@@ -63,8 +63,11 @@ export function nameScriptOf(s: { ui?: Record<string, unknown> }): meta.NameScri
   return s.ui?.nameScript === "app" ? "app" : "original";
 }
 
+// a lookup never writes over a hand edit or a file's own tags, which may land while it waits
+const AUTO_SPARES = ["manual", "file"] as const;
+
 async function store(track: lib.LibraryTrack, result: meta.TrackMetadata, artist: string, title: string,
-                     s: TagSettings, videoId?: string): Promise<void> {
+                     s: TagSettings, videoId?: string): Promise<boolean> {
   result = meta.chooseNames(result, nameScriptOf(s));
   if (result.albumArt) {
     let artFile = await lib.cacheAlbumArt(track.id, result.albumArt);
@@ -77,7 +80,7 @@ async function store(track: lib.LibraryTrack, result: meta.TrackMetadata, artist
     }
     if (artFile) result.albumArtFile = artFile;
   }
-  lib.updateTrackMetadata(track.id, result);
+  return lib.updateTrackMetadata(track.id, result, AUTO_SPARES);
 }
 
 // "heuristic" is the local title cleanup alone; anything else is the
@@ -90,8 +93,7 @@ export async function enrichTrack(track: lib.LibraryTrack, mode: string, s: TagS
   const heuristic = meta.suggestMetadata(track.title, track.channel);
   if (mode === "heuristic") {
     if (!heuristic.artist && !heuristic.cleanTitle) return false;
-    lib.updateTrackMetadata(track.id, heuristic);
-    return true;
+    return lib.updateTrackMetadata(track.id, heuristic, AUTO_SPARES);
   }
   const tagInput = tagInputKey(track, mode, s);
   if (track.metadata?.tagInput === tagInput) return false;
@@ -104,8 +106,7 @@ export async function enrichTrack(track: lib.LibraryTrack, mode: string, s: TagS
     console.log(`[metadata] YouTube Music (carried): ${track.id} "${carried.artist}" - "${carried.cleanTitle}" [${carried.album}]`);
     carried.confidence = 1;
     const named = await meta.withOriginalNames(carried, videoId!, factsOf(track));
-    await store(track, { ...named, tagInput }, artist, title, s, videoId);
-    return true;
+    return store(track, { ...named, tagInput }, artist, title, s, videoId);
   }
   const cleanChannel = track.channel.replace(/\s*-\s*Topic$/, "");
   const rawChannel = artist !== cleanChannel ? cleanChannel : undefined;
@@ -116,8 +117,7 @@ export async function enrichTrack(track: lib.LibraryTrack, mode: string, s: TagS
   const asked = meta.lookupFailures() === failuresBefore ? { tagInput } : {};
   if (result) {
     lib.setTrackReview(track.id, null);
-    await store(track, { ...result, ...asked }, artist, title, s, videoId);
-    return true;
+    return store(track, { ...result, ...asked }, artist, title, s, videoId);
   }
   // the best answer under the bar waits on the review list; the track keeps the heuristic meanwhile
   lib.setTrackReview(track.id, held.length ? meta.asLiveTake(held[0], track.title) : null);
@@ -125,11 +125,10 @@ export async function enrichTrack(track: lib.LibraryTrack, mode: string, s: TagS
   const looked = !!track.metadata?.source && track.metadata.source !== "heuristic";
   if (looked || (!heuristic.artist && !heuristic.cleanTitle)) {
     // nothing to change, but asked: the next run with these inputs skips it
-    if (asked.tagInput) lib.updateTrackMetadata(track.id, { ...(track.metadata ?? { source: "heuristic" }), ...asked });
+    if (asked.tagInput) lib.updateTrackMetadata(track.id, { ...(track.metadata ?? { source: "heuristic" }), ...asked }, AUTO_SPARES);
     return false;
   }
-  lib.updateTrackMetadata(track.id, { ...heuristic, ...asked });   // api+heuristic fallback
-  return true;
+  return lib.updateTrackMetadata(track.id, { ...heuristic, ...asked }, AUTO_SPARES);   // api+heuristic fallback
 }
 
 /** Accept applies the held-back answer as the track's tags; reject drops it. Either takes the track off the list. */

@@ -1117,9 +1117,12 @@ async function cacheThumbnail(videoId: string, thumbnailUrl: string): Promise<vo
   }
 }
 
-export function updateTrackMetadata(videoId: string, metadata: TrackMetadata | null): boolean {
+/** `spare`: tags of these sources are left as they are, read at the write. False when nothing was written. */
+export function updateTrackMetadata(videoId: string, metadata: TrackMetadata | null,
+                                    spare: ReadonlyArray<TrackMetadata["source"]> = []): boolean {
   const track = trackById(videoId);
   if (!track) return false;
+  if (track.metadata?.source && spare.includes(track.metadata.source)) return false;
   if (metadata === null) {
     delete track.metadata;
   } else {
