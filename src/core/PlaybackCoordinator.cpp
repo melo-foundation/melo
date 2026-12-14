@@ -154,6 +154,14 @@ PlaybackCoordinator::PlaybackCoordinator(AudioEngine* engine, SidecarService* si
         }
     });
 
+    // Send plays to YouTube Off ends the session at once, with no final ping
+    if (settings_) connect(settings_, &SettingsStore::changed, this, [this] {
+        if (settings_->sendPlayback() || watchtimeVideoId_.isEmpty()) return;
+        watchtimeTimer_.stop();
+        cpn_.clear();
+        watchtimeVideoId_.clear();
+    });
+
     // 30s watchtime cadence
     watchtimeTimer_.setInterval(30000);
     connect(&watchtimeTimer_, &QTimer::timeout, this, [this] {

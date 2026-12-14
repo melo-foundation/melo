@@ -330,3 +330,16 @@ export async function reportWatchtime(
     }
   }
 }
+
+/** report/* as the player sends them: nothing reaches YouTube while Send plays to YouTube is Off. */
+export function playerReports(on: () => boolean, who: () => readonly [CookieSource, string, string]) {
+  return {
+    playback: async (videoId: string, duration: number) => ({ cpn: on() ? await reportPlayback(videoId, duration, ...who()) : "" }),
+    delayplay: async (videoId: string, cpn: string, duration: number) => {
+      if (on()) await reportDelayplay(videoId, cpn, duration, ...who());
+    },
+    watchtime: async (videoId: string, cpn: string, st: number, et: number, duration: number) => {
+      if (on()) await reportWatchtime(videoId, cpn, st, et, duration, ...who());
+    },
+  };
+}

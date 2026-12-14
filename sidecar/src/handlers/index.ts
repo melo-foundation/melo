@@ -207,9 +207,10 @@ export function registerHandlers(): void {
   method("radio/nextBatch", ({ count }) => st.nextRadioBatch(count ?? 20));
 
   // --- Playback reporting ---
-  method("report/playback", ({ videoId, duration }) => wt.reportPlayback(videoId, duration, ...ck()).then((cpn) => ({ cpn })));
-  method("report/delayplay", ({ videoId, cpn, duration }) => wt.reportDelayplay(videoId, cpn, duration, ...ck()));
-  method("report/watchtime", ({ videoId, cpn, st: s, et, duration }) => wt.reportWatchtime(videoId, cpn, s, et, duration, ...ck()));
+  const reports = wt.playerReports(() => loadSettings().sendPlayback !== false, ck);
+  method("report/playback", ({ videoId, duration }) => reports.playback(videoId, duration));
+  method("report/delayplay", ({ videoId, cpn, duration }) => reports.delayplay(videoId, cpn, duration));
+  method("report/watchtime", ({ videoId, cpn, st: s, et, duration }) => reports.watchtime(videoId, cpn, s, et, duration));
 
   // --- Library ---
   // the whole library and its revision; deltas waiting are sent first, so none is folded in twice.

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { reportPlayback, reportDelayplay, reportWatchtime, isVideoId, trackingUrls } from "./watchtime";
+import { reportPlayback, reportDelayplay, reportWatchtime, isVideoId, trackingUrls, playerReports } from "./watchtime";
 
 const player = vi.hoisted(() => ({ tracking: vi.fn() }));
 vi.mock("./streams", () => ({ playerTracking: player.tracking }));
@@ -64,5 +64,24 @@ describe("tracking URLs", () => {
     const cpn = await reportPlayback("dQw4w9WgXcQ", 200, "none", "", "default");
     expect(trackingUrls(cpn).playback).toContain("docid=dQw4w9WgXcQ");
     expect(player.tracking).not.toHaveBeenCalled();
+  });
+});
+
+describe("player reports", () => {
+  const page = '<script>var ytInitialPlayerResponse = {"videoDetails":{"lengthSeconds":"200"},"playbackTracking":{' +
+    '"videostatsPlaybackUrl":{"baseUrl":"https://s.youtube.com/api/stats/playback?docid=dQw4w9WgXcQ"},' +
+    '"videostatsWatchtimeUrl":{"baseUrl":"https://s.youtube.com/api/stats/watchtime?docid=dQw4w9WgXcQ"}}};var x=1;</script>';
+
+  it("send nothing while Send plays to YouTube is Off", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (u) => new Response(String(u).includes("/watch?") ? page : ""));
+    let on = false;
+    const r = playerReports(() => on, () => ["none", "", "default"]);
+    expect(await r.playback("dQw4w9WgXcQ", 200)).toEqual({ cpn: "" });
+    await r.delayplay("dQw4w9WgXcQ", "cpn", 200);
+    await r.watchtime("dQw4w9WgXcQ", "cpn", 0, 30, 200);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    on = true;
+    expect((await r.playback("dQw4w9WgXcQ", 200)).cpn).not.toBe("");
+    expect(fetchSpy).toHaveBeenCalled();
   });
 });

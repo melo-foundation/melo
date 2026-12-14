@@ -7,6 +7,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <gst/gst.h>
 #include <memory>
@@ -144,8 +145,9 @@ private slots:
         // built by pluginVideoComesFromTheAudioDeck; the fake sidecar reads it at start
         qputenv("MELO_FAKE_MUXED_URL", QUrl::fromLocalFile(dir_.filePath("muxed.ts")).toString().toLocal8Bit());
         // silence, 8 kHz mono 16-bit: 2 s for the short and whole tracks, 6 s for a fresh
-        // resolve of the short ones, so Retry's seek lands inside the audio
-        for (const auto& [name, secs] : {std::pair{"SHORT", 2u}, std::pair{"LONG", 6u}, std::pair{"QUIET", 30u}}) {
+        // resolve of the short ones, so Retry's seek lands inside the audio; 45 s outlasts a watchtime ping
+        for (const auto& [name, secs] : {std::pair{"SHORT", 2u}, std::pair{"LONG", 6u}, std::pair{"QUIET", 30u},
+                                         std::pair{"HUSH", 45u}}) {
             const QString wav = dir_.filePath(QString::fromLatin1(name) + ".wav");
             QFile f(wav);
             QVERIFY(f.open(QIODevice::WriteOnly));
@@ -879,6 +881,28 @@ private slots:
         fakeSet({{"radioDelayMs", 0}});
         state_.setRadioActive(false);
         coord_->stop();
+    }
+
+    // Off mid-play ends the session at once: no 30 s ping after it, nor a final one at the next song
+    void sendPlaybackOffMidPlayEndsTheSession() {
+        freshPlayer();
+        fakeSet({{"cpn", true}});
+        const auto on = qScopeGuard([this] { settings_->setSendPlayback(true); });
+        coord_->playQueue(QJsonArray{track("hush1450001")}, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(state_.isPlaying() && !state_.loading() && engine_->position() >= 1.0, 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(asks("report/delayplay", "videoId", "hush1450001"), 1, 3000);
+        settings_->setSendPlayback(false);
+        QTRY_VERIFY_WITH_TIMEOUT(!settings_->sendPlayback(), 3000);
+        const qsizetype off = requests().size();
+        QTest::qWait(31000);
+        QVERIFY(state_.isPlaying());
+        coord_->playTrackData(track("hush1460001"));
+        QTRY_VERIFY_WITH_TIMEOUT(!state_.loading() && state_.isPlaying(), 5000);
+        coord_->stop();
+        QTest::qWait(300);
+        const QList<QJsonObject> after = requests().mid(off);
+        for (const auto& r : after) QVERIFY2(!r["m"].toString().startsWith("report/"), qPrintable(r["m"].toString()));
+        fakeSet({{"cpn", false}});
     }
 };
 

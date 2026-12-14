@@ -7,7 +7,8 @@ let settings = { prefetchPercent: 0, crossfadeSeconds: 0, silenceSkip: false, ui
 // set by fake/set: the picture yt/getVideoStream answers with, and how late the
 // video and silence answers come
 // next: yt/getNext's autoplay by video id, nextDelayMs: how late its answer comes by video id
-const fake = { videoUrl: "", videoDelayMs: 0, silenceDelayMs: 0, next: {}, nextDelayMs: {}, channelDelayMs: 0, radioDelayMs: 0 };
+// cpn: report/playback answers one
+const fake = { videoUrl: "", videoDelayMs: 0, silenceDelayMs: 0, next: {}, nextDelayMs: {}, channelDelayMs: 0, radioDelayMs: 0, cpn: false };
 const walls = {
   guestwall: [-32040, "YouTube is refusing guest playback from this address."],
   browserwall: [-32041, "YouTube is refusing playback from this address, even with your browser's account."],
@@ -33,6 +34,8 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       const kind = String(p.videoId).replace(/\d+$/, "");
       // quiet<n>: 30 s of silence said to be 100 s long, for a track that must keep playing
       if (kind === "quiet") return reply(msg.id, { result: { ok: true, url: process.env.MELO_FAKE_QUIET_URL, duration: 100 } });
+      // hush<n>: 45 s of silence, past the first 30 s watchtime ping
+      if (kind === "hush") return reply(msg.id, { result: { ok: true, url: process.env.MELO_FAKE_HUSH_URL, duration: 100 } });
       // slow<n>: the same, answered after 3 s, for a click made while a track loads
       if (kind === "slow")
         return setTimeout(() => reply(msg.id, { result: { ok: true, url: process.env.MELO_FAKE_QUIET_URL, duration: 100 } }), 3000);
@@ -75,6 +78,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       const result = auto ? { autoplay: { id: auto, title: "Track " + auto, duration: 100 }, suggestions: [], continuation: "" } : {};
       return setTimeout(() => reply(msg.id, { result }), fake.nextDelayMs[v] ?? 0);
     }
+    case "report/playback": return reply(msg.id, { result: fake.cpn ? { cpn: "cpn-" + p.videoId } : {} });
     case "audio/detectSilence":
       return setTimeout(() => reply(msg.id, { result: { skipStart: 0, skipEnd: 0 } }), fake.silenceDelayMs);
     default: return reply(msg.id, { result: {} });
