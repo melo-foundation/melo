@@ -4,6 +4,7 @@ import { tmpdir, userInfo } from "os";
 import { join } from "path";
 import { browserAllowed } from "./browser-access";
 import { firefoxRoots } from "./browsers";
+import { removeTempDir, trackTempDir } from "./ytdlp-proc";
 import { canReadFirefox, firefoxDirectOn, newestFirefoxCookieDb, readFirefoxYoutubeCookies } from "./firefox-cookies";
 
 // Browser mode's yt-dlp runs get Firefox's youtube.com cookies only: yt-dlp's
@@ -28,12 +29,12 @@ export function jarFolder(env: NodeJS.ProcessEnv = process.env, platform: NodeJS
       if (!st.isDirectory() || (process.getuid && st.uid !== process.getuid()) || (st.mode & 0o077)) return null;
       const type = Number(statfsSync(run).type);
       if (type !== TMPFS_MAGIC && type !== RAMFS_MAGIC) return null;
-      return mkdtempSync(join(run, "melo-jar-"));
+      return mkdtempSync(join(run, `melo-jar-${process.pid}-`));
     } catch { return null; }
   }
   if (platform === "win32") {
     let dir: string;
-    try { dir = mkdtempSync(join(tmpdir(), "melo-jar-")); } catch { return null; }
+    try { dir = mkdtempSync(join(tmpdir(), `melo-jar-${process.pid}-`)); } catch { return null; }
     const r = spawnSync("icacls", [dir, "/inheritance:r", "/grant:r", `${userInfo().username}:(OI)(CI)F`],
                         { stdio: "ignore", windowsHide: true });
     if (r.status === 0) return dir;
@@ -60,7 +61,9 @@ export function withFirefoxJar(args: string[]): { args: string[]; done: () => vo
   if (!db) return { args: fallback, done: () => {} };
   const dir = jarFolder();
   if (!dir) return { args: fallback, done: () => {} };
-  const done = () => { try { rmSync(dir, { recursive: true, force: true }); } catch { /* gone */ } };
+  // removed at exit too, and by the next start's sweep after a crash
+  trackTempDir(dir);
+  const done = () => { removeTempDir(dir); };
   try {
     const lines = ["# Netscape HTTP Cookie File"];
     for (const c of readFirefoxYoutubeCookies(db))

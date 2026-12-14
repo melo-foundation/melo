@@ -251,10 +251,11 @@ describe("leftovers", () => {
     const mk = (name: string): string => { const p = join(own, name); mkdirSync(p); return p; };
     const deadRun = mk(`melo-run-${dead}-aaaaaa`);
     const deadChrome = mk(`melo-chrome-${dead}-bbbbbb`);
+    const deadCopies = ["melo-jar-", "melo-storage-", "melo-firefox-"].map((p) => mk(`${p}${dead}-dddddd`));
     const liveRun = mk(`melo-run-${process.ppid}-cccccc`);   // another melo's run
     const mine = makeTempDir("melo-run-");                    // this sidecar's, in use
     expect(sweepStale([own, privateTmp()], [])).toBeGreaterThanOrEqual(2);
-    expect([deadRun, deadChrome].some(existsSync)).toBe(false);
+    expect([deadRun, deadChrome, ...deadCopies].some(existsSync)).toBe(false);
     expect([liveRun, mine].every(existsSync)).toBe(true);
     rmSync(mine, { recursive: true, force: true });
   });

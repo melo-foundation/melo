@@ -81,6 +81,15 @@ export function makeTempDir(prefix: string): string {
   return dir;
 }
 
+/** A folder made elsewhere, removed by removeTempDir or at exit like makeTempDir's. */
+export function trackTempDir(dir: string): void {
+  tempDirs.add(dir);
+}
+
+export function tempDirTracked(dir: string): boolean {
+  return tempDirs.has(dir);
+}
+
 // Windows: a file still open in a process that is exiting fails with EBUSY.
 const RM_RETRIES = { maxRetries: 5, retryDelay: 200 } as const;
 
@@ -378,7 +387,9 @@ process.on("exit", shutdownYtdlp);
 
 const STALE_TEMP_MS = 10 * 60 * 1000;
 const STALE_UNPACK_MS = 2 * 60 * 1000;
-const TEMP_PREFIXES = ["melo-cookies-", "melo-subs-", "melo-chrome-", "melo-run-", "melo-libc-"];
+// every prefix a temporary folder of melo's may have: the next start sweeps them
+const TEMP_PREFIXES = ["melo-cookies-", "melo-subs-", "melo-chrome-", "melo-run-", "melo-libc-",
+  "melo-storage-", "melo-firefox-", "melo-jar-"];
 
 function olderThan(path: string, ms: number, now: number): boolean {
   try { return now - statSync(path).mtimeMs > ms; } catch { return false; }
@@ -404,7 +415,8 @@ function staleMeloDir(path: string, rest: string, now: number): boolean {
  *  this sidecar still uses are kept. Returns how many it removed. */
 export function sweepStale(
   own: string | string[] | null = process.platform === "linux" ? ownTmpDirs() : null,
-  shared: string[] = [tmpdir()],
+  // the runtime folder holds Firefox cookie jars
+  shared: string[] = [tmpdir(), ...(process.platform === "linux" && process.env.XDG_RUNTIME_DIR ? [process.env.XDG_RUNTIME_DIR] : [])],
   now = Date.now(),
 ): number {
   let removed = 0;

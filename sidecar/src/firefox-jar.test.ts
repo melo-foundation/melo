@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from "vites
 import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "fs";
 import { tmpdir, userInfo } from "os";
 import { spawnSync } from "child_process";
-import { dirname, join, resolve, sep } from "path";
+import { basename, dirname, join, resolve, sep } from "path";
 import { DatabaseSync } from "node:sqlite";
 
 // A synthetic Firefox profile: youtube.com's own cookies, a container's and an
@@ -17,6 +17,7 @@ import { cookieArgs } from "./streams";
 import { FIREFOX_JAR, jarFolder, withFirefoxJar } from "./firefox-jar";
 import { ytdlp } from "./ytdlp";
 import { setEnv } from "./env";
+import { tempDirTracked } from "./ytdlp-proc";
 
 const now = Math.floor(Date.now() / 1000);
 const root = mkdtempSync(join(tmpdir(), "melo-ffjar-test-"));
@@ -89,6 +90,16 @@ afterAll(() => {
 });
 
 describe("browser mode's yt-dlp cookies from Firefox", () => {
+  it.skipIf(!runtime)("a jar names its sidecar and is removed at exit when its run never ends", () => {
+    writeProfile("mine");
+    const { args, done } = withFirefoxJar(["--cookies", FIREFOX_JAR, "about:blank"]);
+    const dir = dirname(args[1]);
+    expect(basename(dir).startsWith(`melo-jar-${process.pid}-`)).toBe(true);
+    expect(tempDirTracked(dir)).toBe(true);
+    done();
+    expect(tempDirTracked(dir)).toBe(false);
+    expect(existsSync(dir)).toBe(false);
+  });
   it.skipIf(!runtime)("are youtube.com's own, in a 0600 jar on tmpfs that is gone when the run ends", async () => {
     writeProfile("mine");
     const args = await cookieArgs();
