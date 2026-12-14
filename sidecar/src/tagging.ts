@@ -121,7 +121,9 @@ export async function enrichTrack(track: lib.LibraryTrack, mode: string, s: TagS
   }
   // the best answer under the bar waits on the review list; the track keeps the heuristic meanwhile
   lib.setTrackReview(track.id, held.length ? meta.asLiveTake(held[0], track.title) : null);
-  if (!heuristic.artist && !heuristic.cleanTitle) {
+  // a lookup's earlier tags stand over a miss
+  const looked = !!track.metadata?.source && track.metadata.source !== "heuristic";
+  if (looked || (!heuristic.artist && !heuristic.cleanTitle)) {
     // nothing to change, but asked: the next run with these inputs skips it
     if (asked.tagInput) lib.updateTrackMetadata(track.id, { ...(track.metadata ?? { source: "heuristic" }), ...asked });
     return false;

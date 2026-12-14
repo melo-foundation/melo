@@ -12,6 +12,7 @@ vi.mock("./file-tags", async (orig) => ({
 
 import { setEnv } from "./env";
 import * as lib from "./library";
+import { enrichTrack } from "./tagging";
 import type { LibraryDelta } from "./library";
 
 let dir = "";
@@ -87,5 +88,25 @@ describe("tagging writes in the database store", () => {
     expect(upserts()).toEqual([expect.objectContaining({ id: imp.id, duration: 187, metadata: expect.objectContaining({ source: "file", artist: "Band" }) })]);
     open();
     expect(row(imp.id).metadata).toMatchObject({ source: "file", cleanTitle: "Song", album: "LP" });
+  });
+});
+
+describe("auto-tag over stored tags", () => {
+  const realFetch = globalThis.fetch;
+  const S = { lastfmApiKey: "", tagYoutubeMusic: false, tagLastfm: false, tagMusicBrainz: false, tagDeezer: true };
+  afterEach(() => { globalThis.fetch = realFetch; vi.restoreAllMocks(); });
+  beforeEach(() => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    lib.addTrack({ id: "ccccccccccc", title: "Nirvana - Smells Like Teen Spirit", channel: "My Music Harbourage", duration: 301, thumbnail: "" });
+  });
+
+  it("a miss after a hit keeps album, year and art", async () => {
+    globalThis.fetch = (async () => new Response(JSON.stringify({ data: [] }), { status: 200 })) as any;
+    lib.updateTrackMetadata("ccccccccccc", { artist: "Nirvana", cleanTitle: "Smells Like Teen Spirit", album: "Nevermind", year: 1991,
+                                             albumArt: "https://x/nevermind.jpg", albumArtFile: "ccccccccccc.jpg",
+                                             source: "musicbrainz", confidence: 0.95, tagInput: "an older chain" });
+    expect(await enrichTrack(row("ccccccccccc"), "api", S)).toBe(false);
+    expect(row("ccccccccccc").metadata).toMatchObject({ album: "Nevermind", year: 1991, albumArtFile: "ccccccccccc.jpg",
+                                                        source: "musicbrainz", tagInput: expect.not.stringMatching("an older chain") });
   });
 });
