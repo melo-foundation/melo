@@ -65,7 +65,7 @@ struct UpdateInfo {
         return channel == QLatin1String("latest") ? base + QStringLiteral("latest")
                                                   : base + QStringLiteral("tags/") + channel;
     }
-    // where the commit a tag names is read, for a rolling tag's date: + the tag
+    // the commit a tag names, read for a rolling tag's date; the caller appends the tag
     QString commitsUrl() const {
         return QStringLiteral("https://api.github.com/repos/%1/%2/commits/").arg(owner, repo);
     }

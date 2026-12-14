@@ -1272,7 +1272,7 @@ export function importAlbumArtFile(videoId: string, srcPath: string): string | n
 
 const ART_EXTS = ["jpg", "webp", "png"];
 
-// a track's fetched covers but the ones still named
+// removes a track's fetched covers except the ones `keep` names
 function pruneAlbumArt(artDir: string, videoId: string, keep: Array<string | undefined>): void {
   const mine = new RegExp(`^${videoId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(-[0-9a-f]{8})?\\.(${ART_EXTS.join("|")})$`);
   try {

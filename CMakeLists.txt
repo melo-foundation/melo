@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(melo VERSION 0.5.1 LANGUAGES C CXX)   # C: generated wayland protocol code
+project(melo VERSION 0.5.2 LANGUAGES C CXX)   # C: generated wayland protocol code
 
 # the build date: SOURCE_DATE_EPOCH, else the commit's (the nightly's update check compares it), else now
 if(DEFINED ENV{SOURCE_DATE_EPOCH})
@@ -1907,6 +1907,14 @@ if(Qt6Test_FOUND)
     target_include_directories(tst_releasecheck PRIVATE src/core)
     target_link_libraries(tst_releasecheck PRIVATE Qt6::Core Qt6::Gui Qt6::Network Qt6::Test melo_pluginguard)
     add_test(NAME releasecheck COMMAND tst_releasecheck)
+
+    # the lite AppImage's Node download: checksum, then bin/node only
+    if(NOT WIN32)
+        add_executable(tst_nodebootstrap tests/cpp/tst_nodebootstrap.cpp src/rpc/NodeBootstrap.cpp)
+        target_include_directories(tst_nodebootstrap PRIVATE src/rpc)
+        target_link_libraries(tst_nodebootstrap PRIVATE Qt6::Core Qt6::Network Qt6::Test melo_pluginguard)
+        add_test(NAME nodebootstrap COMMAND tst_nodebootstrap)
+    endif()
 
     # the Check for updates rows exist only in an AppImage
     # First run's Player row and the swatch rows over a stand-in theme store

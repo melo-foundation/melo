@@ -186,7 +186,7 @@ private slots:
         QVERIFY(surf_);
     }
     // The first picture of each format links nothing on the GUI thread: its programs were linked
-    // on a thread of their own. A cold link of the media filter held the window 5-8 s (NVIDIA 580).
+    // on a thread of their own. A cold link of the media filter held the window 5-8 s.
     void theFirstPictureLinksNoProgramOnTheGuiThread() {
         if (view_->rendererInterface()->graphicsApi() != QSGRendererInterface::OpenGL) QSKIP("not OpenGL");
         QTRY_VERIFY_WITH_TIMEOUT(videoPlanesWarmDone(), 60000);

@@ -169,8 +169,9 @@ lite AppImage's runtime links libfuse 3.15.0 statically, with the runtime's own
   GStreamer, in the Windows build and the anylinux AppImage: the `wasapi2`
   (Windows only) and `videoparsers` plugins of gst-plugins-bad 1.28.7 (Windows)
   or the Arch version (anylinux) with `patches/gst-plugins-bad-1.28.7-wasapi2-buffer-time.patch`,
-  `patches/gst-plugins-bad-1.28.7-av1parse-broken-tu.patch` and
-  `patches/gst-plugins-bad-1.28.9-av1parse-broken-tu.patch`, written by
+  `patches/gst-plugins-bad-1.28.7-av1parse-broken-tu.patch`,
+  `patches/gst-plugins-bad-1.28.9-av1parse-broken-tu.patch` and
+  `patches/gst-plugins-bad-1.28.10-av1parse-broken-tu.patch`, written by
   melo-foundation for melo on 2026-11-21.
 - **Source.** Every Linux release has `melo-sources.tar` beside its builds: the
   source of Qt 6.12.0 (the Windows build's modules included), projectM 4.1.7

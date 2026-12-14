@@ -79,6 +79,7 @@ pacman -Q mesa llvm-libs
 GST_BAD_VER=$(pacman -Q gst-plugins-bad | awk '{print $2}' | sed 's/-[0-9]*$//')
 case $GST_BAD_VER in
 	1.28.9) GST_BAD_SHA256=4a4e0b7bf84f868378c48f143a7ac3a98923b488a5b74f1a35ba46bc3c43f6b1 ;;
+	1.28.10) GST_BAD_SHA256=d1f977b31a955f2e4056bf76e4140aedb6514dd4ac6cf827677053b6778b37ae ;;
 	*) echo "gst-plugins-bad $GST_BAD_VER has no pinned source: add its sha256 and patches/gst-plugins-bad-$GST_BAD_VER-av1parse-broken-tu.patch"; exit 1 ;;
 esac
 "$(dirname "$0")/build-gst-patched-linux.sh" "$GST_BAD_VER" "$GST_BAD_SHA256" /usr/lib/gstreamer-1.0

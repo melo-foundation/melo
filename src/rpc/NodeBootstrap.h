@@ -25,6 +25,11 @@ public:
     static QString pinnedVersion();
 
     Q_INVOKABLE void download();
+#ifndef Q_OS_WIN
+    // Verify the tarball's SHA-256, then extract its bin/node beside dest (named node); "" on success
+    static QString install(const QByteArray& tarball, const QByteArray& sha256Hex,
+                           const QString& version, const QString& dest);
+#endif
 
 signals:
     void stateChanged();

@@ -4538,14 +4538,7 @@ Window {
                 : String((m && m.result && m.result.error) || (m && m.error) || "no answer")
         })
     }
-    // an error with no answer but Report… goes after 8 s; one with an answer stays until answered or closed
-    Timer { id: errorDismiss; interval: 8000; onTriggered: PlayerState.error = "" }
-    function timeError() {
-        if (PlayerState.error.length && !root.errorActions().some((a) => a.id !== "report")) errorDismiss.restart()
-        else errorDismiss.stop()
-    }
-    Connections { target: PlayerState; function onErrorChanged() { root.timeError() } }
-    // the bar's answers to the failure melo raised, while its words are the ones up
+    // the bar's buttons for the error melo raised, while that error is the one shown
     function errorActions() {
         const c = root.errorContext
         if (!PlayerState.error.length || !c || c.text !== PlayerState.error) return []
@@ -4850,7 +4843,6 @@ Window {
         root.errorContext = { kind: kind, sub: sub, text: t.text, fix: t.fix, report: t.report,
                               tab: t.fix === "settings" ? "general" : "", details: details || {}, retry: retry || null }
         PlayerState.error = t.text
-        root.timeError()
     }
     function reportError() {
         const c = root.errorContext
