@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, copyFi
 import { writeFileAtomic, backupOnce, backupPath } from "./atomic";
 import { LibraryDb, type LibraryChanges, type SortKey } from "./library-db";
 import { isSafeIdForPath } from "./trackid";
-import { randomUUID } from "crypto";
+import { createHash, randomUUID } from "crypto";
 import { pathToFileURL } from "url";
 import { updateOnEvidence, ytdlp } from "./ytdlp";
 import { AUDIO_FORMAT } from "./ytdlp-proc";
@@ -1228,14 +1228,26 @@ export function importAlbumArtFile(videoId: string, srcPath: string): string | n
   }
 }
 
+const ART_EXTS = ["jpg", "webp", "png"];
+
+// a track's fetched covers but the ones still named
+function pruneAlbumArt(artDir: string, videoId: string, keep: Array<string | undefined>): void {
+  const mine = new RegExp(`^${videoId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(-[0-9a-f]{8})?\\.(${ART_EXTS.join("|")})$`);
+  try {
+    for (const f of readdirSync(artDir)) if (mine.test(f) && !keep.includes(f)) unlinkSync(join(artDir, f));
+  } catch (e) { console.error(`[art] ${videoId}:`, e); }
+}
+
 export async function cacheAlbumArt(videoId: string, artUrl: string): Promise<string | null> {
   const artDir = join(downloadPath, "albumart");
   mkdirSync(artDir, { recursive: true });
 
-  const existing = ["jpg", "webp", "png"].find((ext) =>
-    existsSync(join(artDir, `${videoId}.${ext}`)),
-  );
-  if (existing) return `${videoId}.${existing}`;
+  // one file per picture URL: another album's cover is fetched, never the old file shown
+  const stem = `${videoId}-${createHash("sha1").update(artUrl).digest("hex").slice(0, 8)}`;
+  const m = trackById(videoId)?.metadata;
+  const cands = [...ART_EXTS.map((ext) => `${stem}.${ext}`), ...(m?.albumArt === artUrl && m.albumArtFile ? [m.albumArtFile] : [])];
+  const existing = cands.find((f) => existsSync(join(artDir, f)));
+  if (existing) return existing;
 
   try {
     const response = await fetch(artUrl);
@@ -1250,8 +1262,9 @@ export async function cacheAlbumArt(videoId: string, artUrl: string): Promise<st
       ext = "png";
     }
 
-    const fileName = `${videoId}.${ext}`;
+    const fileName = `${stem}.${ext}`;
     writeFileSync(join(artDir, fileName), buf);
+    pruneAlbumArt(artDir, videoId, [fileName, m?.albumArtFile, m?.customArtFile]);
     return fileName;
   } catch (err) {
     console.error(`Failed to cache album art for ${videoId}:`, err);

@@ -1,9 +1,9 @@
-import { describe, expect, it, beforeEach } from "vitest";
+import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
 import { mkdtempSync, existsSync, readFileSync, writeFileSync, mkdirSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { setEnv } from "./env";
-import { initLibrary, cacheLargeArt, backfillLargeArt, closeLibrary } from "./library";
+import { initLibrary, cacheLargeArt, backfillLargeArt, closeLibrary, cacheAlbumArt } from "./library";
 
 // Now Playing's large picture for a download, kept beside the card's thumbnail
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
@@ -55,5 +55,32 @@ describe("large art for downloads", () => {
                          "https://i.ytimg.com/vi/ddddddddddd/maxresdefault.jpg": { status: 200, body: JPEG } });
     expect(await backfillLargeArt(all)).toBe(1);   // the download, not the library-only track
     expect(await backfillLargeArt(all)).toBe(0);
+  });
+});
+
+describe("album art", () => {
+  let dir = "";
+  const urls: string[] = [];
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "melo-albumart-"));
+    setEnv({ dataDir: dir, musicDir: dir, ytdlpPath: "/bin/false", osPrefersDark: false, appVersion: "t" } as any);
+    initLibrary(join(dir, "dl"));
+    urls.length = 0;
+    vi.stubGlobal("fetch", async (url: string) => {
+      urls.push(url);
+      return new Response(new Uint8Array(Buffer.from([0xff, 0xd8, 0xff, ...Buffer.from(url)])), { status: 200 });
+    });
+  });
+  afterEach(() => { vi.unstubAllGlobals(); closeLibrary(); });
+
+  it("a new album URL replaces the file; the same URL is fetched once", async () => {
+    const a = await cacheAlbumArt("aaaaaaaaaaa", "https://x/one.jpg");
+    expect(await cacheAlbumArt("aaaaaaaaaaa", "https://x/one.jpg")).toBe(a);
+    const b = await cacheAlbumArt("aaaaaaaaaaa", "https://x/two.jpg");
+    expect(b).not.toBe(a);
+    expect(readFileSync(join(dir, "dl", "albumart", b!)).toString()).toContain("https://x/two.jpg");
+    expect(urls).toEqual(["https://x/one.jpg", "https://x/two.jpg"]);
+    // a cover no tag names any more is not kept
+    expect(existsSync(join(dir, "dl", "albumart", a!))).toBe(false);
   });
 });
