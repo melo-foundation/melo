@@ -44,6 +44,8 @@ public:
     static Offer offers(const QByteArray& releasesJson, const QString& current, const QString& asset);
     // 0.N.P from alpha-N(.P), X.Y.Z from vX.Y.Z; null for a named channel
     static QVersionNumber tagVersion(const QString& tag);
+    // what Update may open: a page under https://github.com/melo-foundation/melo/
+    static bool releasePage(const QUrl& url);
 
     static constexpr qint64 kIntervalMs = 24 * 60 * 60 * 1000;
     static constexpr int kTickMs = 10 * 60 * 1000;

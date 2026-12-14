@@ -177,7 +177,15 @@ void ReleaseCheck::later() {
 void ReleaseCheck::update() {
     if (meloRefuseFromPlugin("Updater.update")) return;
     if (state_ != QLatin1String("available") || url_.isEmpty()) return;
-    logLine(QStringLiteral("opening ") + url_);
-    open_(QUrl(url_));
+    const QUrl page = QUrl(url_, QUrl::StrictMode).adjusted(QUrl::NormalizePathSegments);
+    if (!releasePage(page)) return logLine(QStringLiteral("not a melo release page, not opened: ") + url_);
+    logLine(QStringLiteral("opening ") + page.toString());
+    open_(page);
     later();
+}
+
+bool ReleaseCheck::releasePage(const QUrl& url) {
+    return url.isValid() && url.scheme() == QLatin1String("https") && url.host() == QLatin1String("github.com")
+        && url.port() == -1 && url.userInfo().isEmpty()
+        && url.adjusted(QUrl::NormalizePathSegments).path().startsWith(QLatin1String("/melo-foundation/melo/"));
 }
