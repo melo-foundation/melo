@@ -33,6 +33,16 @@ struct VideoPlanesShaderFiles {
 };
 VideoPlanesShaderFiles& videoPlanesShaderFiles();
 
+// Links the material's programs for both formats on a thread of its own, once a process, so the
+// first picture finds them in Qt's program binary cache: a cold link held the GUI thread 5-8 s.
+void videoPlanesWarm(QQuickWindow* window);
+// The warm-up is over, or never started.
+bool videoPlanesWarmDone();
+// Call after the app's own teardown, before the QGuiApplication goes. A warm-up still linking
+// ends the process here with `code`: its context cannot outlive the platform, and a cold link
+// under load runs 13-20 s.
+void videoPlanesExitIfLinking(int code);
+
 // Whether the material's pipeline for `format` builds on this window's RHI.
 // Tried once per RHI and format; a failure is logged once, and the caller draws RGBA.
 bool videoPlanesBuild(QQuickWindow* window, VideoFormat format);

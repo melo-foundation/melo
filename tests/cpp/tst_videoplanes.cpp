@@ -1,11 +1,20 @@
 #include <QtTest>
 #include <QGuiApplication>
 #include <QQuickView>
+#include <QQuickGraphicsConfiguration>
 #include <QQmlComponent>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QSGRendererInterface>
+#include <atomic>
 #include <vector>
+#include <QLoggingCategory>
+#include <QTemporaryDir>
+#include <QThread>
+#include <QProcess>
+#include <QTimer>
+#include <cstdlib>
+#include <cstring>
 #include "VideoSurface.h"
 #include <QSGTexture>
 #include "VideoPlanes.h"
@@ -116,6 +125,20 @@ class TstVideoPlanes : public QObject {
 
     static int s_linkFails, s_pipelineFails;
     static QtMessageHandler s_prevHandler;
+    // Qt's program binary cache, as qt.opengl.diskcache logs it: links saved and binaries loaded on the GUI thread
+    static std::atomic<int> s_guiSaved, s_guiLoaded, s_anyCached;
+    static void countCache(QtMsgType t, const QMessageLogContext& c, const QString& m) {
+        const bool saved = m.startsWith(QLatin1String("Saving program binary"));
+        const bool loaded = m.startsWith(QLatin1String("Program binary received from cache"));
+        if (saved || loaded) {
+            ++s_anyCached;
+            if (QThread::currentThread() == qApp->thread()) ++(saved ? s_guiSaved : s_guiLoaded);
+            return;
+        }
+        if (s_cachePrev) s_cachePrev(t, c, m);
+    }
+    static QtMessageHandler s_cachePrev;
+    QTemporaryDir cacheDir_;
     static void countFailures(QtMsgType t, const QMessageLogContext& c, const QString& m) {
         if (m.contains(QLatin1String("Failed to link shader program"))) ++s_linkFails;
         if (m.contains(QLatin1String("Failed to build graphics pipeline state"))) ++s_pipelineFails;
@@ -124,6 +147,10 @@ class TstVideoPlanes : public QObject {
 
     QQuickView* makeView() {
         auto* view = new QQuickView;
+        // links go to the program binary cache, where qt.opengl.diskcache logs them
+        QQuickGraphicsConfiguration gc = view->graphicsConfiguration();
+        gc.setAutomaticPipelineCache(false);
+        view->setGraphicsConfiguration(gc);
         view->setColor(Qt::black);
         view->setResizeMode(QQuickView::SizeRootObjectToView);
         QQmlComponent comp(view->engine());
@@ -141,6 +168,12 @@ class TstVideoPlanes : public QObject {
 
 private slots:
     void initTestCase() {
+        // a cold program cache: every program links once in this run
+        QVERIFY(cacheDir_.isValid());
+        qputenv("XDG_CACHE_HOME", QFile::encodeName(cacheDir_.path()));
+        qputenv("QSG_RENDER_LOOP", "basic");   // melo's: the scene graph renders on the GUI thread
+        QLoggingCategory::setFilterRules(QStringLiteral("qt.opengl.diskcache.debug=true"));
+        s_cachePrev = qInstallMessageHandler(countCache);
         qmlRegisterType<VideoSurface>("Melo", 1, 0, "VideoSurface");
         VideoSurface::setSource(&src_);
         view_ = makeView();
@@ -151,6 +184,20 @@ private slots:
             QSKIP("software scene graph: no materials to test here");
         surf_ = view_->contentItem()->childItems().value(0)->findChild<QQuickItem*>("s");
         QVERIFY(surf_);
+    }
+    // The first picture of each format links nothing on the GUI thread: its programs were linked
+    // on a thread of their own. A cold link of the media filter held the window 5-8 s (NVIDIA 580).
+    void theFirstPictureLinksNoProgramOnTheGuiThread() {
+        if (view_->rendererInterface()->graphicsApi() != QSGRendererInterface::OpenGL) QSKIP("not OpenGL");
+        QTRY_VERIFY_WITH_TIMEOUT(videoPlanesWarmDone(), 60000);
+        const int saved = s_guiSaved.load(), loaded = s_guiLoaded.load();
+        show(planar(VideoFormat::NV12, 8, 8, kGrey, kGrey));
+        expect(0.5, 0.5, 130, 130, 130);
+        show(planar(VideoFormat::I420, 8, 8, kGrey, kGrey));
+        expect(0.5, 0.5, 130, 130, 130);
+        if (s_anyCached.load() == 0) QSKIP("this OpenGL keeps no program binaries");
+        QCOMPARE(s_guiSaved.load() - saved, 0);
+        QVERIFY(s_guiLoaded.load() - loaded >= 2);
     }
     void nv12GreyIsLimitedRangeGrey() {
         show(planar(VideoFormat::NV12, 8, 8, kGrey, kGrey));
@@ -307,11 +354,92 @@ private slots:
         QCOMPARE(s_linkFails, 1);
         QCOMPARE(s_pipelineFails, 0);
     }
+    // Quit during a link that outlasts it: the process ends within a second of quit, with quit's code.
+    // MELO_WARM_DELAY_MS makes each link 30 s; the child quits 0-400 ms into the warm-up.
+    void quitDuringTheWarmUpDoesNotWaitForIt() {
+        if (view_->rendererInterface()->graphicsApi() != QSGRendererInterface::OpenGL) QSKIP("not OpenGL");
+        int cutShort = 0;
+        for (int i = 0; i < 20; ++i) {
+            QProcess p;
+            QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+            env.insert(QStringLiteral("MELO_WARM_DELAY_MS"), QStringLiteral("30000"));
+            p.setProcessEnvironment(env);
+            p.setProcessChannelMode(QProcess::MergedChannels);
+            p.start(QCoreApplication::applicationFilePath(), {QStringLiteral("--quit-child"), QString::number(i * 20)});
+            QVERIFY(p.waitForStarted(5000));
+            QElapsedTimer sinceQuit;
+            QByteArray out;
+            while (p.state() != QProcess::NotRunning && !out.contains("[child] quit")) {
+                p.waitForReadyRead(100);
+                out += p.readAll();
+            }
+            if (out.contains("[child] quit")) sinceQuit.start();
+            const bool exited = p.waitForFinished(sinceQuit.isValid() ? 5000 : 20000);
+            const qint64 ms = sinceQuit.isValid() ? sinceQuit.elapsed() : -1;
+            if (!exited) { p.kill(); p.waitForFinished(); }
+            out += p.readAll();
+            if (out.contains("[child] no warm-up")) QSKIP("this OpenGL links nothing off the GUI thread");
+            QVERIFY2(exited, out.constData());
+            QVERIFY2(out.contains("[child] quit"), out.constData());
+            QVERIFY2(p.exitStatus() == QProcess::NormalExit && p.exitCode() == 7, out.constData());
+            QVERIFY2(ms < 1000, qPrintable(QStringLiteral("run %1: %2 ms after quit\n").arg(i).arg(ms) + QString::fromLocal8Bit(out)));
+            const bool cut = out.contains("exiting without waiting");
+            cutShort += cut;
+            qInfo("run %d: exited %lld ms after quit%s", i, static_cast<long long>(ms), cut ? ", mid-link" : "");
+        }
+        QVERIFY(cutShort > 0);
+    }
 };
 
+std::atomic<int> TstVideoPlanes::s_guiSaved{0}, TstVideoPlanes::s_guiLoaded{0}, TstVideoPlanes::s_anyCached{0};
+QtMessageHandler TstVideoPlanes::s_cachePrev = nullptr;
 int TstVideoPlanes::s_linkFails = 0;
 int TstVideoPlanes::s_pipelineFails = 0;
 QtMessageHandler TstVideoPlanes::s_prevHandler = nullptr;
 
-QTEST_MAIN(TstVideoPlanes)
+// The child of quitDuringTheWarmUpDoesNotWaitForIt, quitting as melo's main does: windows go,
+// then videoPlanesExitIfLinking, then the application object.
+static int quitChild(int argc, char** argv) {
+    QGuiApplication app(argc, argv);
+    const int afterMs = argc > 2 ? std::atoi(argv[2]) : 0;
+    qmlRegisterType<VideoSurface>("Melo", 1, 0, "VideoSurface");
+    FakeSource src;
+    VideoSurface::setSource(&src);
+    auto* view = new QQuickView;
+    view->setResizeMode(QQuickView::SizeRootObjectToView);
+    QQmlComponent comp(view->engine());
+    comp.setData("import QtQuick\nimport Melo 1.0\n"
+                 "Item { VideoSurface { anchors.fill: parent; running: true; fit: \"stretch\" } }", QUrl());
+    auto* rootItem = qobject_cast<QQuickItem*>(comp.create());
+    if (!rootItem) { std::fprintf(stderr, "%s\n", qPrintable(comp.errorString())); return 2; }
+    rootItem->setParentItem(view->contentItem());
+    view->resize(64, 64);
+    rootItem->setSize(QSizeF(64, 64));
+    view->show();
+    QElapsedTimer t;
+    t.start();
+    QTimer poll;
+    QObject::connect(&poll, &QTimer::timeout, &app, [&] {
+        if (!videoPlanesWarmDone()) {
+            poll.stop();
+            QTimer::singleShot(afterMs, &app, [] { std::printf("[child] quit\n"); std::fflush(stdout); QCoreApplication::exit(7); });
+        } else if (t.elapsed() > 10000) {
+            std::printf("[child] no warm-up\n");
+            QCoreApplication::exit(7);
+        }
+    });
+    poll.start(1);
+    const int rc = app.exec();
+    delete view;
+    videoPlanesExitIfLinking(rc);
+    return rc;
+}
+
+int main(int argc, char** argv) {
+    if (argc > 1 && std::strcmp(argv[1], "--quit-child") == 0) return quitChild(argc, argv);
+    QGuiApplication app(argc, argv);
+    TstVideoPlanes tc;
+    QTEST_SET_MAIN_SOURCE_PATH
+    return QTest::qExec(&tc, argc, argv);
+}
 #include "tst_videoplanes.moc"

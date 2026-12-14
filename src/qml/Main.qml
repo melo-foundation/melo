@@ -4525,7 +4525,21 @@ Window {
                 : String((m && m.result && m.result.error) || (m && m.error) || "no answer")
         })
     }
-    Connections { target: PlayerState; function onErrorChanged() { if (PlayerState.error.length) errorDismiss.restart() } }
+    // an error with no answer but Report… goes after 8 s; one with an answer stays until answered or closed
+    Timer { id: errorDismiss; interval: 8000; onTriggered: PlayerState.error = "" }
+    function timeError() {
+        if (PlayerState.error.length && !root.errorActions().some((a) => a.id !== "report")) errorDismiss.restart()
+        else errorDismiss.stop()
+    }
+    Connections { target: PlayerState; function onErrorChanged() { root.timeError() } }
+    // the bar's answers to the failure melo raised, while its words are the ones up
+    function errorActions() {
+        const c = root.errorContext
+        if (!PlayerState.error.length || !c || c.text !== PlayerState.error) return []
+        return (c.fix === "retry" && c.retry ? [{ id: "retry", label: "Try again" }]
+                : c.fix === "settings" ? [{ id: "settings", label: "Open Settings" }] : [])
+               .concat(c.report ? [{ id: "report", label: "Report…" }] : [])
+    }
     property bool gstDismissed: false
     property bool blurShown: false
     property string ytdlpStale: ""
@@ -4594,10 +4608,7 @@ Window {
                        actions: [{ id: "open", label: "Open" }, { id: "folder", label: "Show in folder" }] })
         const c = root.errorContext
         if (PlayerState.error.length && c && c.text === PlayerState.error)
-            out.push({ key: "error", message: c.text,
-                       actions: (c.fix === "retry" && c.retry ? [{ id: "retry", label: "Try again" }]
-                                 : c.fix === "settings" ? [{ id: "settings", label: "Open Settings" }] : [])
-                                .concat(c.report ? [report] : []) })
+            out.push({ key: "error", message: c.text, actions: root.errorActions() })
         return out
     }
     // the chosen playback device is gone; a dismissal lasts until it comes back
@@ -4826,6 +4837,7 @@ Window {
         root.errorContext = { kind: kind, sub: sub, text: t.text, fix: t.fix, report: t.report,
                               tab: t.fix === "settings" ? "general" : "", details: details || {}, retry: retry || null }
         PlayerState.error = t.text
+        root.timeError()
     }
     function reportError() {
         const c = root.errorContext

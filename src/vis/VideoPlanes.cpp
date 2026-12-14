@@ -8,6 +8,20 @@
 #include <QFile>
 #include <QHash>
 #include <QVarLengthArray>
+#include <QCoreApplication>
+#include <QElapsedTimer>
+#include <QOffscreenSurface>
+#include <QOpenGLContext>
+#include <QPointer>
+#include <QThread>
+#include <atomic>
+#include <chrono>
+#include <cstdlib>
+#include <thread>
+#if defined(__linux__)
+#include <sys/resource.h>
+#include <unistd.h>
+#endif
 #include <rhi/qrhi.h>
 #include <rhi/qshader.h>
 #include <algorithm>
@@ -87,7 +101,7 @@ QShader loadShader(const QString& file) {
 
 // The material's pipeline against a 1x1 target: the program links (or not) here,
 // once, instead of failing in the scene graph on every frame.
-const char* tryPipeline(QRhi* rhi, VideoFormat format) {
+const char* tryPipeline(QRhi* rhi, VideoFormat format, QShader::Variant variant = QShader::StandardShader) {
     const VideoPlanesShaderFiles& files = videoPlanesShaderFiles();
     const QShader vs = loadShader(files.vert);
     const QShader fs = loadShader(format == VideoFormat::NV12 ? files.nv12 : files.i420);
@@ -113,7 +127,7 @@ const char* tryPipeline(QRhi* rhi, VideoFormat format) {
             s.binding, QRhiShaderResourceBinding::FragmentStage, plane.get(), sampler.get()));
     srb->setBindings(bindings.cbegin(), bindings.cend());
     std::unique_ptr<QRhiGraphicsPipeline> ps(rhi->newGraphicsPipeline());
-    ps->setShaderStages({{QRhiShaderStage::Vertex, vs}, {QRhiShaderStage::Fragment, fs}});
+    ps->setShaderStages({{QRhiShaderStage::Vertex, vs, variant}, {QRhiShaderStage::Fragment, fs}});
     QRhiVertexInputLayout layout;   // QSGGeometry::defaultAttributes_TexturedPoint2D()
     layout.setBindings({{quint32(4 * sizeof(float))}});
     layout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float2, 0},
@@ -129,6 +143,73 @@ const char* tryPipeline(QRhi* rhi, VideoFormat format) {
 }
 
 }  // namespace
+
+namespace {
+std::atomic<bool> s_warmBusy{false}, s_warmStop{false};
+// a context still linking when the platform goes away crashes: see videoPlanesExitIfLinking
+struct WarmThread {
+    std::thread t;
+    ~WarmThread() { if (t.joinable()) t.join(); }
+} s_warm;
+}  // namespace
+
+void videoPlanesWarm(QQuickWindow* w) {
+    static bool once = false;
+    QRhi* rhi = w ? w->rhi() : nullptr;
+    if (once || !rhi || rhi->backend() != QRhi::OpenGLES2 || !QOpenGLContext::supportsThreadedOpenGL()) return;
+    if (QThread::currentThread() != qApp->thread()) {   // the offscreen surface is the GUI thread's to make
+        QMetaObject::invokeMethod(qApp, [p = QPointer<QQuickWindow>(w)] { if (p) videoPlanesWarm(p); });
+        return;
+    }
+    const auto* native = static_cast<const QRhiGles2NativeHandles*>(rhi->nativeHandles());
+    if (!native || !native->context) return;
+    once = true;
+    const QSurfaceFormat format = native->context->format();
+    QOffscreenSurface* surface = QRhiGles2InitParams::newFallbackSurface(format);
+    s_warmBusy = true;
+    // quit links nothing more; the link under way cannot be stopped
+    QObject::connect(qApp, &QCoreApplication::aboutToQuit, [] { s_warmStop = true; });
+    int delayMs = 0;   // test seam: each link takes this much longer
+#if defined(MELO_DEV_SWITCHES) || defined(MELO_VIDEOPLANES_TEST)
+    delayMs = qEnvironmentVariableIntValue("MELO_WARM_DELAY_MS");
+#endif
+    s_warm.t = std::thread([format, surface, delayMs] {
+#if defined(__linux__)
+        setpriority(PRIO_PROCESS, id_t(gettid()), 19);
+#endif
+        QElapsedTimer t;
+        t.start();
+        int linked = 0;
+        {
+            QRhiGles2InitParams params;
+            params.format = format;
+            params.fallbackSurface = surface;
+            std::unique_ptr<QRhi> own(s_warmStop ? nullptr : QRhi::create(QRhi::OpenGLES2, &params));
+            // both vertex variants: a merged batch draws with the batchable one
+            if (own)
+                for (VideoFormat f : {VideoFormat::NV12, VideoFormat::I420})
+                    for (QShader::Variant v : {QShader::StandardShader, QShader::BatchableVertexShader}) {
+                        if (s_warmStop) break;
+                        if (delayMs > 0) std::this_thread::sleep_for(std::chrono::milliseconds(delayMs));
+                        linked += tryPipeline(own.get(), f, v) ? 0 : 1;
+                    }
+        }
+        std::fprintf(stderr, "[video] planes programs linked off the GUI thread: %d in %lld ms\n", linked,
+                     static_cast<long long>(t.elapsed()));
+        QMetaObject::invokeMethod(qApp, [surface] { delete surface; });
+        s_warmBusy = false;
+    });
+}
+
+bool videoPlanesWarmDone() { return !s_warmBusy.load(); }
+
+void videoPlanesExitIfLinking(int code) {
+    if (!s_warm.t.joinable()) return;
+    if (!s_warmBusy) { s_warm.t.join(); return; }
+    std::fprintf(stderr, "[video] quit: a planes program is still linking; exiting without waiting for it\n");
+    std::fflush(nullptr);
+    std::_Exit(code);
+}
 
 bool videoPlanesBuild(QQuickWindow* w, VideoFormat format) {
     QRhi* rhi = w ? w->rhi() : nullptr;

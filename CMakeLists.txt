@@ -1626,7 +1626,7 @@ if(Qt6Test_FOUND)
             add_executable(tst_videoplanes tests/cpp/tst_videoplanes.cpp
                 src/vis/VideoSurface.cpp src/vis/VideoPlanes.cpp src/media/MediaFilter.cpp)
             target_include_directories(tst_videoplanes PRIVATE src/vis src/audio src/media)
-            target_compile_definitions(tst_videoplanes PRIVATE MELO_VIDEO_PLANES)
+            target_compile_definitions(tst_videoplanes PRIVATE MELO_VIDEO_PLANES MELO_VIDEOPLANES_TEST)
             target_link_libraries(tst_videoplanes PRIVATE Qt6::Gui Qt6::Qml Qt6::Quick Qt6::GuiPrivate Qt6::Test)
             qt_add_resources(tst_videoplanes "tst_video_shaders"
                 PREFIX "/melo/shaders"

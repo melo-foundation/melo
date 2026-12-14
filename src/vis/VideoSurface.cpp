@@ -338,8 +338,11 @@ QSGNode* VideoSurface::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
         const char* why = videoPlanesUnusable(window());
         planar_ = !why;
         if (why) std::fprintf(stderr, "[video] textures: RGBA (%s)\n", why);
-        else std::fprintf(stderr, "[video] textures: planes on %s, %s\n", window()->rhi()->backendName(),
-                          window()->rhi()->driverInfo().deviceName.constData());
+        else {
+            std::fprintf(stderr, "[video] textures: planes on %s, %s\n", window()->rhi()->backendName(),
+                         window()->rhi()->driverInfo().deviceName.constData());
+            videoPlanesWarm(window());
+        }
     }
 #endif
     auto* node = static_cast<Node*>(old);

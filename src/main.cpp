@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <QGuiApplication>
+#include <QProcess>
 #include <QFontDatabase>
 #include <QLocale>
 #include <QElapsedTimer>
@@ -89,6 +90,9 @@ static void onQuitSignal(int sig) {
 #endif
 
 #include "VideoSurface.h"
+#ifdef MELO_VIDEO_PLANES
+#include "VideoPlanes.h"
+#endif
 #include "VisualizerItem.h"
 #include "VisualizerSafe.h"
 #include "OffscreenVisualizer.h"
@@ -507,6 +511,18 @@ int main(int argc, char** argv) {
 #endif
 
     QGuiApplication app(argc, argv);
+    // destroyed after every object below and before app: a shader warm-up still linking ends the process there
+    struct WarmUpExit {
+        QGuiApplication& app;
+        int code = 0;
+        ~WarmUpExit() {
+#ifdef MELO_VIDEO_PLANES
+            if (videoPlanesWarmDone()) return;
+            qDeleteAll(app.findChildren<QProcess*>(Qt::FindDirectChildrenOnly));   // app's own teardown would end them
+            videoPlanesExitIfLinking(code);
+#endif
+        }
+    } warmUpExit{app};
     // process-wide, so set once: the largest picture a theme may hold
     QImageReader::setAllocationLimit(int(ThemeAssets::kMaxPictureDecoded >> 20));
     ContextMenuGuard contextMenuGuard;
@@ -1858,7 +1874,8 @@ int main(int argc, char** argv) {
         const int n = g_smokeQmlErrors.load();
         std::fprintf(stderr, "[melo] smoke: %d QML diagnostic(s)\n", n);
         LogFile::stopTee();
-        return n == 0 ? rc : 3;
+        warmUpExit.code = n == 0 ? rc : 3;
+        return warmUpExit.code;
     }
     // a verified update Restart was not pressed for: the next launch is the new version
 #ifndef Q_OS_WIN
@@ -1866,6 +1883,7 @@ int main(int argc, char** argv) {
     else updater.applyAtQuit();
 #endif
     LogFile::stopTee();
+    warmUpExit.code = rc;
     return rc;
 
 }
