@@ -611,7 +611,7 @@ jobs:
           fi
           printf 'Types: deb\nURIs: %s/deb\nSuites: stable\nComponents: main\nArchitectures: amd64\nSigned-By: /usr/share/keyrings/melo-archive-keyring.pgp\nEnabled: %s\n' \
             "$REPO_URL" "$on" > pkgrepo/melo.sources
-          printf '[melo]\nname=melo\nbaseurl=%s/rpm\nenabled=%s\ngpgcheck=1\nrepo_gpgcheck=0\nmetadata_expire=6h\ngpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-melo\n' \
+          printf '[melo]\nname=melo\nbaseurl=%s/rpm\nenabled=%s\ngpgcheck=1\nrepo_gpgcheck=1\nmetadata_expire=6h\ngpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-melo\n' \
             "$REPO_URL" "$one" > pkgrepo/melo-dnf.repo
           printf '[melo]\nname=melo\nenabled=%s\nautorefresh=1\nbaseurl=%s/suse\ntype=rpm-md\ngpgcheck=1\ngpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-melo\n' \
             "$one" "$REPO_URL" > pkgrepo/melo-zypp.repo
