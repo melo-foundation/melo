@@ -192,7 +192,14 @@ function stopTree(child: ChildProcess, grace = true): void {
     spawn("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
     return;
   }
-  try { process.kill(-pid, grace ? "SIGINT" : "SIGTERM"); } catch { return; }
+  try { process.kill(-pid, grace ? "SIGINT" : "SIGTERM"); }
+  catch {
+    // not a group leader (a child spawned without detached): the child alone
+    try { child.kill(grace ? "SIGINT" : "SIGTERM"); } catch { /* gone */ }
+    if (grace) setTimeout(() => { if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL"); },
+                          INT_GRACE_MS + KILL_GRACE_MS).unref();
+    return;
+  }
   if (!grace) return;
   // Closed: the run and every child holding its pipes have exited, and the
   // group id may be another process's; no further signal. Exited alone is not

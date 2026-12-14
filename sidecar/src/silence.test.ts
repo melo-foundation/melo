@@ -5,6 +5,7 @@ import { join } from "path";
 import { fileURLToPath } from "url";
 import { setEnv } from "./env";
 import { detectSilence } from "./silence";
+import { shutdownYtdlp } from "./ytdlp-proc";
 
 // The ffmpeg melo ships (scripts/build-ffmpeg.sh), not whatever is on PATH:
 // the point is that the minimal build decodes and measures what the scan
@@ -70,5 +71,21 @@ describe.skipIf(process.platform === "win32")("silence scan ffmpeg arguments", (
     const lines = readFileSync(log, "utf8").trim().split("\n");
     expect(lines).toHaveLength(2);
     for (const l of lines) expect(l).toMatch(/-protocol_whitelist file,http,tcp -i /);
+  });
+});
+
+// the scan's ffmpeg is a child melo ends when it quits
+describe.skipIf(process.platform === "win32")("silence scan at quit", () => {
+  it("ends its ffmpeg", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "melo-silence-quit-"));
+    const slow = join(dir, "ffmpeg");
+    writeFileSync(slow, "#!/bin/sh\nexec sleep 30\n", { mode: 0o755 });
+    setEnv({ dataDir: dir, musicDir: dir, ytdlpPath: join(dir, "yt-dlp"), ffmpegPath: slow, osPrefersDark: true, appVersion: "test" });
+    const began = Date.now();
+    const scan = detectSilence(join(dir, "a.wav"), 100, -40, 15, 15);
+    await new Promise((r) => setTimeout(r, 300));
+    shutdownYtdlp();
+    expect(await scan).toEqual({ skipStart: 0, skipEnd: 100 });
+    expect(Date.now() - began).toBeLessThan(5000);
   });
 });

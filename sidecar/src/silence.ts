@@ -1,6 +1,7 @@
 import { execFile } from "child_process";
 import { promisify } from "util";
 import { getEnv } from "./env";
+import { trackChild } from "./ytdlp-proc";
 import { relayUrl } from "./stream-relay";
 
 const execFileAsync = promisify(execFile);
@@ -65,6 +66,13 @@ const INPUT_PROTOCOLS = ["-protocol_whitelist", "file,http,tcp"];
 
 const isRemote = (source: string) => /^https?:/i.test(source);
 
+function pcm(ffmpeg: string, args: string[], timeout: number) {
+  const run = execFileAsync(ffmpeg, args, { timeout, maxBuffer: 10 * 1024 * 1024, encoding: "buffer", windowsHide: true });
+  // ended when melo quits
+  trackChild(run.child);
+  return run;
+}
+
 async function detectSilenceUncached(
   source: string,
   duration: number,
@@ -88,18 +96,8 @@ async function detectSilenceUncached(
     const windowSamples = Math.floor(sampleRate * 50 / 1000); // 50ms windows = 800 samples
 
     const [headResult, tailResult] = await Promise.all([
-      execFileAsync(ffmpeg, [...INPUT_PROTOCOLS, "-i", input, "-t", String(scanStart), ...ffmpegBase], {
-        timeout: 10000 + scanStart * 500,
-        maxBuffer: 10 * 1024 * 1024,
-        encoding: "buffer",
-        windowsHide: true,
-      }),
-      execFileAsync(ffmpeg, ["-sseof", `-${scanEnd}`, ...INPUT_PROTOCOLS, "-i", input, ...ffmpegBase], {
-        timeout: 10000 + scanEnd * 500,
-        maxBuffer: 10 * 1024 * 1024,
-        encoding: "buffer",
-        windowsHide: true,
-      }),
+      pcm(ffmpeg, [...INPUT_PROTOCOLS, "-i", input, "-t", String(scanStart), ...ffmpegBase], 10000 + scanStart * 500),
+      pcm(ffmpeg, ["-sseof", `-${scanEnd}`, ...INPUT_PROTOCOLS, "-i", input, ...ffmpegBase], 10000 + scanEnd * 500),
     ]);
 
     const headBuf = headResult.stdout as unknown as Buffer;
