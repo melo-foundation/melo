@@ -164,6 +164,11 @@ export function loadSettings(): SettingsV2 {
     try {
       const raw = JSON.parse(readFileSync(p, "utf-8"));
       loaded = fromSaved(raw);
+      // a newer melo's file: read as far as this build can, never written
+      if (Number(raw?.version) > 2) {
+        settingsReadFailed = true;
+        process.stderr.write(`[settings] ${p} is version ${raw.version}; this build writes 2. NOT overwriting it; changes last until melo quits.\n`);
+      }
     } catch (e) {
       // Same rule as the library: a file that exists and will not parse is an
       // error. Falling back to defaults and then saving over it would turn

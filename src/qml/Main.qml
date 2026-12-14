@@ -4516,8 +4516,21 @@ Window {
             if (!sidecar.ready) return
             sidecar.rpc("library/status", {}, (r) => {
                 root.libraryMigrateError = r && r.ok && r.result ? String(r.result.migrateError || "") : ""
+                if (r && r.ok && r.result && r.result.newer) root.askNewerLibrary()
             })
         }
+    }
+    // library.db from a newer melo is never opened: Quit, or a new library beside it (library-0.5.db)
+    function askNewerLibrary() {
+        promptDialog.noticeDialog("This library was saved by a newer melo. Open it with that version, or start a new library.",
+                                  "Quit", "Start new library", (r) => {
+            if (r !== "alt") { Qt.quit(); return }
+            sidecar.rpc("library/startOlder", {}, (m) => {
+                if (!(m && m.ok && m.result && m.result.ok))
+                    PlayerState.error = "Couldn't start a new library: " + String((m && m.result && m.result.error) || (m && m.error) || "no answer")
+                else Library.refresh()
+            })
+        })
     }
     function retryLibraryMigration() {
         sidecar.rpc("library/migrate", {}, (m) => {

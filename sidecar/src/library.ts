@@ -3,7 +3,7 @@ import { join, basename, extname } from "path";
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, copyFileSync, unlinkSync, renameSync,
          accessSync, constants as fsConstants } from "fs";
 import { writeFileAtomic, backupOnce, backupPath } from "./atomic";
-import { LibraryDb, type LibraryChanges, type SortKey } from "./library-db";
+import { LibraryDb, SCHEMA, schemaOf, type LibraryChanges, type SortKey } from "./library-db";
 import { isSafeIdForPath } from "./trackid";
 import { createHash, randomUUID } from "crypto";
 import { pathToFileURL } from "url";
@@ -144,23 +144,24 @@ function unique(data: LibraryData): LibraryData {
 
 // library.db is the library once it exists. Before that, library.v2.json is read into an
 // in-memory database (the same order, filter and search) and saved whole.
+// A library.db a newer melo saved is never opened: this melo keeps its own library in
+// library-0.5.db once one is started, else the session runs empty and saves nothing.
 function openLibrary(): LibraryData {
   db?.close(); db = null;
   libraryReadFailed = false;
+  newerSchema = 0;
   const dbPath = libraryDbPath();
   if (existsSync(dbPath)) {
-    try {
-      db = new LibraryDb(dbPath);
-      store = "db";
-      return db.loadAll();
-    } catch (e) {
-      // never written over: the session runs empty and saves nothing
-      db?.close(); db = null;
+    const v = schemaOf(dbPath);
+    if (v > SCHEMA) {
+      newerSchema = v;
+      if (existsSync(olderDbPath())) return openDbFile(olderDbPath());
       libraryReadFailed = true;
-      process.stderr.write(`[library] ${dbPath} will not open (${String(e)}). NOT overwriting it; this session starts empty and will not save.\n`);
       store = "db";
+      process.stderr.write(`[library] ${dbPath} was saved by a newer melo (schema ${v}; this build reads ${SCHEMA}). NOT opening it; this session starts empty and will not save.\n`);
       return { tracks: [], playlists: [] };
     }
+    return openDbFile(dbPath);
   }
   store = "json";
   const data = unique(loadLibrary());
@@ -169,13 +170,54 @@ function openLibrary(): LibraryData {
   return data;
 }
 
+function openDbFile(path: string): LibraryData {
+  try {
+    db = new LibraryDb(path);
+    store = "db";
+    return db.loadAll();
+  } catch (e) {
+    // never written over: the session runs empty and saves nothing
+    db?.close(); db = null;
+    libraryReadFailed = true;
+    process.stderr.write(`[library] ${path} will not open (${String(e)}). NOT overwriting it; this session starts empty and will not save.\n`);
+    store = "db";
+    return { tracks: [], playlists: [] };
+  }
+}
+
+// library.db's schema when a newer melo saved it; 0 when it is this build's own
+let newerSchema = 0;
+const olderDbPath = () => join(dataDir(), "library-0.5.db");
+
+/** library.db was saved by a newer melo and this session has no library of its own yet. */
+export function libraryNewer(): boolean {
+  return newerSchema > 0 && libraryReadFailed && !existsSync(olderDbPath());
+}
+
+/** Start new library: an empty library-0.5.db beside the newer melo's library.db, which stays as it was. */
+export function startOlderLibrary(): { ok: boolean; error?: string } {
+  if (!libraryNewer()) return { ok: false, error: "the library opened" };
+  try {
+    const made = new LibraryDb(olderDbPath());
+    made.setMeta("startedBeside", `library.db schema ${newerSchema}`);
+    made.close();
+  } catch (e) {
+    return { ok: false, error: String((e as Error)?.message ?? e) };
+  }
+  setLibrary(openLibrary());
+  saveDisabled = false;
+  wholeChanged();
+  process.stderr.write(`[library] a new library in ${olderDbPath()}; library.db stays the newer melo's\n`);
+  return { ok: !libraryReadFailed };
+}
+
 // why the last migration failed; the session runs from library.v2.json until one succeeds
 let migrateError = "";
 let failedOnceForTest = false;
 
 /** migrateError: the last migration's failure, while the library still runs from library.v2.json. */
-export function libraryStatus(): { store: "db" | "json"; migrateError: string; tracks: number } {
-  return { store, migrateError: store === "json" ? migrateError : "", tracks: library.tracks.length };
+export function libraryStatus(): { store: "db" | "json"; migrateError: string; tracks: number; newer: boolean } {
+  return { store, migrateError: store === "json" ? migrateError : "", tracks: library.tracks.length, newer: libraryNewer() };
 }
 
 /** library.v2.json's library written into library.db; the JSON is left as it was, for an older melo. */

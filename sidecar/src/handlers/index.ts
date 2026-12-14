@@ -225,6 +225,7 @@ export function registerHandlers(): void {
   lib.onLibraryDelta((d) => notify("library/delta", d as unknown as Record<string, unknown>));
   // "migrate" while the library is still library.v2.json alone
   method("library/status", () => lib.libraryStatus());
+  method("library/startOlder", () => lib.startOlderLibrary());
   method("library/migrate", () => {
     const r = lib.migrateLibrary();
     if (r.ok) notify("library/changed", {});   // everything at once: Qt reads it whole

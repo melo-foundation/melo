@@ -2,6 +2,7 @@
 // page shows. A save writes the rows that changed in one transaction (the whole JSON took 147 ms at 20,000).
 // Node 22 marks node:sqlite experimental; all SQL stays in this file.
 import { DatabaseSync, type StatementSync } from "node:sqlite";
+import { closeSync, existsSync, openSync, readSync } from "node:fs";
 import type { LibraryData, LibraryPlaylist, LibraryTrack } from "./library";
 
 export interface LibraryChanges {
@@ -13,7 +14,26 @@ export interface LibraryChanges {
 
 export type SortKey = "addedAt" | "title" | "channel" | "duration";
 
-const SCHEMA = 1;
+export const SCHEMA = 1;
+
+/** The schema a library file was saved at, read without writing to it: its header, or through a
+ *  read-only connection when a WAL is beside it (the header can lag the WAL). 0 for none. */
+export function schemaOf(path: string): number {
+  let head: Buffer;
+  try {
+    head = Buffer.alloc(100);
+    const fd = openSync(path, "r");
+    try { readSync(fd, head, 0, 100, 0); } finally { closeSync(fd); }
+  } catch { return 0; }
+  if (head.toString("latin1", 0, 15) !== "SQLite format 3") return 0;
+  const fromHeader = head.readUInt32BE(60);
+  if (fromHeader > SCHEMA || !existsSync(`${path}-wal`)) return fromHeader;
+  let ro: DatabaseSync | null = null;
+  try {
+    ro = new DatabaseSync(path, { readOnly: true });
+    return Number((ro.prepare("PRAGMA user_version").get() as { user_version: number }).user_version);
+  } catch { return fromHeader; } finally { ro?.close(); }
+}
 
 // what the page shows and sorts by: tags first, then YouTube's
 const displayTitle = (t: LibraryTrack) => t.metadata?.cleanTitle || t.title || "";

@@ -5,7 +5,8 @@ import { tmpdir } from "os";
 import { setEnv } from "./env";
 import * as lib from "./library";
 import { DatabaseSync } from "node:sqlite";
-import { LibraryDb, type SortKey } from "./library-db";
+import { LibraryDb, schemaOf, type SortKey } from "./library-db";
+import { createHash } from "crypto";
 import type { LibraryData, LibraryTrack } from "./library";
 
 let dir = "";
@@ -153,6 +154,63 @@ describe("a library.db that will not open is let go", () => {
     // the file can go while the session runs, as on Windows
     rmSync(dbFile());
     expect(existsSync(dbFile())).toBe(false);
+  });
+});
+
+describe("a library a newer melo saved", () => {
+  const hash = (f: string) => existsSync(f) ? createHash("sha256").update(readFileSync(f)).digest("hex") : "-";
+  // a newer melo's library.db: its schema in the header, or only in its WAL until a checkpoint
+  const newerDb = (checkpoint: boolean) => {
+    const d = new DatabaseSync(dbFile());
+    d.exec("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0; CREATE TABLE songs (id TEXT); INSERT INTO songs VALUES ('x');");
+    if (checkpoint) { d.exec("PRAGMA user_version = 3"); d.close(); return null; }
+    d.exec("PRAGMA user_version = 3");
+    return d;   // held open: the WAL stays, as after a crash
+  };
+
+  it("its schema is read without writing to it, from the header or the WAL", () => {
+    newerDb(true);
+    const before = hash(dbFile());
+    expect(schemaOf(dbFile())).toBe(3);
+    expect(hash(dbFile())).toBe(before);
+    rmSync(dbFile());
+    const held = newerDb(false)!;
+    const db = hash(dbFile()), wal = hash(dbFile() + "-wal");
+    expect(readFileSync(dbFile()).readUInt32BE(60)).toBe(0);   // the header lags
+    expect(schemaOf(dbFile())).toBe(3);
+    expect([hash(dbFile()), hash(dbFile() + "-wal")]).toEqual([db, wal]);
+    held.close();
+    expect(schemaOf(join(dir, "none.db"))).toBe(0);
+    writeFileSync(join(dir, "junk.db"), "not a database");
+    expect(schemaOf(join(dir, "junk.db"))).toBe(0);
+  });
+
+  it("is never opened or written; Start new library keeps this melo's own beside it", () => {
+    newerDb(true);
+    writeJson({ tracks: [t("old")], playlists: [] });
+    const before = [hash(dbFile()), hash(json())];
+    open();
+    expect(lib.libraryStatus()).toMatchObject({ store: "db", tracks: 0, newer: true });
+    lib.addTrack(sent("aaaaaaaaaaa"));
+    lib.saveLibraryNow();
+    lib.closeLibrary();
+    expect([hash(dbFile()), hash(json())]).toEqual(before);
+    expect(existsSync(dbFile() + "-wal")).toBe(false);
+
+    open();
+    expect(lib.libraryStatus().newer).toBe(true);
+    expect(lib.startOlderLibrary()).toEqual({ ok: true });
+    expect(lib.libraryStatus()).toMatchObject({ newer: false, tracks: 0 });
+    lib.addTrack(sent("bbbbbbbbbbb"));
+    lib.saveLibraryNow();
+    // the next start opens this melo's own, without asking
+    open();
+    expect(lib.libraryStatus()).toMatchObject({ newer: false, tracks: 1 });
+    expect(lib.getLibrary().tracks.map((x) => x.id)).toEqual(["bbbbbbbbbbb"]);
+    expect(lib.startOlderLibrary().ok).toBe(false);
+    lib.closeLibrary();
+    expect([hash(dbFile()), hash(json())]).toEqual(before);
+    expect(existsSync(join(dir, "library-0.5.db"))).toBe(true);
   });
 });
 
