@@ -83,4 +83,14 @@ describe("tags of imported files", () => {
     expect(t.metadata).toEqual({ source: "file", artist: "Band", cleanTitle: "Song", album: "LP", year: 2001, albumArtFile: `file-${imp.id}.jpg` });
     expect(existsSync(join(dir, "dl", "albumart", `file-${imp.id}.jpg`))).toBe(true);
   });
+
+  it("tags that land after the editor opened survive its Save", async () => {
+    const src = join(dir, "late.flac"); writeFileSync(src, "x");
+    const [imp] = importLocalFiles([src]);
+    // the editor opened on the bare import and saved a title before the file's tags were read
+    updateTrackMetadata(imp.id, { cleanTitle: "My Title", source: "manual" });
+    expect(await readImportedTags(imp.id)).toBe(true);
+    expect(getLibrary().tracks.find((x) => x.id === imp.id)!.metadata).toEqual({
+      source: "manual", cleanTitle: "My Title", artist: "Band", album: "LP", year: 2001, albumArtFile: `file-${imp.id}.jpg` });
+  });
 });

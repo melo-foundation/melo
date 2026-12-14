@@ -958,7 +958,10 @@ export async function readImportedTags(id: string): Promise<boolean> {
     } catch (e) { console.error(`[tags] cover of ${id}:`, e); }
   }
   const any = Object.keys(md).length > 1;
-  if (any && t.metadata?.source !== "manual") t.metadata = md;
+  // an edit saved before the file was read keeps its fields; the file fills the rest
+  const edit = t.metadata?.source === "manual" ? t.metadata as Record<string, unknown> : undefined;
+  if (any) t.metadata = edit ? { ...Object.fromEntries(Object.entries(md).filter(([k]) => k !== "source" && edit[k] === undefined)),
+                                 ...t.metadata } as TrackMetadata : md;
   if (any || r.duration) saveLibrary(t);
   return any;
 }
