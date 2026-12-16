@@ -78,6 +78,8 @@ To add the AppImage to the applications menu, leave **Add to applications menu**
 
 **[Package repositories](https://melo-foundation.github.io/packages)**: install through apt, dnf, zypper or pacman and get automatic updates.
 
+**[Preview](https://github.com/melo-foundation/melo/releases/tag/preview)**: an unfinished, experimental preview of Alpha 6 that installs beside melo. Linux: AppImage. Windows: installer and portable `.zip`.
+
 **[Nightly](https://github.com/melo-foundation/melo/releases/tag/nightly)**: built daily from the newest commit and not tested.
 
 ## Build from source
