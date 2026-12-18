@@ -4,8 +4,6 @@ import "../../src/qml"
 import "../../src/qml/components"
 import "../../src/qml/views"
 
-// headerGrid: Library's playlist cards lie exactly in their grid cells, sharing their rules, and the
-// section's outer rule encloses exactly the cards, a short last row included.
 Item {
     id: root
     width: 1100; height: 900
@@ -60,7 +58,6 @@ Item {
                 fuzzyCompare(c.height, g.cardHeight, 0.01, "card " + i + " height")
                 right = Math.max(right, p.x + c.width); bottom = Math.max(bottom, p.y + c.height)
             }
-            // the frame runs round every column and every row: a short last row ends on it
             compare(frame.x, 0); compare(frame.y, 0)
             fuzzyCompare(frame.width, Math.min(data.n, g.cols) === g.cols ? g.cols * stride - g.spacing : frame.width, 0.01)
             fuzzyCompare(frame.width, g.cols * stride - g.spacing, 0.01, "the frame spans every column")

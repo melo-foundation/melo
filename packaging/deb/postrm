@@ -1,5 +1,4 @@
 #!/bin/sh
-# Removes the apt source postinst wrote; the keyring it names goes with the package.
 set -e
 
 FILE=/etc/apt/sources.list.d/melo.sources

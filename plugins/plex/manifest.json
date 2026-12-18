@@ -1,0 +1,30 @@
+{
+  "id": "plex",
+  "name": "Plex",
+  "version": "0.1.0",
+  "apiVersion": 3,
+  "author": "melo",
+  "description": "Your own Plex Media Server",
+  "sources": { "kind": "server", "multiInstance": true, "mayBeLocal": true },
+  "capabilities": ["source"],
+  "source": {
+    "download": true,
+    "roles": ["stream", "catalogue", "library"],
+    "listsQuality": true,
+    "quality": {
+      "typical": { "codec": "flac", "lossless": true, "sampleRate": 44100, "bitDepth": 16 },
+      "streams": [
+        { "codec": "flac", "lossless": true, "sampleRate": 44100, "bitDepth": 16 },
+        { "codec": "flac", "lossless": true, "sampleRate": 96000, "bitDepth": 24 }
+      ]
+    }
+  },
+  "entry": { "sidecar": "main.js" },
+  "settings": [
+    { "key": "server", "type": "text", "label": "Server", "placeholder": "http://192.168.1.5:32400", "connect": true, "required": true },
+    { "key": "token", "type": "secret", "label": "Token", "connect": true, "required": true }
+  ],
+  "permissions": {
+    "server": "server"
+  }
+}

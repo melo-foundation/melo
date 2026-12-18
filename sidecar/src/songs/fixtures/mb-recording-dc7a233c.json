@@ -1,0 +1,60 @@
+{
+ "relations": [
+  {
+   "attributes": [
+    "cover"
+   ],
+   "source-credit": "",
+   "target-credit": "",
+   "attribute-values": {},
+   "ended": false,
+   "direction": "forward",
+   "target-type": "work",
+   "end": null,
+   "work": {
+    "type-id": "f061270a-2fd6-32f1-a641-f0f8676d14e6",
+    "attributes": [],
+    "language": "mul",
+    "iswcs": [],
+    "title": "\u6211\u611b\u4f60-\u4e0a\u6d77\u87f9-",
+    "id": "24ab10cf-78c8-4340-88d9-4540d3d3782f",
+    "disambiguation": "",
+    "type": "Song",
+    "languages": [
+     "zho",
+     "jpn"
+    ]
+   },
+   "type-id": "a3005666-a872-32c3-ad06-98af558e99b0",
+   "begin": null,
+   "attribute-ids": {
+    "cover": "1e8536bd-6eda-3822-8e78-1c0f4d3d2113"
+   },
+   "type": "performance"
+  }
+ ],
+ "length": 112274,
+ "isrcs": [],
+ "aliases": [],
+ "disambiguation": "music video",
+ "artist-credit": [
+  {
+   "joinphrase": "",
+   "name": "Nachoneko",
+   "artist": {
+    "aliases": [],
+    "type-id": "5c1375b0-f18d-3db7-a164-a49d7a63773f",
+    "country": "JP",
+    "sort-name": "Nachoneko",
+    "id": "b37cf6ba-11e6-4f15-ae35-561d89816b35",
+    "name": "Nachoneko",
+    "type": "Character",
+    "disambiguation": ""
+   }
+  }
+ ],
+ "video": true,
+ "title": "\u6211\u611b\u4f60-\u4e0a\u6d77\u87f9- (Wo Ai Ni -Shanghai Crab-)",
+ "first-release-date": "2026-04-25",
+ "id": "dc7a233c-c386-4b50-bd9d-57bb260e3394"
+}

@@ -7,8 +7,6 @@
 #include <vector>
 #include "VideoSurface.h"
 
-// The surface draws what the source hands it, holds its frame when frozen,
-// mixes the incoming picture over a fade, and does not shear a padded frame.
 class FakeSource : public VideoFrameSource {
 public:
     VideoView v;
@@ -30,7 +28,6 @@ static std::shared_ptr<const VideoPixels> solid(int w, int h, QColor c, int pad 
     return px;
 }
 
-// A planar frame as a renderer without planes sees it: the twin carries the colour.
 static std::shared_ptr<VideoPixels> planarWithTwin(int w, int h, QColor c) {
     static unsigned char bytes[64 * 64 * 2];
     auto px = std::make_shared<VideoPixels>();
@@ -46,7 +43,7 @@ class TstVideoSurface : public QObject {
     FakeSource src_;
     QQuickView* view_ = nullptr;
     QQuickItem* surf_ = nullptr;
-    QColor clear_;   // the window's clear colour, where no frame is drawn
+    QColor clear_;
 
     QColor pixelAt(int x, int y) { return view_->grabWindow().pixelColor(x, y); }
 
@@ -72,7 +69,11 @@ private slots:
         QVERIFY(surf_);
         clear_ = pixelAt(32, 32);
     }
-    void cleanup() { surf_->parentItem()->setVisible(true); surf_->setProperty("frozen", false); }
+    void cleanup() {
+        surf_->parentItem()->setVisible(true);
+        surf_->setVisible(true);
+        surf_->setProperty("frozen", false);
+    }
     void drawsTheMainFrame() {
         src_.v = {solid(8, 8, Qt::red), nullptr, 0, QString()};
         QTRY_COMPARE_WITH_TIMEOUT(pixelAt(32, 32), QColor(Qt::red), 2000);
@@ -95,7 +96,6 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(pixelAt(32, 32), QColor(Qt::green), 2000);
     }
     void aPaddedStrideIsNotSheared() {
-        // left half red, right half blue, with 5 px of padding per row
         auto px = solid(8, 8, Qt::red, 5);
         auto buf = std::static_pointer_cast<std::vector<unsigned char>>(px->keepAlive);
         for (int y = 0; y < 8; ++y)
@@ -106,7 +106,7 @@ private slots:
         src_.v = {px, nullptr, 0, QString()};
         QTRY_COMPARE_WITH_TIMEOUT(pixelAt(8, 32), QColor(Qt::red), 2000);
         QCOMPARE(pixelAt(56, 32), QColor(Qt::blue));
-        QCOMPARE(pixelAt(8, 60), QColor(Qt::red));     // bottom row still starts red: no shear
+        QCOMPARE(pixelAt(8, 60), QColor(Qt::red));
     }
     void noFrameMeansNothingDrawn() {
         surf_->setProperty("running", false);
@@ -137,15 +137,14 @@ private slots:
         QVERIFY2(VideoSurface::paintCount - before <= 2,
                  qPrintable(QString::number(VideoSurface::paintCount - before)));
     }
-    // a 16x8 frame in the 64x64 item
     void fitLetterboxesAWideFrame() {
         view_->resize(64, 64);
         surf_->parentItem()->setSize(QSizeF(64, 64));
         surf_->setProperty("fit", "fit");
         src_.v = {solid(16, 8, Qt::red), nullptr, 0, QString()};
-        QTRY_COMPARE_WITH_TIMEOUT(pixelAt(32, 32), QColor(Qt::red), 2000);   // the band across the middle
-        QCOMPARE(pixelAt(32, 4), clear_);                                   // bar above
-        QCOMPARE(pixelAt(32, 60), clear_);                                  // bar below
+        QTRY_COMPARE_WITH_TIMEOUT(pixelAt(32, 32), QColor(Qt::red), 2000);
+        QCOMPARE(pixelAt(32, 4), clear_);
+        QCOMPARE(pixelAt(32, 60), clear_);
     }
     void stretchFillsTheWholeItem() {
         surf_->setProperty("fit", "stretch");
@@ -155,7 +154,6 @@ private slots:
         QCOMPARE(pixelAt(32, 60), QColor(Qt::blue));
         surf_->setProperty("fit", "fill");
     }
-    // the 64x32 fit band zooms about the centre: by 1.5 at 0.5 (y 8..56), by 2 at 1
     void fillMixZoomsFitTowardFill() {
         surf_->setProperty("fit", "fit");
         surf_->setProperty("fillMix", 0.0);
@@ -173,13 +171,11 @@ private slots:
         surf_->setProperty("fillMix", 0.0);
         surf_->setProperty("fit", "fill");
     }
-    // On the software scene graph a planar frame is drawn through its RGBA twin.
     void aPlanarFrameDrawsItsTwinWithoutPlanes() {
         surf_->setProperty("running", true);
         src_.v = {planarWithTwin(8, 8, Qt::darkGreen), nullptr, 0, QString()};
         QTRY_COMPARE_WITH_TIMEOUT(pixelAt(32, 32), QColor(Qt::darkGreen), 2000);
     }
-    // A planar frame with no twin cannot be drawn here: the previous picture stays.
     void aPlanarFrameWithoutATwinKeepsThePicture() {
         src_.v = {solid(8, 8, Qt::red), nullptr, 0, QString()};
         QTRY_COMPARE_WITH_TIMEOUT(pixelAt(32, 32), QColor(Qt::red), 2000);
@@ -189,7 +185,6 @@ private slots:
         QTest::qWait(150);
         QCOMPARE(pixelAt(32, 32), QColor(Qt::red));
     }
-    // The kept picture keeps its own size: a wide frame it could not draw does not letterbox it.
     void aKeptPictureKeepsItsPlacement() {
         surf_->setProperty("fit", "fit");
         src_.v = {solid(8, 8, Qt::red), nullptr, 0, QString()};
@@ -204,7 +199,6 @@ private slots:
         QCOMPARE(surf_->property("contentRect").toRectF(), QRectF(0, 0, 64, 64));
         surf_->setProperty("fit", "fill");
     }
-    // A twin that cannot be made is tried once per frame, not on every paint.
     void aFailedTwinIsTriedOnce() {
         src_.v = {solid(8, 8, Qt::red), nullptr, 0, QString()};
         QTRY_COMPARE_WITH_TIMEOUT(pixelAt(32, 32), QColor(Qt::red), 2000);
@@ -217,7 +211,6 @@ private slots:
         QCOMPARE(*tries, 1);
         QCOMPARE(pixelAt(32, 32), QColor(Qt::red));
     }
-    // A frame it cannot draw is asked for once, not repainted on every tick.
     void aFrameItCannotDrawIsNotRepainted() {
         src_.v = {solid(8, 8, Qt::red), nullptr, 0, QString()};
         QTRY_COMPARE_WITH_TIMEOUT(pixelAt(32, 32), QColor(Qt::red), 2000);
@@ -226,7 +219,7 @@ private slots:
         src_.v = {px, nullptr, 0, QString()};
         QTest::qWait(100);
         const int before = VideoSurface::paintCount;
-        QTest::qWait(80);   // five ticks
+        QTest::qWait(80);
         QVERIFY2(VideoSurface::paintCount - before <= 1,
                  qPrintable(QString::number(VideoSurface::paintCount - before)));
         QCOMPARE(pixelAt(32, 32), QColor(Qt::red));
@@ -235,17 +228,14 @@ private slots:
         surf_->setProperty("running", true);
         src_.v = {solid(8, 8, Qt::red), nullptr, 0, QStringLiteral("t")};
         QTRY_COMPARE_WITH_TIMEOUT(pixelAt(32, 32), QColor(Qt::red), 2000);
-        src_.v = {};                                   // the source has nothing this tick
+        src_.v = {};
         QTest::qWait(150);
-        QCOMPARE(pixelAt(32, 32), QColor(Qt::red));    // still the picture, not the clear colour
+        QCOMPARE(pixelAt(32, 32), QColor(Qt::red));
         QCOMPARE(surf_->property("hasFrame").toBool(), true);
         surf_->setProperty("running", false);
         QTRY_COMPARE_WITH_TIMEOUT(surf_->property("hasFrame").toBool(), false, 2000);
         QTRY_COMPARE_WITH_TIMEOUT(pixelAt(32, 32), clear_, 2000);
     }
-    // A surface opened on a deck that went unwatched starts on the position's picture:
-    // the one held from before it is never drawn, so the window shows what is under
-    // it (the poster) until then. One already drawing keeps its held picture.
     void aFreshSurfaceSkipsAHeldPicture() {
         surf_->setProperty("running", false);
         surf_->setProperty("frozen", false);
@@ -259,12 +249,11 @@ private slots:
         src_.v = {solid(8, 8, Qt::cyan), nullptr, 0, QStringLiteral("t")};
         QTRY_COMPARE_WITH_TIMEOUT(pixelAt(32, 32), QColor(Qt::cyan), 2000);
         QCOMPARE(surf_->property("hasFrame").toBool(), true);
-        held.main = solid(8, 8, Qt::magenta);   // a seek on a drawing surface: the held picture shows
+        held.main = solid(8, 8, Qt::magenta);
         src_.v = held;
         QTRY_COMPARE_WITH_TIMEOUT(pixelAt(32, 32), QColor(Qt::magenta), 2000);
         QCOMPARE(surf_->property("hasFrame").toBool(), true);
     }
-    // ...and a frozen one ticks until the position's picture lands
     void aFrozenFreshSurfaceWaitsForThePositionsPicture() {
         surf_->setProperty("running", false);
         surf_->setProperty("frozen", true);
@@ -278,23 +267,20 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(pixelAt(32, 32), QColor(Qt::cyan), 2000);
         surf_->setProperty("frozen", false);
     }
-    // A running surface whose window closes (its parent hidden) keeps its picture:
-    // paused, a reopen draws the paused picture at once
     void aHiddenPausedSurfaceShowsItsPictureOnReopen() {
         QQuickItem* host = surf_->parentItem();
         surf_->setProperty("frozen", false);
         surf_->setProperty("running", true);
         src_.v = {solid(8, 8, Qt::darkGreen), nullptr, 0, QStringLiteral("p")};
         QTRY_COMPARE_WITH_TIMEOUT(pixelAt(32, 32), QColor(Qt::darkGreen), 2000);
-        surf_->setProperty("frozen", true);   // paused
-        host->setVisible(false);              // the window closes
+        surf_->setProperty("frozen", true);
+        host->setVisible(false);
         QTest::qWait(100);
-        host->setVisible(true);               // and reopens, still paused
+        host->setVisible(true);
         QCOMPARE(surf_->property("hasFrame").toBool(), true);
         QTRY_COMPARE_WITH_TIMEOUT(pixelAt(32, 32), QColor(Qt::darkGreen), 500);
         surf_->setProperty("frozen", false);
     }
-    // ...and playing, follows the deck at a tenth of the rate while hidden
     void aHiddenSurfaceFollowsTheDeckSlowly() {
         QQuickItem* host = surf_->parentItem();
         surf_->setProperty("frozen", false);
@@ -311,16 +297,102 @@ private slots:
         QCOMPARE(surf_->property("hasFrame").toBool(), true);
         QTRY_COMPARE_WITH_TIMEOUT(pixelAt(32, 32), QColor(Qt::darkCyan), 500);
     }
-    // an empty view for another track drops the held picture
-    void anotherTracksEmptyViewDropsThePicture() {
+    void anotherTracksEmptyViewLetsThePosterShow() {
         surf_->setProperty("running", true);
         src_.v = {solid(8, 8, Qt::green), nullptr, 0, QStringLiteral("a")};
         QTRY_COMPARE_WITH_TIMEOUT(pixelAt(32, 32), QColor(Qt::green), 2000);
         src_.v = {nullptr, nullptr, 0, QStringLiteral("b")};
         QTRY_COMPARE_WITH_TIMEOUT(surf_->property("hasFrame").toBool(), false, 2000);
-        QTRY_COMPARE_WITH_TIMEOUT(pixelAt(32, 32), clear_, 2000);
+        QTest::qWait(100);
+        QCOMPARE(pixelAt(32, 32), QColor(Qt::green));
+        src_.v = {solid(8, 8, Qt::darkBlue), nullptr, 0, QStringLiteral("b")};
+        QTRY_COMPARE_WITH_TIMEOUT(pixelAt(32, 32), QColor(Qt::darkBlue), 2000);
+        QCOMPARE(surf_->property("hasFrame").toBool(), true);
     }
-    // a frozen surface still never shows another track's picture: it takes the new one
+    void theOutgoingPictureHandsOverToTheIncomingTrack() {
+        surf_->setProperty("running", true);
+        src_.v = {solid(8, 8, Qt::red), nullptr, 0, QStringLiteral("a")};
+        QTRY_COMPARE_WITH_TIMEOUT(pixelAt(32, 32), QColor(Qt::red), 2000);
+        src_.v = {solid(8, 8, Qt::red), solid(8, 8, Qt::white), 0.5, QStringLiteral("b")};
+        QTRY_VERIFY_WITH_TIMEOUT(qAbs(pixelAt(32, 32).green() - 128) < 10 && pixelAt(32, 32).red() == 255, 2000);
+        QCOMPARE(surf_->property("hasFrame").toBool(), true);
+        src_.v = {solid(8, 8, Qt::white), nullptr, 0, QStringLiteral("b")};
+        QTRY_COMPARE_WITH_TIMEOUT(pixelAt(32, 32), QColor(Qt::white), 2000);
+        QCOMPARE(surf_->property("hasFrame").toBool(), true);
+    }
+    void aFrozenSurfaceRepaintsAPictureBackFromAGap() {
+        surf_->setProperty("running", true);
+        src_.v = {solid(8, 8, Qt::red), nullptr, 0, QStringLiteral("a")};
+        QTRY_COMPARE_WITH_TIMEOUT(pixelAt(32, 32), QColor(Qt::red), 2000);
+        surf_->setProperty("frozen", true);
+        VideoView gap{nullptr, nullptr, 0, QStringLiteral("b")};
+        gap.uncovered = true;
+        src_.v = gap;
+        VideoSurface::notifyTrackChange();
+        QCOMPARE(surf_->property("hasFrame").toBool(), false);
+        surf_->setVisible(false);
+        QTest::qWait(50);
+        src_.v = {solid(8, 8, Qt::darkGreen), nullptr, 0, QStringLiteral("c")};
+        VideoSurface::notifyTrackChange();
+        QCOMPARE(surf_->property("hasFrame").toBool(), true);
+        QTest::qWait(50);
+        surf_->setVisible(true);
+        QTRY_COMPARE_WITH_TIMEOUT(pixelAt(32, 32), QColor(Qt::darkGreen), 2000);
+    }
+    void anUncoveredViewLetsThePosterShow() {
+        surf_->setProperty("running", true);
+        src_.v = {solid(8, 8, Qt::red), nullptr, 0, QStringLiteral("g")};
+        QTRY_COMPARE_WITH_TIMEOUT(pixelAt(32, 32), QColor(Qt::red), 2000);
+        QCOMPARE(surf_->property("hasFrame").toBool(), true);
+        VideoView gap{nullptr, nullptr, 0, QStringLiteral("g")};
+        gap.uncovered = true;
+        src_.v = gap;
+        QTRY_COMPARE_WITH_TIMEOUT(surf_->property("hasFrame").toBool(), false, 2000);
+        QTest::qWait(50);
+        const int before = VideoSurface::paintCount;
+        QTest::qWait(150);
+        QVERIFY2(VideoSurface::paintCount - before <= 1, qPrintable(QString::number(VideoSurface::paintCount - before)));
+        QCOMPARE(pixelAt(32, 32), QColor(Qt::red));
+        QCOMPARE(surf_->property("hasFrame").toBool(), false);
+    }
+    void anEmptyViewStillKeepsThePicture() {
+        surf_->setProperty("running", true);
+        src_.v = {solid(8, 8, Qt::blue), nullptr, 0, QStringLiteral("g")};
+        QTRY_COMPARE_WITH_TIMEOUT(pixelAt(32, 32), QColor(Qt::blue), 2000);
+        src_.v = {nullptr, nullptr, 0, QStringLiteral("g")};
+        QTest::qWait(150);
+        QCOMPARE(surf_->property("hasFrame").toBool(), true);
+        QCOMPARE(pixelAt(32, 32), QColor(Qt::blue));
+    }
+    void aCoveredFrameAfterAGapShowsAgain() {
+        surf_->setProperty("running", true);
+        src_.v = {solid(8, 8, Qt::red), nullptr, 0, QStringLiteral("g")};
+        QTRY_COMPARE_WITH_TIMEOUT(pixelAt(32, 32), QColor(Qt::red), 2000);
+        VideoView gap{nullptr, nullptr, 0, QStringLiteral("g")};
+        gap.uncovered = true;
+        src_.v = gap;
+        QTRY_COMPARE_WITH_TIMEOUT(surf_->property("hasFrame").toBool(), false, 2000);
+        src_.v = {nullptr, nullptr, 0, QStringLiteral("g")};
+        QTest::qWait(100);
+        QCOMPARE(surf_->property("hasFrame").toBool(), false);
+        src_.v = {solid(8, 8, Qt::darkGreen), nullptr, 0, QStringLiteral("g")};
+        QTRY_COMPARE_WITH_TIMEOUT(surf_->property("hasFrame").toBool(), true, 2000);
+        QTRY_COMPARE_WITH_TIMEOUT(pixelAt(32, 32), QColor(Qt::darkGreen), 2000);
+    }
+    void anotherTracksUncoveredViewFadesOutToo() {
+        surf_->setProperty("running", true);
+        src_.v = {solid(8, 8, Qt::yellow), nullptr, 0, QStringLiteral("a")};
+        QTRY_COMPARE_WITH_TIMEOUT(pixelAt(32, 32), QColor(Qt::yellow), 2000);
+        VideoView gap{nullptr, nullptr, 0, QStringLiteral("b")};
+        gap.uncovered = true;
+        src_.v = gap;
+        QTRY_COMPARE_WITH_TIMEOUT(surf_->property("hasFrame").toBool(), false, 2000);
+        QTest::qWait(100);
+        QCOMPARE(pixelAt(32, 32), QColor(Qt::yellow));
+        src_.v = {solid(8, 8, Qt::darkBlue), nullptr, 0, QStringLiteral("b")};
+        QTRY_COMPARE_WITH_TIMEOUT(pixelAt(32, 32), QColor(Qt::darkBlue), 2000);
+        QCOMPARE(surf_->property("hasFrame").toBool(), true);
+    }
     void aFrozenSurfaceTakesAnotherTracksPicture() {
         surf_->setProperty("running", true);
         surf_->setProperty("frozen", false);
@@ -329,18 +401,16 @@ private slots:
         surf_->setProperty("frozen", true);
         src_.v = {solid(8, 8, Qt::darkBlue), nullptr, 0, QStringLiteral("b")};
         QTest::qWait(150);
-        QCOMPARE(pixelAt(32, 32), QColor(Qt::yellow));                          // no polling while frozen
+        QCOMPARE(pixelAt(32, 32), QColor(Qt::yellow));
         VideoSurface::notifyTrackChange();
         QTRY_COMPARE_WITH_TIMEOUT(pixelAt(32, 32), QColor(Qt::darkBlue), 2000);
-        src_.v = {solid(8, 8, Qt::darkRed), nullptr, 0, QStringLiteral("b")};   // same track: still held
+        src_.v = {solid(8, 8, Qt::darkRed), nullptr, 0, QStringLiteral("b")};
         VideoSurface::notifyTrackChange();
         QTest::qWait(150);
         QCOMPARE(pixelAt(32, 32), QColor(Qt::darkBlue));
         surf_->setProperty("frozen", false);
         QTRY_COMPARE_WITH_TIMEOUT(pixelAt(32, 32), QColor(Qt::darkRed), 2000);
     }
-    // the frame at its own size, from a planar frame's twin, named after the
-    // track and its place; a slash in the title names no folder
     void snapshotSavesTheFrameAtItsOwnSize() {
         QTemporaryDir home;
         QVERIFY(home.isValid());

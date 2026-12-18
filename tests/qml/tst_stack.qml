@@ -3,8 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components/stack"
 
-// The layout engine on a surface of plain boxes: a leaf is as wide and tall as
-// its document's w and h, the scale is 1.
 Item {
     id: scene
     width: 300; height: 100
@@ -45,8 +43,6 @@ Item {
             compare(b.slotAt(0).width, 20); compare(b.slotAt(1).width, 30)
             b.destroy()
         }
-        // Down with no align of its own: a stack stretches across, an element keeps its
-        // width at the start unless it fills (Figma's hug); Stretch stretches both
         function test_down_stacks_and_stretches() {
             const doc = { dir: "down", gap: 4, padTop: 6, items: [ { w: 30, h: 10 }, { h: 20, width: "fill" },
                           { type: "panel", items: [ { w: 20, h: 10 } ] } ] }
@@ -64,7 +60,6 @@ Item {
             compare(b.slotAt(0).x, 85); compare(b.slotAt(2).width, 20)
             b.destroy()
         }
-        // a reorder down a stack glides in y, as one across glides in x
         function test_a_reorder_down_glides() {
             surf.gliding = true
             const b = stack({ dir: "down", items: [ { type: "a", w: 10, h: 10 }, { type: "b", w: 10, h: 30 } ] }, { width: 200, height: 100 })
@@ -76,7 +71,6 @@ Item {
             tryCompare(a, "y", 30, 1000)
             b.destroy()
         }
-        // kept room pads every child but leaves the centre where it was, unless the child would enter it
         function test_kept_room_does_not_move_the_centre() {
             let b = stack({ dir: "down", justify: "centre", items: [ { h: 20 } ] }, { width: 200, height: 100, keepTop: 10, keepBottom: 30 })
             compare(b.slotAt(0).y, 40)
@@ -104,9 +98,9 @@ Item {
         }
         function test_a_centred_child_and_its_sides() {
             const b = stack({ gap: 10, items: [ { type: "a", w: 40 }, { type: "b", w: 100, centre: true }, { type: "c", w: 40 } ] })
-            compare(b.slotAt(1).x, 100)           // centred
-            compare(b.slotAt(0).x, 50)            // hugs the centre, a gap before it
-            compare(b.slotAt(2).x, 210)           // hugs the centre, a gap after it
+            compare(b.slotAt(1).x, 100)
+            compare(b.slotAt(0).x, 50)
+            compare(b.slotAt(2).x, 210)
             b.destroy()
         }
         function test_gapBefore_at_the_start_insets() {
@@ -148,7 +142,6 @@ Item {
             let b = stack({ gap: 10, padRight: 5, justify: "end", items: [ { type: "a", w: 20 }, { type: "b", w: 30 } ] }, { width: 200 })
             compare(b.slotAt(0).x, 135); compare(b.slotAt(1).x, 165)
             b.destroy()
-            // longer than the room: it overhangs the start, its end held at the end
             b = stack({ gap: 10, pad: 5, justify: "end", items: [ { type: "a", w: 40 }, { type: "b", w: 40 } ] }, { width: 50 })
             compare(b.slotAt(0).x, -45); compare(b.slotAt(1).x + 40, 45)
             b.destroy()
@@ -182,8 +175,6 @@ Item {
             compare(b.slotAt(1).x, 30)
             b.destroy()
         }
-        // while the run overflows its room, `dropOrder` children hide, the lowest order first and equal orders
-        // together; a fill child counts its least length; they come back as the room does
         function test_drop_order_hides_before_anything_moves() {
             const b = stack({ gap: 10, items: [ { type: "a", w: 100 }, { type: "s", width: "fill", minW: 40, h: 10, dropOrder: 3 },
                                                 { type: "t", w: 20, dropOrder: 2 }, { type: "u", w: 20, dropOrder: 2 },
@@ -201,8 +192,6 @@ Item {
             compare(at(400), [true, true, true, true, true], "back with the room")
             b.destroy()
         }
-        // a `shrink` container given less than it wants drops its own `dropOrder` children, and measures
-        // as if none were dropped, so they come back as its room does
         function test_a_squeezed_container_drops_its_children() {
             const b = stack({ gap: 10, items: [ { type: "a", w: 100 },
                                                 { type: "panel", gap: 10, shrink: true, items: [ { type: "p", w: 50 }, { type: "q", w: 50, dropOrder: 1 } ] } ] },
@@ -216,8 +205,6 @@ Item {
             verify(panel.slotAt(1).shown, "back once the room is")
             b.destroy()
         }
-        // a `replaces` child is hidden until its order drops, then stands in its place, and may drop
-        // in turn; its container measures without it
         function test_a_stand_in_appears_when_its_order_drops() {
             const b = stack({ gap: 10, items: [ { type: "a", w: 100 }, { type: "s", w: 90, dropOrder: 1 },
                                                 { type: "i", w: 20, replaces: 1, dropOrder: 2 } ] }, { width: 300 })
@@ -231,7 +218,6 @@ Item {
             compare(at(300), [true, true, false])
             b.destroy()
         }
-        // a fill child takes its least length before the others share what is left
         function test_a_fill_child_takes_its_least_length() {
             const b = stack({ items: [ { type: "a", width: "fill", minW: 200 }, { type: "b", width: "fill" } ] }, { width: 300 })
             compare(b.slotAt(0).width, 200); compare(b.slotAt(1).width, 100)
@@ -239,7 +225,6 @@ Item {
             compare(b.slotAt(0).width, 250); compare(b.slotAt(1).width, 250)
             b.destroy()
         }
-        // a fit child clamps its natural width between minW and maxW
         function test_a_fit_child_respects_its_min_and_max() {
             const b = stack({ gap: 10, items: [
                 { type: "a", w: 40, width: "fit", minW: 90, maxW: 220 },
@@ -250,35 +235,27 @@ Item {
             compare(b.slotAt(2).width, 220)
             b.destroy()
         }
-        // a shrink child with shrinkOrder trims down to its minW floor before drops at or above
-        // that order hide, while short content stays at its natural size and never inflates to minW
         function test_shrink_order_trims_to_floor_before_dropping() {
             const b = stack({ gap: 10, items: [
                 { type: "a", w: 100 },
                 { type: "t", w: 200, width: "fit", minW: 80, maxW: 200, shrink: true, shrinkOrder: 1, dropOrder: 2 },
                 { type: "v", w: 40, dropOrder: 1 } ] }, { width: 400 })
-            // 100 + 10 + 200 + 10 + 40 = 360: all fit at natural size
             compare(b.slotAt(1).width, 200); verify(b.slotAt(2).shown)
-            // 300: t shrinks to 140 (> floor 80), v stays alive
             b.width = 300; settle()
             compare(b.slotAt(1).width, 140); verify(b.slotAt(2).shown, "v stays while t has slack")
-            // 240: t hits its floor 80, v still stays (100 + 10 + 80 + 10 + 40 = 240)
             b.width = 240; settle()
             compare(b.slotAt(1).width, 80); verify(b.slotAt(2).shown, "v stays at t's floor")
-            // 239: even at floor it overflows -> v (order 1) drops, t gets the freed room back
             b.width = 239; settle()
             verify(!b.slotAt(2).shown, "v drops once t hits floor")
             compare(b.slotAt(1).width, 129)
             b.destroy()
 
-            // short content (w: 30 < minW: 80): stays 30, keeps v alive down to 190
             const s = stack({ gap: 10, items: [
                 { type: "a", w: 100 },
                 { type: "t", w: 30, width: "fit", minW: 80, maxW: 200, shrink: true, shrinkOrder: 1, dropOrder: 2 },
                 { type: "v", w: 40, dropOrder: 3 } ] }, { width: 200 })
             compare(s.slotAt(1).width, 30, "short shrink fit does not inflate to minW")
             verify(s.slotAt(2).shown)
-            // 189: overflows (100 + 10 + 30 + 10 + 40 = 190) -> t (order 2) drops before v (order 3)
             s.width = 189; settle()
             verify(!s.slotAt(1).shown, "t drops before v")
             verify(s.slotAt(2).shown, "v survives after t drops")
@@ -287,11 +264,10 @@ Item {
         function test_a_centred_childs_sides_stop_at_the_box() {
             const b = stack({ gap: 10, items: [ { type: "a", w: 150 }, { type: "b", w: 100, centre: true }, { type: "c", w: 150 } ] })
             compare(b.slotAt(1).x, 100)
-            compare(b.slotAt(0).x, 0)             // held at the start
-            compare(b.slotAt(2).x, 150)           // ends at the box's end
+            compare(b.slotAt(0).x, 0)
+            compare(b.slotAt(2).x, 150)
             b.destroy()
         }
-        // kept room leaves the centred child where it was, unless the child would enter it
         function test_kept_room_does_not_move_a_centred_child() {
             let b = stack({ items: [ { type: "a", w: 100, centre: true } ] }, { width: 300, keepLeft: 40 })
             compare(b.slotAt(0).x, 100)
@@ -313,7 +289,7 @@ Item {
             compare(b.slotAt(2).y, 10)
             b.destroy()
             b = stack(doc(4), { height: 100 })
-            compare(b.slotAt(2).y, 14)            // one gap, not two
+            compare(b.slotAt(2).y, 14)
             b.destroy()
             surf.arranging = true
             b = stack(doc(0), { height: 100 })
@@ -364,7 +340,7 @@ Item {
             compare(b.slotCount(), 2)
             verify(b.slotAt(1) === a)
             compare(a.x, 30); compare(a.width, 15)
-            compare(scene.builds, before + 2)    // nothing rebuilt
+            compare(scene.builds, before + 2)
             b.destroy()
         }
         function test_a_box_without_a_look_builds_none() {
@@ -373,7 +349,6 @@ Item {
             verify(findChild(b, "stackPlate") === null)
             b.destroy()
         }
-        // one 20px leaf, inset -10: a circle of radius 10; tail 40 and drop 5 as tst_barlayout's
         function test_a_circles_look_follows_the_laid_slots() {
             const b = stack({ look: "accent", shape: "circles", inset: -10, tail: 40, drop: 5, items: [ { w: 20 } ] }, { height: 20 })
             const plate = findChild(b, "stackPlate")
@@ -414,11 +389,10 @@ Item {
             compare(edge.x, 0); compare(edge.width, 300)
             verify(edge.layer.enabled)
             verify(!other.layer.enabled)
-            compare(other.y, 0)                   // out of the flow
+            compare(other.y, 0)
             compare(b.fitH, 10 + 6)
             b.destroy()
         }
-        // a fit bottom child holds the bar to its own height; one with its own px or fill does not
         function test_a_fit_bottom_child_holds_the_bars_height() {
             const b = stack({ items: [ { type: "panel", dir: "down", reach: "bottom",
                                          items: [ { type: "a", w: 20, h: 30 }, { type: "panel", height: 40, items: [ { type: "b", w: 10, h: 10 } ] } ] },
@@ -434,12 +408,10 @@ Item {
         function test_a_width_change_is_laid_out_before_the_frame() {
             const b = stack({ gap: 10, items: [ { type: "a", w: 50 }, { type: "b", width: "fill" }, { type: "c", w: 30 } ] })
             b.width = 500
-            compare(b.slotAt(2).x, 470)           // no wait
+            compare(b.slotAt(2).x, 470)
             compare(b.slotAt(1).width, 400)
             b.destroy()
         }
-        // In the editor an edit builds what it adds at once: a stack moved out of another by an
-        // undo is drawn on the next frame. Outside it, a slot builds off the frame.
         function test_an_edit_in_the_editor_builds_what_it_adds_at_once() {
             const before = { gap: 10, items: [ { type: "panel", dir: "down", items: [ { type: "panel", items: [ { type: "a", w: 10, h: 10 } ] } ] }, { type: "x", w: 10, h: 10 } ] }
             const after = { gap: 10, items: [ { type: "panel", dir: "down", items: [] }, { type: "panel", items: [ { type: "a", w: 10, h: 10 } ] }, { type: "x", w: 10, h: 10 } ] }
@@ -448,14 +420,12 @@ Item {
                 const b = stack(before)
                 b.doc = after
                 const s = b.slotAtPath([1, 0])
-                // built now, and it opens from the next frame on
                 if (on) { verify(s !== null && s.ready, "built now"); wait(40); verify(b.slotAtPath([1]).visible); tryCompare(s, "width", 10, 1000) }
                 else verify(s === null || !s.ready, "built off the frame")
                 settle()
                 b.destroy()
             }
         }
-        // across its box a child follows the box at once: a column's stack takes the column's new width now
         function test_across_its_box_a_child_follows_at_once() {
             surf.gliding = true
             const b = stack({ dir: "down", items: [ { type: "panel", items: [ { type: "a", w: 10, h: 10 } ] } ] }, { width: 200, height: 100 })
@@ -465,15 +435,12 @@ Item {
             compare(row.width, 120)
             b.destroy()
         }
-        // A box whose slot goes while a relayout is queued on it: the slot's context is gone
-        // before the box is deleted, and the queued call must not reach it
         function test_a_box_gone_with_a_relayout_queued_logs_nothing() {
             failOnWarning(/invalid context/)
             const b = stack({ items: [ { type: "panel", items: [ { type: "a", w: 5 } ] }, { type: "x", w: 3 } ] })
             const inner = b.slotAt(0).body
             verify(inner !== null)
             inner.later()
-            // not yet laid: the slot is taken out at once, not squeezed out
             b.laid = false
             b.doc = { items: [ { type: "x", w: 3 } ] }
             settle()

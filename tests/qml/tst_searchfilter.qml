@@ -4,9 +4,6 @@ import "../../src/qml"
 import "../../src/qml/views"
 import "../../src/qml/components/searchmerge.js" as Merge
 
-// A source chip leaves only that source's rows in the view: every delegate is
-// shown at full size, and grid cells pack with no gaps, in all three layouts.
-// The chips are Home's chip bar: they end before the layout keys and scroll past them.
 Item {
     id: rootItem
     width: 900; height: 600
@@ -58,7 +55,7 @@ Item {
             sv.pickFilter("b")
             compare(m.count, 3)
             for (let i = 0; i < m.count; i++) compare(m.get(i).src, "b")
-            wait(250)   // transitions settle
+            wait(250)
             const v = sv.layout === "grid" ? sv.children.filter((c) => c.cellWidth !== undefined)[0]
                                            : sv.children.filter((c) => c.orientation !== undefined)[0]
             const ds = delegates(v).filter((d) => d.opacity > 0.5)

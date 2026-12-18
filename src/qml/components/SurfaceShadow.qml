@@ -2,30 +2,21 @@ import QtQuick
 import ".."
 import "shadows.js" as Shadows
 
-// A surface's ::shadow, every layer in one pass (shadow.frag), sized for its widest state:
-// a state change moves uniforms only. shadows.js builds it: under the surface, beside a
-// clipping parent that would cut it off, or round a box (a raised bar over the page).
 ShaderEffect {
     id: sh
     objectName: "surfaceShadow"
     property Surface surface: null
-    // the item it sits under: the surface, or the clipping parent the surface fills
     property Item face: null
-    // the face role at rest
     property string rest: ""
-    // the item whose scopes it reads
     property Item scopeItem: surface
-    // a box in the parent's coordinates in place of a face
     property bool boxed: false
     property real bx: 0
     property real by: 0
     property real bw: 0
     property real bh: 0
-    // a cell wrapper or positioner between the face and this, whose offset it takes
     property Item via: null
     property bool hadFace: false
     onFaceChanged: if (face) hadFace = true; else if (hadFace) destroy()
-    // an item view's pooled delegate is only culled, still visible: hidden with it
     property bool pooled: false
     property var poolAt: null
     function onPool() { pooled = true }
@@ -36,7 +27,6 @@ ShaderEffect {
     }
 
     readonly property bool beside: !boxed && face !== null && face !== surface
-    // the surface's role, or the face's own hover or playing while that role stays at rest
     readonly property string now: !surface || !face ? rest
         : surface.role.length > 0 && surface.role !== rest ? surface.role
         : Shadows.is(face, "selected") ? Theme.stateRole(rest, "playing")
@@ -74,7 +64,6 @@ ShaderEffect {
     property vector4d radii: surface ? Qt.vector4d(corner(surface.topLeftRadius), corner(surface.topRightRadius),
                                                    corner(surface.bottomRightRadius), corner(surface.bottomLeftRadius))
                                      : Qt.vector4d(0, 0, 0, 0)
-    // set in one pass when the layers change
     property real count: 0
     property vector4d g0
     property vector4d g1

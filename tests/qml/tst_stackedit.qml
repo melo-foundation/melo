@@ -3,14 +3,11 @@ import QtTest
 import "../../src/qml/components/stackedit.js" as S
 import "../../src/qml/components/barkeys.js" as K
 
-// The arranger's model: places are paths in the stack tree, a drop lands in
-// the innermost container under the pointer, and nothing lands inside itself.
 TestCase {
     name: "StackEdit"
 
     function copy(o) { return JSON.parse(JSON.stringify(o)) }
     function types(items) { return items.map(c => c.type) }
-    // root across: play, next, a stack across [thumb, title]
     function simple() {
         return { height: 77, items: [ { type: "play" }, { type: "next" },
                  { type: "panel", dir: "across", items: [ { type: "thumb" }, { type: "title" } ] } ] }
@@ -50,7 +47,6 @@ TestCase {
     }
 
     function test_an_item_moves_before_and_after_a_sibling() {
-        // i counts the container without the item in flight
         const after = simple()
         S.moveItem(after, [0], { path: [], i: 1 }, S.lift(after.items[0]))
         compare(types(after.items), ["next", "play", "panel"])
@@ -60,7 +56,6 @@ TestCase {
         const same = simple()
         S.moveItem(same, [1], { path: [], i: 1 }, S.lift(same.items[1]))
         compare(JSON.stringify(same), JSON.stringify(simple()), "dropped where it started: unchanged")
-        // from the shelf, and off the bar
         const shelf = simple()
         S.moveItem(shelf, null, { path: [2], i: 1 }, { type: "volume" })
         compare(types(shelf.items[2].items), ["thumb", "volume", "title"])
@@ -78,8 +73,6 @@ TestCase {
         compare(JSON.stringify(root), JSON.stringify(simple()))
     }
 
-    // boxes for a root across 0..300 x 0..60 holding [a 0..40, a stack 50..250 x 10..50
-    // (across, pad 10) holding [b 60..100, its own stack 110..240 (down, pad 5) holding [c, d]], e 260..300]
     function scene() {
         const root = { items: [ { type: "play" },
                        { type: "panel", dir: "across", items: [ { type: "next" },
@@ -110,7 +103,6 @@ TestCase {
         compare(S.dropTarget(s.boxes, 255, 30).i, 2)
         compare(S.dropTarget(s.boxes, 500, 500).path, [], "outside every box: the root")
         compare(S.dropTarget(s.boxes, 500, 500).i, 3)
-        // two of one size: the deeper
         const twin = [ { path: [], dir: "across", rect: { x: 0, y: 0, width: 100, height: 20 }, kids: [] },
                        { path: [0], dir: "across", rect: { x: 0, y: 0, width: 100, height: 20 }, kids: [] } ]
         compare(S.dropTarget(twin, 50, 10).path, [0])
@@ -124,7 +116,6 @@ TestCase {
             verify(!S.within(t.path, [1]), "over " + pt + ": " + JSON.stringify(t.path))
         }
         compare(S.dropTarget(s.boxes, 150, 22, [1]).path, [])
-        // within its own container the dragged item leaves no gap
         compare(S.dropTarget(s.boxes, 145, 30, [1]).i, 1)
         compare(S.dropTarget(s.boxes, 255, 30, [1]).i, 2)
         const before = copy(s.root)
@@ -212,7 +203,6 @@ TestCase {
     }
 
     function test_a_turned_container_fills_round_its_fill_children() {
-        // a down stack holding a width-fill title, in a down stack: turned across, its width is cross there, so nothing fills
         const root = { dir: "down", items: [ { type: "panel", dir: "down", items: [
                          { type: "panel", dir: "down", items: [ { type: "title", width: "fill" } ] } ] } ] }
         S.setDir(root, [0, 0], "across")
@@ -230,37 +220,30 @@ TestCase {
         compare(S.itemAt(root, at).type, "title")
         S.fillUp(root, at.slice(0, -1), S.itemAt(root, at))
         compare(root.items[1].width, "fill", "the container it landed in fills")
-        // out of a container, from the shelf, nowhere
         const out = { items: [ { type: "panel", items: [ { type: "thumb" }, { type: "title" } ] }, { type: "next" } ] }
         compare(S.moveItem(out, [0, 1], { path: [], i: 2 }, out.items[0].items[1]), [2])
         compare(S.moveItem(out, null, { path: [0], i: 5 }, { type: "play" }), [0, 1], "past the end: the end")
         compare(S.moveItem(out, [1], null, out.items[1]), null, "removed: no place")
         compare(S.moveItem(out, [0], { path: [0], i: 0 }, out.items[0]), null, "into itself: nothing")
-        // a later container in a deeper source keeps its index when the removal is above it
         const deep = { items: [ { type: "panel", items: [ { type: "play" }, { type: "panel", items: [] } ] } ] }
         compare(S.moveItem(deep, [0, 0], { path: [0, 1], i: 0 }, deep.items[0].items[0]), [0, 0, 0])
     }
 
     function test_fill_follows_each_containers_direction() {
-        // a width-fill item in a down container widens nothing
         const down = { items: [ { type: "panel", dir: "down", items: [] } ] }
         S.fillUp(down, [0], { type: "scrub", width: "fill" })
         verify(down.items[0].width === undefined)
-        // a height-fill item in a down container, inside a down container: the inner one fills its height
         const tall = { dir: "down", items: [ { type: "panel", dir: "down", items: [] } ] }
         S.fillUp(tall, [0], { type: "scrub", height: "fill", weight: 3 })
         compare(tall.items[0].height, "fill"); compare(tall.items[0].weight, 3)
         verify(tall.items[0].width === undefined)
-        // the inner down container in an across parent: its height is cross there, nothing to fill
         const cross = { items: [ { type: "panel", dir: "down", items: [] } ] }
         S.fillUp(cross, [0], { type: "scrub", height: "fill" })
         verify(cross.items[0].height === undefined)
-        // across inside down inside across: the width stops at the down container
         const mixed = { items: [ { type: "panel", dir: "down", items: [ { type: "panel", items: [] } ] } ] }
         S.fillUp(mixed, [0, 0], { type: "title", width: "fill" })
         verify(mixed.items[0].items[0].width === undefined, "across in a down parent: width is cross there")
         verify(mixed.items[0].width === undefined)
-        // a container already filling keeps its own weight and passes the fill on
         const kept = { items: [ { type: "panel", items: [ { type: "panel", width: "fill", weight: 5, items: [] } ] } ] }
         S.fillUp(kept, [0, 0], { type: "title", width: "fill", weight: 2 })
         compare(kept.items[0].items[0].weight, 5)
@@ -289,7 +272,6 @@ TestCase {
         const picks = under.map(i => K.pickAt(root, els[i].path))
         compare(K.stackCount(picks, picks[1]), "2 of 3")
         compare(K.nextPick(picks, picks[2], 1), picks[0], "past the root, back to the leaf")
-        // one size: the deeper first
         const same = [ { path: [], rect: { x: 0, y: 0, width: 10, height: 10 } }, { path: [0], rect: { x: 0, y: 0, width: 10, height: 10 } } ]
         compare(S.stackAt(same, 5, 5), [1, 0])
     }
@@ -308,9 +290,6 @@ TestCase {
         verify(S.editRoot(plain, true) === plain, "no narrow arrangement: the document")
     }
 
-    // Hi-Fi's shape: root across 0..400 x 0..100 holding [0], a row across with no pad
-    // holding [0,0] (down, 0..300) and a leaf 300..400; [0,0] holds two across rows that tile
-    // it, [0,0,0] 0..50 high and [0,0,1] 50..100, each with two leaves
     function tiled() {
         const r = (x, y, w, h) => ({ x: x, y: y, width: w, height: h })
         return [
@@ -322,8 +301,6 @@ TestCase {
     }
     function at(t) { return t ? JSON.stringify(t.path) + "/" + t.i : "none" }
 
-    // Within the zone of a box's edge along its container's direction, the
-    // drop goes into that container, beside the box
     function test_an_edge_zone_drops_beside_the_box() {
         const s = scene()
         compare(at(S.dropTarget(s.boxes, 52, 30, null, 8)), "[]/1", "left edge of [1]: before it in the root")
@@ -350,7 +327,6 @@ TestCase {
         compare(at(S.dropTarget(b, 150, 48, null, 8)), "[0,0]/1")
         compare(at(S.dropTarget(b, 150, 5, null, 8)), "[0,0]/0", "above the first row")
         compare(at(S.dropTarget(b, 150, 95, null, 8)), "[0,0]/2", "below the last")
-        // the across bar's own edge, outermost: a new row of the bar
         verify(S.dropTarget(b, 150, 2, null, 8).row, "nearest the bar's top")
         verify(S.dropTarget(b, 150, 98, null, 8).row, "nearest the bar's bottom")
         const l = S.dropTarget(b, 150, 52, null, 8).line
@@ -368,10 +344,8 @@ TestCase {
         compare(at(S.dropTarget(b, 50, 9, null, 8)), "[]/1")
     }
 
-    // An element's edges across its box, and the room past them, wrap it in a stack running the other way
     function test_an_elements_cross_edges_wrap_it() {
         const r = (x, y, w, h) => ({ x: x, y: y, width: w, height: h })
-        // Hi-Fi: everything in an edges row; the volume 300..400 x 40..60 beside the display column
         const b = tiled()
         b[0].edges = [ true ]
         const w = (x, y, from) => { const t = S.dropTarget(b, x, y, from || null, 8); return at(t) + (t.wrap !== undefined ? " wrap " + t.wrap : "") }
@@ -385,13 +359,11 @@ TestCase {
         compare(S.dropTarget(b, 350, 20, null, 8).line, r(300, 40, 100, 2), "a line on its top edge")
         compare(S.dropTarget(b, 350, 95, null, 8).line, r(300, 58, 100, 2))
         compare(w(350, 20, [0, 1]), "[0]/1", "never itself")
-        // the room past a stack running the other way: its own start or end
         const wrapped = copy(b)
         wrapped[1].kids[1] = r(300, 26, 100, 48)
         wrapped.push({ path: [0, 1], dir: "down", rect: r(300, 26, 100, 48), pad: {}, kids: [ r(300, 26, 100, 28), r(300, 54, 100, 20) ] })
         compare(at(S.dropTarget(wrapped, 350, 90, null, 8)), "[0,1]/2", "below the stack: its end")
         compare(at(S.dropTarget(wrapped, 350, 10, null, 8)), "[0,1]/0", "above it: its start")
-        // a down column: left and right
         const col = [ { path: [], dir: "down", rect: r(0, 0, 100, 60), pad: {}, kids: [ r(30, 0, 40, 30), r(0, 30, 100, 30) ] } ]
         const c = (x, y) => { const t = S.dropTarget(col, x, y, null, 8); return at(t) + (t.wrap !== undefined ? " wrap " + t.wrap : "") }
         compare(c(10, 15), "[]/0 wrap 0", "left of it")
@@ -401,7 +373,6 @@ TestCase {
         compare(c(50, 15).indexOf("wrap"), -1)
     }
 
-    // The drop: the element in a new stack with the item before or after it, one edit; leaving it unwraps it exactly
     function test_a_wrap_drop_and_back() {
         const hifi = { id: "d", height: 100, items: [ { type: "panel", dir: "across", reach: "bottom", items: [
             { type: "panel", dir: "down", items: [ { type: "panel", dir: "across", items: [
@@ -412,12 +383,10 @@ TestCase {
         compare(JSON.stringify(d.items[0].items[1]), JSON.stringify({ type: "panel", dir: "down",
             items: [ { type: "button", id: "eq", hideUnder: 410 }, { type: "volume", width: 124 } ] }))
         compare(types(d.items[0].items[0].items[0].items), ["play", "button"])
-        // EQ dragged back: its stack keeps the volume alone and goes
         d.items[0].items[1]._left = true
         S.moveItem(d, [0, 1, 0], { path: [0, 0, 0], i: 1 }, S.lift(d.items[0].items[1].items[0]))
         compare(S.dropEmptyRows(d, [0, 1, 0]), [0, 1], "the path follows")
         compare(JSON.stringify(d), JSON.stringify(hifi))
-        // below, from the shelf; a place key goes to the stack and comes back
         const e = copy(hifi)
         compare(S.dropItem(e, null, { path: [0, 0, 0], i: 2, wrap: 1 }, { type: "button", id: "queue" }), [0, 0, 0, 2, 1])
         const st = e.items[0].items[0].items[0].items[2]
@@ -426,19 +395,15 @@ TestCase {
         S.moveItem(e, [0, 0, 0, 2, 1], null, st.items[1])
         S.dropEmptyRows(e)
         compare(JSON.stringify(e), JSON.stringify(hifi))
-        // a stack with keys of its own stays
         const own = { dir: "across", items: [ { type: "panel", dir: "down", gap: 4, _left: true, items: [ { type: "play" } ] } ] }
         S.dropEmptyRows(own)
         compare(own.items[0].type, "panel")
-        // a row of a down bar stays a row
         const rows = { dir: "down", items: [ { type: "panel", dir: "across", _left: true, items: [ { type: "play" } ] },
                                              { type: "panel", dir: "across", items: [ { type: "next" } ] } ] }
         S.dropEmptyRows(rows)
         compare(rows.items[0].type, "panel")
     }
 
-    // An edges child over a box's whole inner rect: an item laid in that box's
-    // flow would sit under it, so the box takes no drop
     function test_a_box_under_an_edges_child_takes_no_drop() {
         const r = (x, y, w, h) => ({ x: x, y: y, width: w, height: h })
         const b = [ { path: [], dir: "across", rect: r(0, 0, 400, 100), pad: { left: 1, right: 1, bottom: 1 },
@@ -454,13 +419,10 @@ TestCase {
         compare(at(S.dropTarget(b, 500, 500, [0], 8)), "[]/0", "the edges child itself moves in the root")
         compare(S.dropPlaces(b).map(p => JSON.stringify(p.path) + "/" + p.i), ["[0]/0", "[0]/1", "[0,0]/0", "[0,0]/1", "[0,0]/2"])
         compare(S.dropPlaces(b, [0, 0]).map(p => JSON.stringify(p.path) + "/" + p.i), ["[0]/0"], "none in the item in flight, and no gap for it")
-        // a band at the bottom leaves the flow above it open
         const low = [ { path: [], dir: "down", rect: r(0, 0, 400, 100), pad: {}, kids: [ r(0, 0, 400, 30), r(0, 60, 400, 40) ], edges: [ false, true ] } ]
         verify(!S.shut(low[0]))
     }
 
-    // Arrow keys: one place along the item's container; past either end, out
-    // into the container's own container beside it
     function test_a_step_moves_one_place_and_out_past_the_ends() {
         const no = () => false
         const tr = (root) => JSON.stringify(root.items.map(c => c.type === "panel" ? c.items.map(x => x.type) : c.type))
@@ -487,7 +449,6 @@ TestCase {
     }
 
     function test_a_step_keeps_the_drop_rules() {
-        // the centre stays within its container and goes with a step out of it
         const doc = () => ({ items: [ { type: "next" }, { type: "panel", dir: "across", items: [ { type: "prev" }, { type: "play", centre: true } ] } ] })
         let root = doc()
         compare(S.stepItem(root, [1, 1], -1, () => false), [1, 0])
@@ -496,7 +457,6 @@ TestCase {
         compare(S.stepItem(root, [1, 1], 1, () => false), [2])
         verify(root.items[2].centre === undefined, "out of it: dropped")
         compare(root.items[1].items[0].centre, true, "its neighbour takes it")
-        // a fill item stepping out of a down stack into an across one fills that one
         const f = { dir: "across", items: [ { type: "panel", dir: "across", items: [ { type: "panel", dir: "down", items: [ { type: "title", width: "fill" } ] } ] } ] }
         verify(f.items[0].width === undefined)
         compare(S.stepItem(f, [0, 0, 0], 1, () => false), [0, 1])
@@ -504,8 +464,6 @@ TestCase {
         compare(f.items[0].width, "fill", "its new container fills round it")
     }
 
-    // Shift+A: the item in a stack of its own at its place, running across its
-    // container, with the item's place keys and its fill
     function test_a_wrap_puts_the_item_in_a_stack_of_its_own() {
         const root = { dir: "down", items: [ { type: "panel", dir: "across", items: [
                          { type: "thumb" }, { type: "title", width: "fill", gapBefore: 8, centre: true }, { type: "button", id: "eq" } ] } ] }
@@ -517,7 +475,6 @@ TestCase {
         compare(s.gapBefore, 8); compare(s.centre, true)
         compare(s.items, [ { type: "title", width: "fill" } ])
         compare(types(root.items[0].items), ["thumb", "panel", "button"])
-        // a stack wraps too, and a column's child wraps into a row
         compare(S.wrapItem(root, [0]), [0])
         compare(root.items[0].dir, "across")
         compare(root.items[0].items[0].dir, "across")
@@ -525,7 +482,6 @@ TestCase {
         compare(S.wrapItem(root, [0, 0, 7]), null)
     }
 
-    // the bar wrapped: its items a row in a column, as Strip turns into one row of Rows
     function test_a_wrap_of_the_bar_makes_its_items_a_row() {
         const strip = { dir: "across", gap: 6, height: 56, padLeft: 12, padRight: 12,
                         items: [ { type: "thumb" }, { type: "title", width: "fill" }, { type: "play", centre: true } ] }
@@ -539,7 +495,6 @@ TestCase {
         compare(row.type, "panel"); compare(row.dir, "across"); compare(row.gap, 6)
         compare(types(row.items), ["thumb", "title", "play"])
         verify(row.items[2].centre)
-        // a column bar: its rows a column in a row, across the whole bar; an edge row stays the bar's own
         const rows = { dir: "down", gap: 4, justify: "centre", items: [ { type: "panel", dir: "across", items: [] },
                        { type: "panel", dir: "down", reach: "bottom", items: [] } ] }
         compare(S.wrapItem(rows, []), [0])
@@ -550,7 +505,6 @@ TestCase {
         compare(rows.items[1].reach, "bottom")
     }
 
-    // Alt+Shift+A: the stack's children in its place, its gaps on the ends
     function test_an_unwrap_puts_the_children_in_the_stacks_place() {
         const root = { dir: "down", items: [ { type: "panel", dir: "across", items: [ { type: "thumb" },
                          { type: "panel", dir: "down", gapBefore: 8, items: [ { type: "title" }, { type: "artist", gapBefore: 2 } ] },
@@ -562,18 +516,15 @@ TestCase {
         compare(root.items[0].dir, "across")
         compare(S.unwrapItem(root, [0, 0]), null, "a leaf is no stack")
         compare(S.unwrapItem(root, []), null, "the bar is not unwrapped")
-        // an empty stack goes
         const e = { items: [ { type: "play" }, { type: "panel", dir: "down", items: [] } ] }
         compare(S.unwrapItem(e, [1]), null)
         compare(types(e.items), ["play"])
-        // a fill child widens the container it lands in
         const f = { dir: "down", items: [ { type: "panel", dir: "across", items: [ { type: "play" },
                       { type: "panel", dir: "down", items: [ { type: "panel", dir: "across", items: [ { type: "scrub", width: "fill" } ] } ] } ] } ] }
         S.unwrapItem(f, [0, 1])
         compare(f.items[0].items[1].width, "fill")
     }
 
-    // an unwrap of a container's only child undoes a wrap of the bar
     function test_an_unwrap_of_the_only_child_undoes_a_wrap_of_the_bar() {
         const strip = { dir: "across", gap: 6, height: 56, padLeft: 12,
                         items: [ { type: "thumb" }, { type: "title", width: "fill" }, { type: "play", centre: true } ] }
@@ -590,7 +541,6 @@ TestCase {
         compare(JSON.stringify(rows), JSON.stringify(r0))
     }
 
-    // An across bar is a column holding its row: its top and bottom edges, and past them, make a new row
     function test_an_across_bars_edges_make_a_new_row() {
         const boxes = [ { path: [], dir: "across", rect: { x: 0, y: 0, width: 300, height: 58 }, pad: { left: 12, right: 12 },
                           kids: [ { x: 12, y: 15, width: 28, height: 28 }, { x: 48, y: 15, width: 28, height: 28 } ] } ]
@@ -605,7 +555,6 @@ TestCase {
         compare(S.dropTarget(down, 50, 2, null, 8).row, undefined, "a down bar's rows are its own children")
     }
 
-    // A drop above or below an across bar's row: the bar a column, the item in a row of its own, one edit
     function test_a_drop_beside_the_row_makes_the_bar_a_column() {
         const strip = { dir: "across", gap: 6, height: 56, padLeft: 12,
                         items: [ { type: "thumb" }, { type: "title", width: "fill" }, { type: "play", centre: true } ] }
@@ -614,17 +563,14 @@ TestCase {
         compare(a.dir, "down"); compare(a.justify, "centre"); compare(a.padLeft, 12)
         compare(types(a.items[0].items), ["thumb", "title", "play"]); compare(a.items[0].gap, 6)
         compare(a.items[1].dir, "across"); compare(a.items[1].items[0].id, "eq")
-        // from the bar itself, above it
         const b = copy(strip)
         compare(S.dropItem(b, [0], { path: [], i: 0, row: true }, S.lift(b.items[0])), [0, 0])
         compare(types(b.items[0].items), ["thumb"]); compare(types(b.items[1].items), ["title", "play"])
-        // a Stack is a row as it is
         const c = copy(strip)
         compare(S.dropItem(c, null, { path: [], i: 1, row: true }, { type: "panel", dir: "across", items: [] }), [1])
         compare(c.items[1].items.length, 0)
     }
 
-    // A new row just after the row holding a path (the Layers menu's Add row)
     function test_a_row_after_a_given_row() {
         const strip = { dir: "across", items: [ { type: "thumb" }, { type: "play" } ] }
         compare(S.rowAfter(strip, [1]), 1)
@@ -638,13 +584,11 @@ TestCase {
         const b = copy(rows)
         compare(S.dropItem(b, null, { path: [], i: 1, row: true, rowAt: 1 }, { type: "panel", dir: "across", items: [] }), [1])
         compare(types(b.items[2].items), ["play"])
-        // the bar's edges children stay last
         const c = copy(rows)
         compare(S.dropItem(c, null, { path: [], i: 1, row: true, rowAt: 3 }, { type: "panel", dir: "across", items: [] }), [2])
         compare(c.items[3].reach, "bottom")
     }
 
-    // Into a down bar, an item from a row lands in a row of its own; the bar's own items and stacks move as they are
     function test_an_item_dropped_in_a_down_bar_gets_a_row() {
         const rows = { dir: "down", items: [ { type: "panel", dir: "across", items: [ { type: "thumb" }, { type: "title" } ] },
                                              { type: "panel", dir: "across", items: [ { type: "play" }, { type: "button", id: "eq" } ] } ] }
@@ -660,24 +604,20 @@ TestCase {
         compare(S.dropItem(d, null, { path: [], i: 1 }, { type: "spacer", height: 8 }), [1], "a spacer is room down the bar")
     }
 
-    // A row an item left empty goes; a column back to one row of an across bar is that bar again
     function test_an_emptied_row_goes() {
         const strip = { dir: "across", gap: 6, height: 56, items: [ { type: "thumb" }, { type: "play" } ] }
         const d = copy(strip)
         S.dropItem(d, null, { path: [], i: 1, row: true }, { type: "button", id: "eq" })
-        // EQ dragged back into the row: its row is left empty
         d.items[1]._left = true
         compare(S.moveItem(d, [1, 0], { path: [0], i: 2 }, S.lift(d.items[1].items[0])), [0, 2])
         compare(S.dropEmptyRows(d, [0, 2]), [2], "the path follows")
         compare(JSON.stringify(d), JSON.stringify({ dir: "across", gap: 6, height: 56,
             items: [ { type: "thumb" }, { type: "play" }, { type: "button", id: "eq" } ] }))
-        // Rows: the emptied row goes, the other two stay rows
         const rows = { dir: "down", gap: 4, items: [ { type: "panel", dir: "across", items: [ { type: "thumb" } ] },
                        { type: "panel", dir: "across", _left: true, items: [] },
                        { type: "panel", dir: "across", items: [ { type: "play" } ] } ] }
         compare(S.dropEmptyRows(rows, [2, 0]), [1, 0])
         compare(rows.items.length, 2); compare(rows.dir, "down")
-        // kept: a row with a look, one nothing left, a stack inside a row
         const kept = { dir: "down", items: [ { type: "panel", dir: "across", look: "card", _left: true, items: [] },
                        { type: "panel", dir: "across", items: [] },
                        { type: "panel", dir: "across", items: [ { type: "panel", dir: "down", _left: true, items: [] } ] } ] }
@@ -685,15 +625,12 @@ TestCase {
         compare(kept.items.length, 3)
         compare(kept.items[2].items.length, 1)
         compare(JSON.stringify(kept).indexOf("_left"), -1, "the marks go")
-        // a column the user made of one row stays a column
         const own = { dir: "down", items: [ { type: "panel", dir: "across", items: [ { type: "play" } ] },
                       { type: "panel", dir: "across", _left: true, items: [] } ] }
         S.dropEmptyRows(own)
         compare(own.dir, "down"); compare(own.items.length, 1)
     }
 
-    // Hi-Fi: the bar's flow empty, one edges row. A drop past the bar's edge puts the item in a row
-    // inside a down stack that takes the edges row's place keys; back, the edges row is itself again
     function hifi() {
         return { dir: "across", height: 100,
                  items: [ { type: "panel", dir: "across", reach: "bottom", height: 100, padLeft: 13, gap: 12,
@@ -725,10 +662,8 @@ TestCase {
         compare([w.type, w.dir, w.reach, w.height], ["panel", "down", "bottom", undefined])
         compare(w.items[0].dir, "across"); compare(w.items[0].items[0].id, "eq")
         compare(JSON.stringify(w.items[1]), JSON.stringify(hifi().items[0]).replace('{"type":"button","id":"eq"}', ""), "the edges row as it was")
-        // another past the bottom: a row at the end of the same stack
         compare(S.dropItem(a, [0, 1, 1], { path: [], i: 1, row: true }, S.lift(a.items[0].items[1].items[1])), [0, 2, 0])
         compare(a.items[0].items.length, 3); compare(a.items[0].items[2].items[0].type, "volume")
-        // back: each row left empty goes, and the edges row is itself again
         a.items[0].items[2]._left = true
         S.moveItem(a, [0, 2, 0], { path: [0, 1], i: 1 }, S.lift(a.items[0].items[2].items[0]))
         S.dropEmptyRows(a)
@@ -737,14 +672,12 @@ TestCase {
         compare(S.moveItem(a, [0, 0, 0], { path: [0, 1, 0], i: 0 }, S.lift(a.items[0].items[0].items[0])), [0, 1, 0, 0])
         compare(S.dropEmptyRows(a, [0, 1, 0, 0]), [0, 0, 0], "the path follows")
         compare(JSON.stringify(a), JSON.stringify(hifi()))
-        // an item from the shelf into the stack between its rows gets a row; a Stack past the bar is a row as it is
         const b = hifi()
         S.dropItem(b, null, { path: [], i: 1, row: true }, { type: "panel", dir: "across", items: [] })
         compare(b.items[0].items[1].items.length, 0)
         compare(S.dropItem(b, null, { path: [0], i: 1 }, { type: "play" }), [0, 1, 0])
         compare(b.items[0].items[1].dir, "across")
     }
-    // past a column bar's top or bottom edge, a row at its top or bottom
     function test_past_a_column_bar_a_row_at_its_end() {
         const r = (x, y, w, h) => ({ x: x, y: y, width: w, height: h })
         const boxes = [ { path: [], dir: "down", rect: r(0, 500, 300, 80), pad: { left: 12, right: 12 }, kids: [ r(12, 510, 276, 28), r(12, 542, 276, 28) ], edges: [ false, false ], host: -1 } ]
@@ -759,7 +692,6 @@ TestCase {
         compare(rows.items.map(c => c.items.length ? (c.items[0].id || c.items[0].type) : "edges"), ["queue", "thumb", "play", "eq", "edges"])
     }
 
-    // a Stack from the shelf runs across what it lands in; a stack with items keeps its own
     function test_a_new_stack_runs_across_its_container() {
         const fresh = { type: "panel", dir: "across", items: [] }
         compare(S.shelfStack(fresh, { dir: "down" }).dir, "across")
@@ -775,7 +707,6 @@ TestCase {
         compare(root.items[1].dir, "down")
     }
 
-    // a stack held over itself or anything inside it goes nowhere: it stays where it was
     function test_a_stack_over_itself_stays_home() {
         const s = scene()
         for (const pt of [ [150, 22], [105, 30], [55, 30], [245, 48] ]) {
@@ -787,7 +718,6 @@ TestCase {
         verify(inner.home); compare(at(inner), "[1]/1")
         verify(!S.dropTarget(s.boxes, 255, 30, [1], 8).home, "outside it: a drop as ever")
         verify(!S.dropTarget(s.boxes, 20, 30, [0], 8).home, "an element over its own place drops as ever")
-        // the drop where it began changes nothing
         const before = copy(s.root), t = S.dropTarget(s.boxes, 150, 22, [1], 8)
         S.moveItem(s.root, [1], { path: t.path, i: t.i }, S.lift(s.root.items[1]))
         compare(JSON.stringify(s.root), JSON.stringify(before))

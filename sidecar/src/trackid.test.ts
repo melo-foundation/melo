@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { isSafeIdForPath, assertSafeIdForPath } from "./trackid";
+import { isSafeIdForPath, assertSafeIdForPath, storageStemForTrack } from "./trackid";
 
 describe("track ids used as filenames", () => {
   it("accepts the shapes melo actually produces", () => {
@@ -28,5 +28,23 @@ describe("track ids used as filenames", () => {
     expect(() => assertSafeIdForPath("../settings.v2", "lyrics cache"))
       .toThrow(/refusing to use .*settings\.v2.* as a lyrics cache filename/);
     expect(assertSafeIdForPath("dQw4w9WgXcQ", "thumbnail")).toBe("dQw4w9WgXcQ");
+  });
+
+  it("storageStemForTrack keeps safe ids and deterministically maps namespaced plugin ids", () => {
+    expect(storageStemForTrack("dQw4w9WgXcQ")).toBe("dQw4w9WgXcQ");
+    expect(storageStemForTrack("local-3f2b9c10")).toBe("local-3f2b9c10");
+    const sc1 = storageStemForTrack("sc:123456789");
+    const sc2 = storageStemForTrack("sc:123456789");
+    const sc3 = storageStemForTrack("sc:987654321");
+    expect(sc1).toBeTruthy();
+    expect(sc1).toBe(sc2);
+    expect(sc1).not.toBe(sc3);
+    expect(isSafeIdForPath(sc1!)).toBe(true);
+    expect(sc1).toMatch(/^p-sc-123456789-[0-9a-f]{16}$/);
+  });
+
+  it("storageStemForTrack refuses path traversal, separators, NULs and non-strings", () => {
+    for (const bad of ["../escape", "a/b", "a\\b", "a\0b", "", "   ", null, undefined, 42])
+      expect(storageStemForTrack(bad)).toBeNull();
   });
 });

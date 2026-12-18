@@ -1,0 +1,123 @@
+{
+ "MediaContainer": {
+  "size": 2,
+  "totalSize": 2,
+  "offset": 0,
+  "allowSync": true,
+  "art": "/:/resources/artist-fanart.jpg",
+  "identifier": "com.plexapp.plugins.library",
+  "key": "1",
+  "librarySectionID": 1,
+  "librarySectionTitle": "Bands",
+  "mixedParents": true,
+  "nocache": true,
+  "parentIndex": 1,
+  "parentTitle": "Alpha Band",
+  "title1": "Bands",
+  "title2": "Alpha Band",
+  "viewGroup": "track",
+  "viewMode": 65593,
+  "Metadata": [
+   {
+    "ratingKey": "3",
+    "key": "/library/metadata/3",
+    "parentRatingKey": "2",
+    "grandparentRatingKey": "1",
+    "guid": "local://3",
+    "parentGuid": "local://2",
+    "grandparentGuid": "local://1",
+    "type": "track",
+    "title": "First",
+    "grandparentKey": "/library/metadata/1",
+    "parentKey": "/library/metadata/2",
+    "grandparentTitle": "Alpha Band",
+    "parentTitle": "Alpha",
+    "summary": "",
+    "index": 1,
+    "parentIndex": 1,
+    "parentYear": 2024,
+    "thumb": "/library/metadata/2/thumb/1796918305",
+    "parentThumb": "/library/metadata/2/thumb/1796918305",
+    "duration": 30000,
+    "addedAt": 1796918292,
+    "Media": [
+     {
+      "id": 1,
+      "duration": 30000,
+      "audioChannels": 2,
+      "audioCodec": "flac",
+      "container": "flac",
+      "Part": [
+       {
+        "id": 1,
+        "key": "/library/parts/1/1796918292/file.flac",
+        "duration": 30000,
+        "file": "/music/Alpha Band/Alpha/01 First.flac",
+        "size": 3914766,
+        "container": "flac",
+        "hasThumbnail": "1"
+       }
+      ]
+     }
+    ],
+    "Image": [
+     {
+      "alt": "First",
+      "type": "coverPoster",
+      "url": "/library/metadata/2/thumb/1796918305"
+     }
+    ]
+   },
+   {
+    "ratingKey": "4",
+    "key": "/library/metadata/4",
+    "parentRatingKey": "2",
+    "grandparentRatingKey": "1",
+    "guid": "local://4",
+    "parentGuid": "local://2",
+    "grandparentGuid": "local://1",
+    "type": "track",
+    "title": "Second",
+    "grandparentKey": "/library/metadata/1",
+    "parentKey": "/library/metadata/2",
+    "grandparentTitle": "Alpha Band",
+    "parentTitle": "Alpha",
+    "summary": "",
+    "index": 2,
+    "parentIndex": 1,
+    "parentYear": 2024,
+    "thumb": "/library/metadata/2/thumb/1796918305",
+    "parentThumb": "/library/metadata/2/thumb/1796918305",
+    "duration": 30000,
+    "addedAt": 1796918293,
+    "Media": [
+     {
+      "id": 2,
+      "duration": 30000,
+      "audioChannels": 2,
+      "audioCodec": "flac",
+      "container": "flac",
+      "Part": [
+       {
+        "id": 2,
+        "key": "/library/parts/2/1796918293/file.flac",
+        "duration": 30000,
+        "file": "/music/Alpha Band/Alpha/02 Second.flac",
+        "size": 3732881,
+        "container": "flac",
+        "hasThumbnail": "1"
+       }
+      ]
+     }
+    ],
+    "Image": [
+     {
+      "alt": "Second",
+      "type": "coverPoster",
+      "url": "/library/metadata/2/thumb/1796918305"
+     }
+    ]
+   }
+  ]
+ }
+}

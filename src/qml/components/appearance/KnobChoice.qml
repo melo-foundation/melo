@@ -2,7 +2,6 @@ import QtQuick
 import ".."
 import "../.."
 
-// An arranger knob of chips, one active; each chip is named `tag:<its label>` ("dir:Down")
 ARow {
     id: kc
     property var arranger: null

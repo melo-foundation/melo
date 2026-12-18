@@ -2,14 +2,12 @@ import QtQuick
 import QtTest
 import "../../src/qml/components"
 
-// Add to playlist lists every playlist, whatever the Library filter holds; its own field filters them.
 Item {
     id: root
     width: 400; height: 300
 
     Window { id: host; width: 300; height: 200; visible: true }
 
-    // Library.playlists is filtered by Library.filter; allPlaylists() is not
     QtObject {
         id: library
         property string filter: "road"

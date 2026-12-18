@@ -2,16 +2,12 @@ import QtQuick
 import ".."
 import "../.."
 
-// Look › a surface's shadow at the reach: its layers, bottom first, each an
-// offset, blur, spread and colour (theme-format.md ::shadow; at most 4).
 Column {
     id: sr
     width: parent ? parent.width : 300
     property var menu: null
     property var hostWindow: null
-    property var picker: null          // ColorPicker
-    // the entry at the reach as written ({ layers }, or undefined unset), and where it goes;
-    // `write(undefined)` resets the reach; tests swap both
+    property var picker: null
     property var entry: undefined
     property var write: (e) => {}
     property bool edited: false

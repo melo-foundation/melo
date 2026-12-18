@@ -1,6 +1,3 @@
-// Shortcut plumbing: ui.shortcuts stores bindings in DOM key-code form
-// ("ctrl+shift+KeyL"). toQt() converts to QKeySequence strings for QML Shortcut; fromKeyEvent()
-// encodes a recorded QML key event back into DOM format.
 .pragma library
 
 var DEFAULTS = {
@@ -14,11 +11,8 @@ var DEFAULTS = {
     prevTrackAlt: "Backspace",
     deleteTrack: "shift+Delete",
     addToLibrary: "KeyL",
-    // gesture-bound by default (double-click); no key unless the user records one
     toggleCompact: "",
     toggleMaximize: "",
-    // The chrome buttons are commands so a plugin can take them over
-    // (InterceptMap.offer() lives in the command switch).
     toggleQueue: "KeyQ",
     toggleEq: "",
     toggleVisualizer: "",
@@ -28,7 +22,6 @@ var DEFAULTS = {
     toggleQueueWindow: "ctrl+shift+KeyQ",
     toggleVisualizerWindow: "ctrl+shift+KeyW",
     toggleVideoWindow: "ctrl+shift+KeyE",
-    // the bar's buttons and the page's refresh: no key unless the user records one
     like: "",
     dislike: "",
     shuffle: "",
@@ -37,7 +30,6 @@ var DEFAULTS = {
     copyLink: "",
     subscribe: "",
     refresh: "",
-    // the layout editor's own, live only while arranging; a player key may share one
     editWrap: "shift+KeyA",
     editUnwrap: "shift+alt+KeyA",
     editRemove: "Delete",
@@ -116,13 +108,11 @@ var LABELS = {
     editPrev: "Pick previous",
 }
 
-// shortcut id -> the bar button it presses
 var BAR_BUTTONS = {
     like: "like", dislike: "dislike", shuffle: "shuffle", lyrics: "lyrics",
     download: "download", copyLink: "link", subscribe: "subscribe",
 }
 
-// Stored for a key the user cleared, so the default does not come back
 var NONE = "none"
 
 function merged(saved) {
@@ -137,9 +127,6 @@ function merged(saved) {
     return out
 }
 
-// The stored map after binding `seq` to `action`: a key held by another command
-// of the same set (the player's, the layout editor's) moves here and leaves
-// that command empty. `seq` "" clears the action.
 function rebind(saved, current, action, seq) {
     const out = {}
     for (const k in saved) out[k] = saved[k]
@@ -166,7 +153,6 @@ function codeToQtKey(code) {
     return map[code] || code
 }
 
-// "ctrl+shift+KeyL" -> "Ctrl+Shift+L"
 function toQt(seq) {
     if (!seq) return ""
     const parts = seq.split("+")
@@ -181,7 +167,6 @@ function toQt(seq) {
     return out.join("+")
 }
 
-// display formatting
 function format(seq) {
     if (!seq) return ""
     return seq.split("+").map((p) => {
@@ -199,16 +184,11 @@ function format(seq) {
     }).join(" + ")
 }
 
-// QML Keys event -> DOM-format string; null for bare modifiers/unknown keys
 function fromKeyEvent(event) {
     let k = event.key
     if (k === Qt.Key_Control || k === Qt.Key_Shift || k === Qt.Key_Alt
         || k === Qt.Key_Meta) return null
 
-    // Qt reports the SHIFTED symbol as the key (Shift+1 = Key_Exclam,
-    // Shift+[ = Key_BraceLeft) — and depending on platform the Shift
-    // modifier flag may or may not accompany it. Normalize back to the
-    // physical key UNCONDITIONALLY; a shifted symbol implies shift.
     let symbolShift = false
     {
         const shifted = {}

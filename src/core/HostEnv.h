@@ -2,10 +2,6 @@
 #include <QProcessEnvironment>
 #include <QStringList>
 
-// The environment of the system around melo, for a program melo starts that is
-// not part of it: in an AppImage every entry pointing into the mount goes (a list
-// such as PATH keeps its other entries; the anylinux AppRun puts the mount first),
-// and the AppImage's own variables with it. Outside an AppImage it is unchanged.
 inline QProcessEnvironment meloHostEnvironment() {
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     const QString mount = env.value(QStringLiteral("APPDIR"));

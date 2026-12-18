@@ -1,15 +1,13 @@
 import { describe, it, expect } from "vitest";
-import { mkdtempSync, readFileSync } from "fs";
-import { tmpdir } from "os";
+import { readFileSync } from "fs";
 import { join } from "path";
 import { setEnv } from "./env";
 import { mergeGuestCookies } from "./guest-cookies";
+import { tempDir } from "./test-temp";
 
-// yt-dlp writes its whole jar back to the guest's cookie file: with
-// --cookies-from-browser in a user's config that is every site's cookies.
 describe("merging into a guest profile", () => {
   it("keeps YouTube's cookies only", () => {
-    const dir = mkdtempSync(join(tmpdir(), "melo-merge-"));
+    const dir = tempDir("melo-merge-");
     setEnv({ dataDir: dir, musicDir: dir, ytdlpPath: "/bin/false", osPrefersDark: false, appVersion: "t" } as any);
     const far = Math.floor(Date.now() / 1000) + 86400;
     const c = (domain: string, name: string) => ({ domain, path: "/", secure: true, expiry: far, name, value: "v" });
@@ -22,7 +20,7 @@ describe("merging into a guest profile", () => {
 
 describe("merging expired cookies", () => {
   it("drops them, so a browser's stale ST- cookies never reach a request", () => {
-    const dir = mkdtempSync(join(tmpdir(), "melo-merge-"));
+    const dir = tempDir("melo-merge-");
     setEnv({ dataDir: dir, musicDir: dir, ytdlpPath: "/bin/false", osPrefersDark: false, appVersion: "t" } as any);
     const now = Math.floor(Date.now() / 1000);
     const c = (name: string, expiry: number) => ({ domain: ".youtube.com", path: "/", secure: true, expiry, name, value: "v" });
@@ -34,12 +32,12 @@ describe("merging expired cookies", () => {
 
 describe("a fresh guest fetch that lands after an import", () => {
   it("keeps the imported identity", async () => {
-    const { getGuestCookies, writeNetscapeCookieFile } = await import("./guest-cookies");
+    const { getGuestCookies, guestJarArgs } = await import("./guest-cookies");
     const { vi } = await import("vitest");
-    const dir = mkdtempSync(join(tmpdir(), "melo-merge-"));
+    const dir = tempDir("melo-merge-");
     setEnv({ dataDir: dir, musicDir: dir, ytdlpPath: "/bin/false", osPrefersDark: false, appVersion: "t" } as any);
     const far = Math.floor(Date.now() / 1000) + 86400;
-    for (const read of [(p: string) => getGuestCookies(p), (p: string) => writeNetscapeCookieFile(p)]) {
+    for (const read of [(p: string) => getGuestCookies(p), (p: string) => guestJarArgs(p)]) {
       const profile = `race${read.length}${Math.random().toString(36).slice(2, 6)}`;
       let land!: () => void;
       const gate = new Promise<void>((r) => { land = r; });

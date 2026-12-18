@@ -43,7 +43,6 @@ describe("innertube drift", () => {
   });
 
   it("guest jar captures visitor cookies", async () => {
-    // the search above ran on the guest profile; capture must have landed
     const jar = join(DRIFT_DATA_DIR, "guest-cookies", "drift.json");
     expect(existsSync(jar)).toBe(true);
     expect(readFileSync(jar, "utf8")).toContain("VISITOR_INFO1_LIVE");
@@ -52,7 +51,6 @@ describe("innertube drift", () => {
   it("music home parses sections", async () => {
     const home = await fetchMusicHome(...CK);
     expect(home.sections.length).toBeGreaterThanOrEqual(1);
-    // A shelf's entries are `items` (HomeSection).
     const withContent = home.sections.filter((s) => (s.items?.length ?? 0) > 0);
     expect(withContent.length).toBeGreaterThanOrEqual(1);
     const first = withContent[0].items[0];
@@ -60,7 +58,6 @@ describe("innertube drift", () => {
   });
 
   it("up-next parses autoplay + suggestions", async () => {
-    // fetchNext in its two halves, so a failure can show what YouTube sent
     const data = await fetchNextData(STABLE_VIDEO, ...CK);
     expect(data, "/next answered with an HTTP error").toBeTruthy();
     const nx = parseNextResponse(data);

@@ -1,10 +1,5 @@
 import QtQuick
 
-// The tooltip goes with its item: hidden or destroyed. The item's own handlers may
-// have let it go first (Tip.hide), so popup.owner can be null by the time this runs.
-// A destroyed item is seen through `held`, which turns null when it goes: a Connections
-// onDestroyed never runs.
-// popup: { visible, owner, drop() }
 QtObject {
     id: watch
     property var popup: null

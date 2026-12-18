@@ -1,24 +1,12 @@
 .pragma library
 .import "profileseed.js" as Seed
 
-// The identity list shared by the title bar menu and the settings window, so
-// the two cannot disagree. An identity is one of:
-//   a browser  — melo reads its cookies live and keeps no copy of the session
-//   a profile  — a guest cookie jar melo owns
-//   no account — no cookies; always listed, and the whole list when nothing is set up
-// Browsers list only when installed (cookies/browsers), plus the one in use even
-// if detection missed it. A browser is read only once picked, and only with its
-// permission (`access`), when an account menu opens and when it is picked;
-// one read says whose it is. `status` fills in from cookies/status, keyed
-// statusKey(kind, id). A saved profile name that no longer exists marks nothing.
-
 function statusKey(kind, id) {
     return kind + ":" + id
 }
 
 function detailOf(st) {
     if (!st) return ""
-    // the keyring gave no key: not known to be signed out
     if (st.unread) return "couldn't read"
     if (!st.signedIn) return "signed out"
     return st.account && st.account.name ? st.account.name : "signed in"
@@ -26,11 +14,10 @@ function detailOf(st) {
 
 function entries(o) {
     const out = []
-    const browsers = (o.browsers || []).slice()
+    const browsers = o.legacy === false ? [] : (o.browsers || []).slice()
     if (o.cookieSource === "browser" && o.browser && browsers.indexOf(o.browser) < 0)
         browsers.push(o.browser)
     const status = o.status || {}
-    // being re-read: the answer from before is not shown as current
     const checking = o.checking || {}
 
     for (let i = 0; i < browsers.length; i++) {
@@ -49,11 +36,10 @@ function entries(o) {
     for (let i = 0; i < profiles.length; i++) {
         const id = profiles[i]
         const st = status[statusKey("guest", id)]
-        // a guest profile is only worth a detail when it is signed in, or being made from a playlist
         const detail = Seed.detail(o.seeding, id) || (st && st.signedIn ? detailOf(st) : "")
         out.push({ kind: "guest", id: id, key: "guest:" + id, name: id,
                    label: id + (detail ? " · " + detail : ""),
-                   account: st && st.signedIn ? st.account : null,
+                   account: st && st.signedIn ? st.account : null, signedIn: !!(st && st.signedIn),
                    active: o.cookieSource === "guest" && o.cookieProfile === id })
     }
     const empty = out.length === 0
@@ -62,9 +48,60 @@ function entries(o) {
     return out
 }
 
-// Writes the identity's own key before the source; flipping the source first
-// would, for one write, speak as the previously saved identity. Unchanged values
-// are skipped because every identity write clears the sidecar's cookie caches.
+function signInChoices(list) {
+    const out = [{ label: "No sign-in", value: "" }]
+    const seen = {}
+    for (const e of list || []) {
+        if (e.kind !== "guest" || !e.signedIn) continue
+        const a = e.account
+        const key = a && a.handle ? "account:" + a.handle : "profile:" + e.id
+        if (seen[key]) continue
+        seen[key] = true
+        out.push({ label: a && a.name ? a.name : e.name, value: e.id })
+    }
+    return out
+}
+
+function signInServices(list, plugins) {
+    const out = []
+    const yt = signInChoices(list)
+    if (yt.length > 1) out.push({ service: "youtube", label: "YouTube", choices: yt })
+    for (const p of plugins || []) {
+        const accounts = (p && p.accounts) || []
+        if (!accounts.length) continue
+        out.push({ service: p.service, label: p.name,
+                   choices: [{ label: "No sign-in", value: "" }].concat(accounts.map((a) => ({ label: a.label, value: a.from }))) })
+    }
+    return out
+}
+
+function createParams(name, picks) {
+    const signIns = []
+    for (const service in picks || {})
+        if (picks[service]) signIns.push({ service: service, from: picks[service] })
+    return signIns.length ? { name: name, signIns: signIns } : { name: name }
+}
+
+function legacyShown(v) {
+    return v !== "off"
+}
+
+function signInRows(o) {
+    if (o.signin && o.signin.state === "waiting")
+        return [{ label: "Signing in…", act: "", enabled: false },
+                { label: "Cancel", act: "cancel", enabled: true }]
+    const a = o.active
+    if (a && a.kind === "browser") return []
+    if (a && a.kind === "guest" && a.signedIn) return [{ label: "Sign out", act: "signout", enabled: !o.busy }]
+    return [{ label: "Sign in", act: "signin", enabled: !o.busy }]
+}
+
+function signInLabel(state, active) {
+    if (state && state.state === "waiting") return "Signing in…"
+    if (!active || !active.account && !active.signedIn) return "Signed out"
+    return active.account && active.account.name ? active.account.name : "Signed in"
+}
+
 function applyChoice(e, settings) {
     if (e.kind === "browser") {
         if (settings.browser !== e.id) settings.browser = e.id
@@ -77,11 +114,6 @@ function applyChoice(e, settings) {
     }
 }
 
-// Asks the sidecar who an identity is, naming it outright so the answer does
-// not depend on a settings write having arrived. `host` has rpc(method, params,
-// callback). `fresh` re-reads a browser's store, since logins change outside
-// melo. `fail` is called on a request that returned no answer, so a row does not
-// stay "checking".
 function askStatus(host, kind, id, done, fresh, fail) {
     const p = kind === "browser" ? { source: "browser", browser: id } : { source: "guest", profile: id }
     if (fresh && kind === "browser") p.fresh = true
@@ -96,26 +128,21 @@ function allowedIn(access, browser) {
     return !!access && access[String(browser || "").toLowerCase()] === true
 }
 
-// The browsers a list refresh reads, each only with its permission: all of them
-// when an account menu opens (`menu`), else the one in use.
 function browsersToAsk(browsers, menu, cookieSource, browser, access) {
     const list = (browsers || []).filter((b) => allowedIn(access, b))
     if (menu) return list
     return cookieSource === "browser" ? list.filter((b) => b === browser) : []
 }
 
-// What picking an entry does: "ask" for a browser melo may not read, else "use".
 function pickStep(e) {
     return e.kind === "browser" && !e.allowed ? "ask" : "use"
 }
 
-// the active identity is being read
 function busyOf(list) {
     const a = activeOf(list)
     return !!a && a.busy === true
 }
 
-// the one line the permission dialog shows
 function accessQuestion(browser) {
     return "Let melo read " + browserLabel(browser) + "'s cookies?"
 }
@@ -124,7 +151,6 @@ function activeOf(list) {
     return (list || []).find((e) => e.active) || null
 }
 
-// the title bar: who you are when signed in, the identity's name otherwise
 function titleOf(list) {
     const a = activeOf(list)
     if (!a) return "No account"
@@ -136,8 +162,6 @@ function photoOf(list) {
     return a && a.account && a.account.photo ? a.account.photo : ""
 }
 
-// The ones yt-dlp knows, named as the settings window names them. An
-// unfamiliar value is still a saved identity, shown as it stands.
 const BROWSER_LABELS = {
     firefox: "Firefox", chrome: "Chrome", chromium: "Chromium",
     brave: "Brave", edge: "Edge",
@@ -145,4 +169,10 @@ const BROWSER_LABELS = {
 
 function browserLabel(value) {
     return BROWSER_LABELS[value] || value || ""
+}
+
+function likedAddNewKey(s) {
+    const src = s ? String(s.cookieSource || "") : ""
+    const id = src === "browser" ? "browser:" + s.browser : src === "guest" ? "guest:" + s.cookieProfile : "none"
+    return "sourceAddNew.youtube:" + id
 }

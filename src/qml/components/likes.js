@@ -1,27 +1,36 @@
 .pragma library
 
-// The rating state, kept apart from where it is read so it can be tested on
-// its own: `known` maps a video id to its rating ("LIKE", "DISLIKE" or
-// "INDIFFERENT"), for every change made this session. A like and a dislike
-// exclude each other, so one rating per video is all there is.
-
-// the video a track is: its id, or an imported file's linked video
-function videoIdOf(t) {
+function ownVideoIdOf(t) {
     if (!t) return ""
+    const src = t.source ? String(t.source) : ""
+    if (src.length && src !== "youtube") return ""
     const id = String(t.id || "")
     if (id.length && id.lastIndexOf("local-", 0) !== 0) return id
     return String(t.youtubeId || "")
 }
 
-// this session's answer first; else the playing video's /next answer; else neither
-function ratingOf(known, id, playingId, info) {
+function videoIdOf(t) {
+    if (!t) return ""
+    return ownVideoIdOf(t) || String(t.songVideoId || "")
+}
+
+function copyKeyOf(t) {
+    if (!t || !t.id) return ""
+    const id = String(t.id)
+    if (id.lastIndexOf("local-", 0) === 0) return t.youtubeId ? "youtube:" + String(t.youtubeId) : "downloaded:" + id
+    return (t.source ? String(t.source) : "youtube") + ":" + id
+}
+
+function keyOf(t) { return videoIdOf(t) || copyKeyOf(t) }
+
+function ratingOf(known, id, playingId, info, stored) {
     if (!id) return "INDIFFERENT"
     if (known && known[id] !== undefined) return known[id]
+    if (stored && (stored[id] === "LIKE" || stored[id] === "DISLIKE")) return stored[id]
     if (id === playingId && info && (info.likeStatus === "LIKE" || info.likeStatus === "DISLIKE")) return info.likeStatus
     return "INDIFFERENT"
 }
 
-// pressing Like or Dislike: on when it was off, off when it was on
 function toggled(current, wanted) { return current === wanted ? "INDIFFERENT" : wanted }
 
 function withRating(known, id, rating) {
@@ -30,7 +39,6 @@ function withRating(known, id, rating) {
     return next
 }
 
-// after a refused call: what was known before, unless a later change has moved it on
 function reverted(known, id, rating, had) {
     if (!known || known[id] !== rating) return known
     const back = Object.assign({}, known)
@@ -38,16 +46,37 @@ function reverted(known, id, rating, had) {
     return back
 }
 
-// the call that sets a rating
-function method(rating) { return rating === "LIKE" ? "yt/like" : rating === "DISLIKE" ? "yt/dislike" : "yt/removeLike" }
+function pruned(known, settled, map) {
+    const out = {}
+    for (const k in known) {
+        const keep = !(settled && settled[k]) || (known[k] === "INDIFFERENT" && !(map && map[k] !== undefined))
+        if (keep) out[k] = known[k]
+    }
+    return out
+}
 
-// the menu's two entries for a video at this rating
+function send(rpc, id, rating, track, refused, taken, was) {
+    const p = { videoId: id, rating: rating, track: track || null }
+    if (was) p.was = was
+    rpc("likes/rate", p, (r) => {
+        if (r && r.ok) { if (taken) taken(); return }
+        refused(r && r.error ? String(r.error) : "")
+    })
+}
+
+function trackFor(track, id, playingId, current) { return track || (id && id === playingId ? current : null) }
+
+function menu(t, rating, rate, ready) {
+    const id = keyOf(t)
+    if (!id || !ready) return []
+    return entries(rating).map((e) => ({ label: e.label, act: () => rate(id, e.rating, t) }))
+}
+
 function entries(rating) {
     return [{ rating: toggled(rating, "LIKE"), label: rating === "LIKE" ? "Remove like" : "Like" },
             { rating: toggled(rating, "DISLIKE"), label: rating === "DISLIKE" ? "Remove dislike" : "Dislike" }]
 }
 
-// a dislike of the playing video skips it, unless the setting is off
 function skips(rating, id, playingId, setting) {
     return rating === "DISLIKE" && !!id && id === playingId && setting !== false
 }

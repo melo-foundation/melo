@@ -2,13 +2,10 @@ import QtQuick
 import ".."
 import "../.."
 
-// A tint's Layers view, under its stack in the tint's picker: which places take the
-// stack and where it goes in each.
 Column {
     id: tlr
     property var tint: ({})
     property real controlWidth: Theme.sp(190)
-    // the picker's edit: a row's value goes there, written on its OK
     property var write: (k, v) => {}
     readonly property string name: String(tint && tint.name ? tint.name : "")
     readonly property string apply: tint && tint.apply ? String(tint.apply) : "follow"

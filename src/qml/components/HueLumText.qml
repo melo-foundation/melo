@@ -1,10 +1,5 @@
 import QtQuick
 
-// Text filled with the backdrop's colours, hue and luminosity moved by two
-// continuous amounts. Coverage uses BlendText's zero-sized clip, but the shader
-// reads the backdrop as a texture, so hue and lightness move separately, which
-// per-channel hardware blending cannot do. backdrop must be an item melo drew;
-// the desktop behind the window belongs to the compositor.
 Item {
     id: root
 
@@ -19,10 +14,6 @@ Item {
     property int maximumLineCount: 1
     property int elide: Text.ElideNone
 
-    // -1..1 each. hue: a full turn of the wheel at the ends. sat: -1 grey,
-    // 1 doubled. lum: negative inverts, positive flips away from mid-grey —
-    // inverting is symmetric about 0.5, so it cannot separate anything from a
-    // mid-tone backdrop, and flipping always can.
     property real hue: 0
     property real lum: 0
     property real sat: 0
@@ -39,7 +30,7 @@ Item {
             text: root.text
             textFormat: Text.PlainText
             font: root.font
-            color: "#ffffff"          // coverage only; the shader supplies colour
+            color: "#ffffff"
             horizontalAlignment: root.horizontalAlignment
             verticalAlignment: root.verticalAlignment
             lineHeight: root.lineHeight

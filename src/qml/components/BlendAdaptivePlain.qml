@@ -1,6 +1,5 @@
 import QtQuick
 
-// BlendSurface's adaptive source alone, drawn alpha-over: no hardware mode to apply.
 HueLum {
     required property BlendSurface bs
     anchors.fill: parent

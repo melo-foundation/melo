@@ -1,12 +1,9 @@
 #include "SlotMap.h"
+#include "PluginJsGuard.h"
 
 #include <QSet>
 
 namespace {
-// Twin of SLOT_IDS in sidecar/src/plugins/ui-manifest.ts; keep both identical
-// by hand, as with INTERCEPT_ACTIONS and permissions.ts, because two processes
-// must agree on the catalog. An id added only here is a manifest melo accepts
-// and the sidecar rejects.
 const QSet<QString> kSlots = {
     QStringLiteral("playerBar"),  QStringLiteral("titleBar"),
     QStringLiteral("searchBar"),  QStringLiteral("tabBar"),
@@ -19,8 +16,6 @@ const QSet<QString> kSlots = {
 
 SlotMap::SlotMap(QObject* parent) : QObject(parent), occupancy_(kSlots) {}
 
-// Unsigned for the reason MeloUiArchive's counter is: a plugin can drive this
-// by rebinding in a loop, and unsigned wrap is defined.
 void SlotMap::bump() { ++generation_; emit changed(); }
 
 QStringList SlotMap::slotIds() const {
@@ -32,13 +27,15 @@ QStringList SlotMap::slotIds() const {
 QString SlotMap::occupant(const QString& slot) const { return occupancy_.occupant(slot); }
 
 void SlotMap::setOccupant(const QString& slot, const QString& pluginId) {
-    if (!occupancy_.knows(slot)) return;                 // not a place; say nothing
-    if (occupancy_.occupant(slot) == pluginId) return;   // a bind that changes nothing
+    if (meloRefuseFromPlugin("SlotMap.setOccupant")) return;
+    if (!occupancy_.knows(slot)) return;
+    if (occupancy_.occupant(slot) == pluginId) return;
     occupancy_.set(slot, pluginId);
     bump();
 }
 
 void SlotMap::clearOccupants() {
+    if (meloRefuseFromPlugin("SlotMap.clearOccupants")) return;
     occupancy_.clear();
     bump();
 }
@@ -64,7 +61,5 @@ QStringList SlotMap::offersFor(const QString& slot) const {
 
 void SlotMap::setOffers(const QHash<QString, QHash<QString, QString>>& byPlugin) {
     offers_ = byPlugin;
-    // The binds are deliberately untouched — see the header. A plugin that just
-    // went away keeps its slot, draws nothing meanwhile, and gets it back.
     bump();
 }

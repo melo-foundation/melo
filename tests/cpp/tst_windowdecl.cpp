@@ -4,11 +4,6 @@
 #include "WindowDecl.h"
 #include "WindowShape.h"
 
-// A plugin window's manifest numbers at the edges of an int: the declaration
-// check, the quantiser and the shape parser. A negative width must not overflow
-// `want - base`, nor a 2^31-1 width once scaled.
-// One polygon. Spelled QVariant(...): MSVC reads QVariantList{QVariantList{...}}
-// as a copy, which hands over the coordinates as separate polygons.
 static QVariantList one(const QVariantList& flat) { return QVariantList{QVariant(flat)}; }
 
 class TestWindowDecl : public QObject {
@@ -48,7 +43,6 @@ private slots:
         QVERIFY(!windowdecl::error(d).isEmpty());
     }
 
-    // The quantiser stays in 1..16384 for any int, checked or not.
     void theQuantiserStaysInRangeForAnyInt() {
         const int edge[] = {INT_MIN, -16384, -1, 0, 1, 7, 275, 16383, 16384, 16385, INT_MAX};
         for (int declared : edge)
@@ -78,7 +72,6 @@ private slots:
         QCOMPARE(windowdecl::quantiseSize(decl(275, 116), QSize(999, 999)), QSize(275, 116));
     }
 
-    // the shape parser bounds every coordinate before any arithmetic.
     void shapeCoordinatesAtTheLimitsDoNotOverflow() {
         int dropped = -1;
         const QVariantList huge = one({-1e300, 0, 1e300, 0, 0, 1e300});

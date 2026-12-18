@@ -2,8 +2,6 @@ import QtQuick
 import QtTest
 import "../../src/qml/components/appearance/editorwin.js" as W
 
-// The editor window's rail and pin: which panel opens, what the rail marks, how wide the window is.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_editorwin.qml
 TestCase {
     name: "EditorWin"
 
@@ -24,7 +22,6 @@ TestCase {
         compare(W.pin({ panel: "layers", pinned: false, last: "glyphs" }).panel, "glyphs")
         compare(JSON.stringify(W.restore({ panel: "glyphs", pinned: false, last: "glyphs" })), JSON.stringify({ panel: "glyphs", pinned: false, last: "glyphs" }))
     }
-    // its own size: the saved one when it holds numbers, else the defaults; within the minimum and the screen
     function test_sizeFor() {
         compare(JSON.stringify(W.sizeFor(null, 380, 640, 320, 360, 1920, 1000)), JSON.stringify({ w: 380, h: 640 }))
         compare(JSON.stringify(W.sizeFor({ w: 500, h: 700 }, 380, 640, 320, 360, 1920, 1000)), JSON.stringify({ w: 500, h: 700 }))

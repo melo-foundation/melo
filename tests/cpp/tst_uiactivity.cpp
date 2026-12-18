@@ -8,7 +8,6 @@
 #include <QQuickWindow>
 #include "UiActivity.h"
 
-// Any input anywhere in the app is activity; silence for idleAfterMs is idle.
 class TstUiActivity : public QObject {
     Q_OBJECT
 private slots:
@@ -28,9 +27,6 @@ private slots:
         QGuiApplication::sendEvent(&w, &key);
         QCOMPARE(a.idle(), false);
     }
-    // Qt Quick re-sends a hover at the resting pointer every 100 ms while
-    // anything animates: that, and a move to where the pointer already is,
-    // is not input.
     void restingPointerStaysIdle() {
         UiActivity a;
         a.setIdleAfterMs(150);
@@ -48,7 +44,6 @@ private slots:
         QGuiApplication::sendEvent(&w, &moved);
         QCOMPARE(a.idle(), false);
     }
-    // Escape reaches a Shortcut as a ShortcutOverride and never as a KeyPress.
     void shortcutKeyWakes() {
         UiActivity a;
         a.setIdleAfterMs(150);
@@ -58,7 +53,6 @@ private slots:
         QGuiApplication::sendEvent(&w, &esc);
         QCOMPARE(a.idle(), false);
     }
-    // inputWoke fires on a key or a button press; a pointer move or a wheel only wakes the clock.
     void inputWokeOnPressAndKeyOnly() {
         UiActivity a;
         QWindow w; w.resize(10, 10); w.show();
@@ -78,7 +72,6 @@ private slots:
         QGuiApplication::sendEvent(&w, &esc);
         QCOMPARE(spy.count(), 3);
     }
-    // Qt Quick re-sends a press to every item that takes the button: one press is one inputWoke.
     void inputWokeOncePerPressInQuick() {
         UiActivity a;
         QQmlEngine engine;
@@ -101,7 +94,6 @@ private slots:
         QTest::mouseRelease(&w, Qt::LeftButton, Qt::NoModifier, QPoint(20, 20));
         QCOMPARE(pressed.count(), 1);
     }
-    // keyFocus: focus reached by Tab, Backtab or a shortcut; a press or a mouse focus ends it
     void keyFocusFollowsTheLastFocusReason() {
         UiActivity a;
         QQmlEngine engine;
@@ -136,17 +128,14 @@ private slots:
         one->forceActiveFocus(Qt::ShortcutFocusReason);
         QCOMPARE(a.keyFocus(), true);
         QCOMPARE(spy.count(), 5);
-        // a touch ends it too
         QTouchEvent touch(QEvent::TouchBegin);
         QGuiApplication::sendEvent(&w, &touch);
         QCOMPARE(a.keyFocus(), false);
-        // the focused item hears of its focus with keyFocus already set, so a ring built then shows
         bool seen = false;
         connect(two, &QQuickItem::activeFocusChanged, this, [&](bool on) { if (on) seen = a.keyFocus(); });
         two->forceActiveFocus(Qt::TabFocusReason);
         QVERIFY(seen);
     }
-    // The window's cursor blanks at once and comes back on unhide; a null window is ignored.
     void windowCursorHides() {
         UiActivity a;
         QQuickWindow w; w.resize(20, 20); w.show();

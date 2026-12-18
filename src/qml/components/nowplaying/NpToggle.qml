@@ -2,8 +2,6 @@ import QtQuick
 import ".."
 import "../.."
 
-// Info | Lyrics, in the style the theme gives toggles: each word a
-// SelectTab, and behind them the track and travelling pill a segment has.
 Item {
     id: root
     property var np
@@ -18,7 +16,7 @@ Item {
         property int mode: 0
         readonly property string themeScope: "np.tabs." + (mode === 1 ? "lyrics" : "info")
         readonly property string themeLabel: label + " tab"
-        property bool dead: false      // nothing behind it — say so and refuse
+        property bool dead: false
         style: Theme.toggles
         active: root.np && root.np.tab === mode
         hover: segMa.containsMouse; pressed: segMa.pressed
@@ -27,7 +25,6 @@ Item {
         width: implicitWidth
         height: line ? root.height : root.height - 8
         anchors.verticalCenter: parent.verticalCenter
-        // dead: the key stays solid, its words dim
         textOpacity: dead ? 0.55 : 1
         Behavior on textOpacity { enabled: Theme.fades; NumberAnimation { duration: 150 } }
         MouseArea {

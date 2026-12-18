@@ -1,0 +1,54 @@
+{
+ "MediaContainer": {
+  "size": 1,
+  "totalSize": 1,
+  "offset": 0,
+  "allowSync": true,
+  "art": "/:/resources/artist-fanart.jpg",
+  "identifier": "com.plexapp.plugins.library",
+  "key": "1",
+  "librarySectionID": 1,
+  "librarySectionTitle": "Bands",
+  "nocache": true,
+  "parentIndex": 1,
+  "parentTitle": "Alpha Band",
+  "title1": "Bands",
+  "title2": "Alpha Band",
+  "viewGroup": "album",
+  "viewMode": 65592,
+  "Metadata": [
+   {
+    "ratingKey": "2",
+    "key": "/library/metadata/2/children",
+    "parentRatingKey": "1",
+    "guid": "local://2",
+    "parentGuid": "local://1",
+    "type": "album",
+    "title": "Alpha",
+    "parentKey": "/library/metadata/1",
+    "parentTitle": "Alpha Band",
+    "summary": "",
+    "index": 1,
+    "year": 2024,
+    "thumb": "/library/metadata/2/thumb/1796918305",
+    "originallyAvailableAt": "2024-01-01",
+    "addedAt": 1796918305,
+    "updatedAt": 1796918305,
+    "loudnessAnalysisVersion": "2",
+    "Image": [
+     {
+      "alt": "Alpha",
+      "type": "coverPoster",
+      "url": "/library/metadata/2/thumb/1796918305"
+     }
+    ],
+    "UltraBlurColors": {
+     "topLeft": "122d54",
+     "topRight": "325ca0",
+     "bottomRight": "2f5ca1",
+     "bottomLeft": "325ca0"
+    }
+   }
+  ]
+ }
+}

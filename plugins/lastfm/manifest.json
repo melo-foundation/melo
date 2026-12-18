@@ -1,0 +1,34 @@
+{
+  "id": "lastfm",
+  "name": "Last.fm",
+  "version": "0.4.0",
+  "apiVersion": 3,
+  "author": "melo",
+  "homepage": "https://www.last.fm",
+  "license": "MIT",
+  "description": "Sends what you play and like to Last.fm, Libre.fm or another GNU FM server, and tags songs from Last.fm",
+  "capabilities": ["source"],
+  "entry": { "sidecar": "main.js" },
+  "sources": { "kind": "scrobbler", "multiInstance": true },
+  "source": {
+    "download": false,
+    "roles": ["scrobbler", "identifier"],
+    "scrobbler": { "batch": 50, "minSeconds": 31, "maxAgeDays": 14 },
+    "timeouts": { "check": 60000 }
+  },
+  "settings": [
+    { "key": "service", "type": "select", "label": "Server", "default": "lastfm", "connect": true,
+      "options": [{ "label": "Last.fm", "value": "lastfm" }, { "label": "Libre.fm", "value": "librefm" },
+                  { "label": "Other", "value": "other" }] },
+    { "key": "server", "type": "text", "label": "API URL", "connect": true, "placeholder": "https://gnufm.example.com/2.0/",
+      "when": { "key": "service", "value": "other" } },
+    { "key": "apiKey", "type": "text", "label": "API key", "connect": true, "when": { "key": "service", "value": "lastfm" } },
+    { "key": "secret", "type": "secret", "label": "Shared secret", "connect": true, "when": { "key": "service", "value": "lastfm" } },
+    { "key": "session", "type": "secret", "label": "Session key", "perProfile": true }
+  ],
+  "permissions": {
+    "network": ["ws.audioscrobbler.com", "www.last.fm", "libre.fm"],
+    "server": "server",
+    "scrobbling": true
+  }
+}

@@ -1,14 +1,12 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setEnv } from "./env";
 import {
   storeAccountPlaylists, cachedAccountPlaylists, forgetAccountPlaylistsForTest, accountPlaylists, READ_GAP_MS, type AccountPlaylist,
 } from "./account-playlists";
 import { editAccountPlaylist, type EditDeps, type PlaylistSession } from "./account-edit";
+import { tempDir } from "./test-temp";
 
-// A mocked YouTube.js session: every write is recorded; nothing leaves the test
 const KEY = "browser:firefox";
 const OWN = "PLfakeownplaylist0000000000000001", SAVED = "PLfakesavedplaylist000000000000002";
 const VID = "fakevideo01", VID2 = "fakevideo02";
@@ -19,6 +17,7 @@ const LIST = [pl("WL"), pl("LL"), pl("FEhistory", { editable: false, count: -1 }
 
 describe("account playlist edits", () => {
   let calls: any[];
+  let likedCalls: any[];
   let answer: (endpoint: string) => any;
   let signedIn: boolean;
   const session: PlaylistSession = {
@@ -32,20 +31,32 @@ describe("account playlist edits", () => {
     signedIn: async () => signedIn,
     session: async () => session,
     rate: async (videoId, rating) => { calls.push(["rate", videoId, rating]); const a = answer("rate"); if (a instanceof Error) throw a; },
+    liked: (videoId, rating) => { likedCalls.push([videoId, rating]); },
   });
   const edit = (req: any) => editAccountPlaylist(req, deps());
   const ids = () => cachedAccountPlaylists(KEY)!.playlists.map((p) => p.playlistId);
   const entry = (id: string) => cachedAccountPlaylists(KEY)!.playlists.find((p) => p.playlistId === id);
 
   beforeEach(() => {
-    const dir = mkdtempSync(join(tmpdir(), "melo-ae-"));
+    const dir = tempDir("melo-ae-");
     setEnv({ dataDir: dir, musicDir: dir, ytdlpPath: "", osPrefersDark: false, appVersion: "test" });
     forgetAccountPlaylistsForTest();
     storeAccountPlaylists(KEY, LIST, 5_000);
     calls = [];
+    likedCalls = [];
     signedIn = true;
     answer = (e) => e === "create" ? { success: true, status_code: 200, playlist_id: "PLnew" }
                                    : { success: true, status_code: 200, data: { status: "STATUS_SUCCEEDED" } };
+  });
+
+  it("an edit to Liked videos is rated on YouTube and kept as melo's like", async () => {
+    await edit({ action: "add", playlistId: "LL", videoId: VID });
+    await edit({ action: "remove", playlistId: "LM", videoId: VID2 });
+    expect(likedCalls).toEqual([[VID, "LIKE"], [VID2, "INDIFFERENT"]]);
+    await edit({ action: "add", playlistId: OWN, videoId: VID });
+    answer = (e) => e === "rate" ? new Error("like 403") : { success: true };
+    await expect(edit({ action: "add", playlistId: "LL", videoId: VID2 })).rejects.toThrow(/403/);
+    expect(likedCalls.length).toBe(2);
   });
 
   it("adds a track to an own playlist and to Watch later", async () => {
@@ -92,7 +103,6 @@ describe("account playlist edits", () => {
     await edit({ action: "unsave", playlistId: SAVED });
     expect(calls).toEqual([["execute", "like/removelike", { target: { playlistId: SAVED } }]]);
     expect(ids()).not.toContain(SAVED);
-    // an own playlist is deleted, not unsaved
     await expect(edit({ action: "unsave", playlistId: OWN })).rejects.toThrow(/refused/);
   });
 
@@ -155,7 +165,6 @@ describe("account playlist edits", () => {
     await accountPlaylists(KEY, true, d);
     expect(reads).toBe(0);
     await edit({ action: "rename", playlistId: OWN, title: "Night Drive" });
-    // the copy shown at once is the edited one
     expect((await accountPlaylists(KEY, false, d)).playlists.find((p) => p.playlistId === OWN)!.title).toBe("Night Drive");
     await accountPlaylists(KEY, true, d);
     expect(reads).toBe(1);

@@ -1,7 +1,5 @@
 #version 440
 
-// Loading words: the label's own pixels held at `rest` alpha, lifted to full
-// by a soft band centred on `pos` (texture x) with half-width `spread`.
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 layout(binding = 1) uniform sampler2D source;

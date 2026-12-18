@@ -1,4 +1,3 @@
-// Each check returns "OK" when the route out worked, or the error code.
 import net from "net";
 import dgram from "dgram";
 import dns from "dns";
@@ -33,7 +32,6 @@ function udp(port, tag) {
   }));
 }
 
-// a DNS query for example.com straight to 1.1.1.1: OK only when an answer comes back
 function udpInternet() {
   const q = Buffer.from("123401000001000000000000076578616d706c6503636f6d0000010001", "hex");
   return timed(4000, new Promise((r) => {

@@ -3,9 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components/appearance"
 
-// The theme grid: every tile's label, theme and click agree with its row after
-// scrolling and reuse; wearing a theme does not reorder the tiles; the columns
-// fill the width with equal gaps.
 Item {
     id: scene
     width: 900; height: 700
@@ -62,7 +59,6 @@ Item {
             const before = c.index
             c.tile.clicked()
             compare(grid.picked, scene.themes[before].id)
-            // the worn theme stays where it was: nothing moved under the pointer
             wait(20)
             agree("after wearing")
             const again = cells().find(x => x.index === before)
@@ -74,20 +70,17 @@ Item {
             for (const w of [320, 460, 640, 820, 1500]) {
                 grid.width = w
                 grid.contentY = 0
-                // the cells move in the grid's polish, which a real window runs on its own clock
                 waitForItemPolished(grid)
                 compare(grid.cols, GridUi.colsFor(w, GridUi.growth), "width " + w)
                 compare(grid.cellWidth, GridUi.cellWFor(w, GridUi.growth), "width " + w)
                 verify(grid.cols * grid.cellWidth <= w)
                 verify(w - grid.cols * grid.cellWidth < grid.cols, "width " + w + " leaves " + (w - grid.cols * grid.cellWidth))
-                // the last column's tile ends half a gap from the edge
                 const last = cells().find(c => c.index === grid.cols - 1)
                 verify(last !== undefined, "width " + w)
                 compare(last.x + last.tile.x + last.tile.width + grid.gap / 2, w, "width " + w)
             }
             grid.width = 460
         }
-        // at one width the shelf's tiles are the grid's, so they share a bake
         function test_shelf_tiles_are_the_grids() {
             for (const w of [0, 30, 320, 460, 640, 1500]) {
                 grid.width = w

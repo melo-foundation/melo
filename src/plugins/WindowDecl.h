@@ -4,16 +4,10 @@
 #include <QString>
 #include <QtGlobal>
 
-// A plugin window's manifest numbers: the range the shell accepts, and the
-// quantiser that snaps a requested size to the window's resize grid.
 namespace windowdecl {
 
-// The largest edge, in logical pixels, a declared size, minimum or step may
-// have. Keeps `want - base + step / 2` and the scaled sizes (x4) inside an int.
 constexpr int kMaxWindowEdge = 16384;
 
-// Empty when every size in a ui.windows[] entry is a whole pixel count in
-// 1..kMaxWindowEdge; a minimum or step may be absent or 0 (none). Otherwise what is wrong.
 inline QString error(const QJsonObject& decl) {
     const auto bad = [](const QJsonValue& v, bool optional) {
         if (optional && v.isUndefined()) return false;
@@ -30,37 +24,27 @@ inline QString error(const QJsonObject& decl) {
     if (decl.contains(QStringLiteral("shade"))
         && bad(decl.value(QStringLiteral("shade")).toObject().value(QStringLiteral("height")), false))
         return msg(QStringLiteral("shade.height"));
-    // minimums and steps: 0 is none
     const QJsonObject r = decl.value(QStringLiteral("resize")).toObject();
     for (const char* k : {"stepH", "stepW", "minHeight", "minWidth"})
         if (bad(r.value(QLatin1String(k)), true)) return msg(QStringLiteral("resize.") + QLatin1String(k), 0);
     return {};
 }
 
-// An axis's grid anchor and floor: the declared minimum if positive, else the
-// declared size. Shared so the quantiser and the size limits agree on the minimum.
 inline int axisBase(int minimum, int declared) {
     return qBound(1, minimum > 0 ? minimum : declared, kMaxWindowEdge);
 }
 
-// One axis. `free` is whether the manifest listed this axis in `axes`. Every
-// input is clamped to 1..kMaxWindowEdge, so a declaration that skipped error()
-// still yields a size in that range.
 inline int quantiseAxis(int req, int declared, bool free, int minimum, int step) {
-    if (!free) return qBound(1, declared, kMaxWindowEdge);   // the manifest pinned it
+    if (!free) return qBound(1, declared, kMaxWindowEdge);
     const int base = axisBase(minimum, declared);
     const int want = qBound(1, req, kMaxWindowEdge);
     step = qMin(step, kMaxWindowEdge);
     if (want <= base || step <= 0) return qMax(base, want);
-    // Nearest permitted, which is what a drag wants: the edge follows the
-    // pointer to the closer step rather than always the one behind it.
     const int k = (want - base + step / 2) / step;
     const int v = base + k * step;
-    return v > kMaxWindowEdge ? v - step : v;   // the last grid point inside the range
+    return v > kMaxWindowEdge ? v - step : v;
 }
 
-// The size nearest `req` that `decl`'s resize block permits (see
-// PluginWindowHost::quantiseSize). An `axes` value other than v/h/vh pins both.
 inline QSize quantiseSize(const QJsonObject& decl, const QSize& req) {
     const QJsonObject r = decl.value(QStringLiteral("resize")).toObject();
     const QString axes = r.value(QStringLiteral("axes")).toString();
@@ -74,4 +58,4 @@ inline QSize quantiseSize(const QJsonObject& decl, const QSize& req) {
                               r.value(QStringLiteral("stepH")).toInt()));
 }
 
-}   // namespace windowdecl
+}

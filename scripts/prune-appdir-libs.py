@@ -16,8 +16,6 @@ import sys
 
 appdir = sys.argv[1]
 libdir = os.path.join(appdir, "usr/lib")
-# extra roots: libs reached only via dlopen (no DT_NEEDED anywhere) —
-# e.g. libgstsoup dlopens libsoup-2.4
 extra_roots = [os.path.join(appdir, p) for p in sys.argv[2:]]
 
 
@@ -56,8 +54,6 @@ for f in sorted(os.listdir(libdir)):
     p = os.path.join(libdir, f)
     if not os.path.isfile(p) and not os.path.islink(p):
         continue
-    # keep a real file when its name OR any soname-symlink prefix survives
-    # (libfoo.so.1.2.3 stays because NEEDED libfoo.so.1 resolved to it)
     if f in keep or any(f.startswith(k) for k in keep):
         continue
     size = 0 if os.path.islink(p) else os.path.getsize(p)

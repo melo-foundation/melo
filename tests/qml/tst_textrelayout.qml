@@ -3,9 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// A label is never laid out again from inside its own layout: Qt 6.12 then reads lines the inner
-// layout cleared and crashes in QQuickTextPrivate::positionInlineImages.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner -import tests/qml/stubs -input tests/qml/tst_textrelayout.qml
 Item {
     id: root
     width: 400; height: 300
@@ -19,7 +16,6 @@ Item {
     TestCase {
         name: "TextRelayout"; when: windowShown
 
-        // set while a step runs: an elide switched then comes from inside the label's layout
         property bool inStep: false
         property int relaidInside: 0
         function watch(l) {
@@ -29,12 +25,9 @@ Item {
             t.elideModeChanged.connect(() => { if (inStep) ++relaidInside })
             return t
         }
-        // one change to the label's text or font; its layout runs before the change returns
         function step(f) { inStep = true; f(); inStep = false }
         function init() { relaidInside = 0; inStep = false }
 
-        // a hovered label scrolling a long title is handed one that fits, and back: the marquee
-        // follows a turn later, never from inside the label's layout
         function test_titleChangesUnderPointer() {
             const l = createTemporaryObject(rowLabel, root, { text: root.longTitle })
             const t = watch(l)
@@ -53,7 +46,6 @@ Item {
             compare(relaidInside, 0)
         }
 
-        // built under the pointer: it scrolls on the next pointer move
         function test_builtUnderPointer() {
             mouseMove(root, 30, 5)
             const l = createTemporaryObject(rowLabel, root, { text: root.longTitle })
@@ -63,7 +55,6 @@ Item {
             compare(relaidInside, 0)
         }
 
-        // the font grows and shrinks under the pointer
         function test_fontChangesUnderPointer() {
             const l = createTemporaryObject(rowLabel, root, { text: "Mid length title here" })
             watch(l)
@@ -78,7 +69,6 @@ Item {
             compare(relaidInside, 0)
         }
 
-        // a row resized step by step re-elides at each width in the same turn
         function test_reElidesLiveOnResize() {
             const l = createTemporaryObject(rowLabel, root, { text: "Mid length title here" })
             const t = watch(l)
@@ -90,7 +80,6 @@ Item {
             }
         }
 
-        // a hovered row widened until its title fits: the marquee ends a turn later
         function test_resizedUnderPointer() {
             const l = createTemporaryObject(rowLabel, root, { text: "Mid length title here" })
             const t = watch(l)

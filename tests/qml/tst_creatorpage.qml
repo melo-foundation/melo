@@ -2,9 +2,6 @@ import QtQuick
 import QtTest
 import "../../src/qml/components/creatorpage.js" as CP
 
-// The Channel view's model per kind of creator: which shelves show, in what
-// shape, what More opens, what Play takes. Shapes are creator/sections and
-// creator/tab replies as the sidecar gives them (Oasis, Erik Satie, Veritasium).
 Item {
     readonly property string oac: "UCUDVBtnOQi4c7E8jebpjc9Q"
     readonly property string topic: "UCmMUZbaYdNH0bEd1PAlAqsA"
@@ -60,7 +57,6 @@ Item {
             compare(p.sections[0].title, "Top songs")
         }
 
-        // a top song carries what its row shows; the playlist fills duration and album
         function test_top_song_row_fields() {
             const p = CP.pageFor(oasis, oasisSections)
             const a = p.sections[0].items[0]
@@ -79,7 +75,33 @@ Item {
             compare(filled[1].duration, 0)
         }
 
-        // the header's second line prefers the About panel; the longer description wins
+        function test_shown_names_change_items_once() {
+            const p = CP.pageFor(oasis, oasisSections)
+            const sections = p.sections
+            sections[0].items[1] = CP.itemOf(track("b", { title: "Wonderwall", shownTitle: "ワンダーウォール" }), "Oasis")
+            compare(sections[0].items[1].title, "ワンダーウォール")
+            const places = CP.showIn(sections, { id: "b", shownTitle: "Wandawooru", shownArtist: "Oasis" }, "Oasis")
+            compare(places.length, 1)
+            compare(places[0].section, sections[0])
+            compare(places[0].at, 1)
+            compare(places[0].item.title, "Wandawooru")
+            compare(places[0].item.byline, "Oasis")
+            compare(places[0].item.track.title, "Wonderwall", "the track keeps its own names")
+            compare(places[0].item.track.shownTitle, "Wandawooru")
+            verify(sections[0].items[1] === places[0].item)
+            compare(CP.rowOf(places[0].item, 1).title, "Wandawooru")
+            sections[3].items.push(track("b"))
+            const again = CP.showIn(sections, { id: "b", shownTitle: "Twice", shownArtist: "" }, "Oasis")
+            compare(again.map((x) => x.section.key + ":" + x.at), ["videos:1"])
+            compare(again[0].item.title, "Twice")
+            compare(sections[0].items[1].title, "Wandawooru")
+            compare(again[0].item.track.shownTitle, "Twice")
+            compare(again[0].item.track.title, "T b")
+            compare(again[0].item.byline, "Oasis", "an empty artist falls back to the track's artists")
+            compare(CP.showIn(sections, { id: "nope", shownTitle: "N", shownArtist: "" }, "Oasis").length, 0)
+            compare(CP.showIn([{ key: "albums", items: [release("1", "Album", 2025)] }], { id: "b", shownTitle: "N", shownArtist: "" }, "Oasis").length, 0)
+        }
+
         function test_header_stats_and_description() {
             const h = CP.header(Object.assign({}, oasis, { views: "1,000 views", videos: "9 videos", verified: true, oac: true }))
             compare(h.verified, true)
@@ -94,7 +116,6 @@ Item {
             compare(CP.linkUrl("http://x.y"), "http://x.y")
         }
 
-        // how much of a shelf the page shows, per layout
         function test_shown_counts_per_layout() {
             const many = { layout: "cards", items: CP.placeholders(20), more: { kind: "tab" } }
             const songs = { layout: "rows", items: CP.placeholders(20), more: { kind: "playlist" } }
@@ -115,7 +136,6 @@ Item {
             compare(CP.placeholderCount(songs, 7, "grid"), 5)
         }
 
-        // a channel's links: its @handle, else its id; an artist's YouTube Music page too
         function test_channel_links() {
             compare(CP.channelUrl(oasis), "https://www.youtube.com/@oasisinetofficial")
             compare(CP.channelUrl({ id: "UCHnyfMqiRRG1u-2MsSQLbXA" }), "https://www.youtube.com/channel/UCHnyfMqiRRG1u-2MsSQLbXA")
@@ -195,7 +215,6 @@ Item {
             ])
             compare(p.kind, "topic")
             compare(keys(p.sections), ["topSongs", "live"])
-            // no channel tabs: the live shelf has nowhere to go
             compare(p.sections[1].more, null)
             compare(CP.header(satie).meta, "Artist · Topic · 88.3K subscribers")
             compare(CP.channelRef(satie).id, "UCUROzjdfvV996Ow-GqUGsUw")
@@ -212,7 +231,6 @@ Item {
         function test_plain_channel_shows_its_tabs() {
             const ver = { id: "UCHnyfMqiRRG1u-2MsSQLbXA", kind: "channel", name: "Veritasium", handle: "@veritasium",
                           subscribers: "21.4M subscribers", audience: "", tabs: ["videos", "shorts", "playlists"] }
-            // YouTube Music's thin profile shelf is not used
             const p = CP.pageFor(ver, [{ key: "videos", title: "Videos", items: [track("x")] }])
             compare(keys(p.sections), ["latest", "popular", "playlists"])
             compare(p.tabs, ["latest", "popular", "playlists"])
@@ -248,7 +266,6 @@ Item {
             const page = { sorts: [{ label: "Latest", token: "t0", selected: true }, { label: "Popular", token: "t1", selected: false },
                                    { label: "Oldest", token: "t2", selected: false }] }
             compare(CP.sortToken(page, "popular"), "t1")
-            // another locale: the second chip
             const de = { sorts: [{ label: "Neueste", token: "a", selected: true }, { label: "Beliebt", token: "b", selected: false }] }
             compare(CP.sortToken(de, "popular"), "b")
             compare(CP.sortToken(page, ""), "")
@@ -276,7 +293,6 @@ Item {
             compare(m.count, 2)
             compare(m.get(1).title, "T b")
             verify(!m.get(1).placeholder)
-            // appended after what is there
             CP.applyRows(m, CP.itemsOf([track("c")], "Oasis"), 2)
             compare(m.count, 3)
             compare(m.get(2).idx, 2)

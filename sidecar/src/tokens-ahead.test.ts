@@ -9,7 +9,7 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock("./potoken", () => ({
   libraryTokensWanted: () => h.low,
-  setTokensAhead: (ids: string[]) => { h.set = ids; },
+  setTokensAhead: (ids: string[], library: string[] = []) => { h.set = [...new Set([...ids, ...library])]; },
 }));
 vi.mock("./library", () => ({
   getLibrary: () => ({ tracks: h.tracks, playlists: [] }),

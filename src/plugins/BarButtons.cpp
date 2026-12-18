@@ -1,10 +1,9 @@
 #include "BarButtons.h"
+#include "PluginJsGuard.h"
 
 #include <QVariantMap>
 
 QString BarButtons::keyOf(const QString& pluginId, const QString& id) {
-    // The plugin id cannot contain a slash (captionSafe), so this cannot be
-    // ambiguous between "a/b" + "c" and "a" + "b/c".
     return pluginId + QLatin1Char('/') + id;
 }
 
@@ -25,22 +24,21 @@ bool BarButtons::isHidden(const QString& pluginId, const QString& id) const {
 }
 
 void BarButtons::setHidden(const QString& pluginId, const QString& id, bool on) {
+    if (meloRefuseFromPlugin("BarButtons.setHidden")) return;
     const QString k = keyOf(pluginId, id);
-    if (hidden_.contains(k) == on) return;      // a hide that changes nothing
+    if (hidden_.contains(k) == on) return;
     if (on) hidden_.insert(k); else hidden_.remove(k);
     bump();
 }
 
 QStringList BarButtons::hiddenKeys() const {
     QStringList out(hidden_.cbegin(), hidden_.cend());
-    out.sort();                                  // stable in the settings file
+    out.sort();
     return out;
 }
 
 void BarButtons::setHiddenKeys(const QStringList& keys) {
-    // Not filtered by what is currently offered: a hide for a plugin that is
-    // off has to survive, or turning that plugin back on returns a button the
-    // user removed.
+    if (meloRefuseFromPlugin("BarButtons.setHiddenKeys")) return;
     hidden_ = QSet<QString>(keys.cbegin(), keys.cend());
     bump();
 }

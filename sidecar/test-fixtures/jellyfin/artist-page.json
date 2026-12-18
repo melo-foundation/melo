@@ -1,0 +1,1320 @@
+{
+ "version": "Jellyfin 12.4.0",
+ "query": "Light",
+ "artistId": "fee7b3ec28b9ebe51f382f5a2dd563cc",
+ "albumId": "d751c7b3b4d0299a73b5aecfed126fe8",
+ "calls": [
+  {
+   "path": "/Items",
+   "query": {
+    "searchTerm": "Light",
+    "IncludeItemTypes": "Audio",
+    "Recursive": "true",
+    "Limit": "50",
+    "StartIndex": "0",
+    "Fields": "MediaSources,ProviderIds"
+   },
+   "body": {
+    "Items": [
+     {
+      "Name": "First Light",
+      "ServerId": "17c91f8c08f241c09729853846d2aead",
+      "Id": "e9b11185f4222c1fbc4487e90c30b930",
+      "HasLyrics": false,
+      "Container": "flac",
+      "PremiereDate": "2026-01-01T00:00:00.0000000Z",
+      "MediaSources": [
+       {
+        "Protocol": "File",
+        "Id": "e9b11185f4222c1fbc4487e90c30b930",
+        "Path": "/music/Melo Test Band/Harness/01 First Light.flac",
+        "Type": "Default",
+        "Container": "flac",
+        "Size": 3029890,
+        "Name": "01 First Light",
+        "IsRemote": false,
+        "ETag": "8f05ac282d7975d0771ac5a95355e5d2",
+        "RunTimeTicks": 400000000,
+        "ReadAtNativeFramerate": false,
+        "IgnoreDts": false,
+        "IgnoreIndex": false,
+        "GenPtsInput": false,
+        "SupportsTranscoding": true,
+        "SupportsDirectStream": true,
+        "SupportsDirectPlay": true,
+        "IsInfiniteStream": false,
+        "UseMostCompatibleTranscodingProfile": false,
+        "RequiresOpening": false,
+        "RequiresClosing": false,
+        "RequiresLooping": false,
+        "SupportsProbing": true,
+        "MediaStreams": [
+         {
+          "Codec": "flac",
+          "TimeBase": "1/44100",
+          "VideoRange": "Unknown",
+          "VideoRangeType": "Unknown",
+          "AudioSpatialFormat": "None",
+          "LocalizedDefault": "Default",
+          "LocalizedExternal": "External",
+          "LocalizedOriginal": "Original",
+          "DisplayTitle": "FLAC - Stereo",
+          "IsInterlaced": false,
+          "ChannelLayout": "stereo",
+          "BitRate": 605978,
+          "BitDepth": 16,
+          "Channels": 2,
+          "SampleRate": 44100,
+          "IsDefault": false,
+          "IsForced": false,
+          "IsHearingImpaired": false,
+          "IsOriginal": false,
+          "Type": "Audio",
+          "Index": 0,
+          "IsExternal": false,
+          "IsTextSubtitleStream": false,
+          "SupportsExternalStream": false
+         },
+         {
+          "Codec": "mjpeg",
+          "ColorSpace": "bt470bg",
+          "Comment": "Cover (front)",
+          "TimeBase": "1/90000",
+          "VideoRange": "Unknown",
+          "VideoRangeType": "Unknown",
+          "AudioSpatialFormat": "None",
+          "IsInterlaced": false,
+          "BitDepth": 8,
+          "IsDefault": false,
+          "IsForced": false,
+          "IsHearingImpaired": false,
+          "IsOriginal": false,
+          "Height": 300,
+          "Width": 300,
+          "RealFrameRate": 90000,
+          "ReferenceFrameRate": 90000,
+          "Profile": "Baseline",
+          "Type": "EmbeddedImage",
+          "AspectRatio": "1:1",
+          "Index": 1,
+          "IsExternal": false,
+          "IsTextSubtitleStream": false,
+          "SupportsExternalStream": false,
+          "PixelFormat": "yuvj420p",
+          "Level": -99,
+          "IsAnamorphic": false
+         }
+        ],
+        "MediaAttachments": [],
+        "Formats": [],
+        "Bitrate": 605978,
+        "RequiredHttpHeaders": {},
+        "TranscodingSubProtocol": "http",
+        "DefaultAudioStreamIndex": 0,
+        "HasSegments": false
+       }
+      ],
+      "ChannelId": null,
+      "RunTimeTicks": 400000000,
+      "ProductionYear": 2026,
+      "IndexNumber": 1,
+      "ProviderIds": {
+       "MusicBrainzRecording": "8f3471b5-7e6a-48da-86a9-c1c07a0f47ae"
+      },
+      "IsFolder": false,
+      "Type": "Audio",
+      "UserData": {
+       "PlaybackPositionTicks": 0,
+       "PlayCount": 0,
+       "IsFavorite": false,
+       "Played": false,
+       "Key": "01 First Light",
+       "ItemId": "e9b11185f4222c1fbc4487e90c30b930"
+      },
+      "Artists": [
+       "Melo Test Band"
+      ],
+      "ArtistItems": [
+       {
+        "Name": "Melo Test Band",
+        "Id": "fee7b3ec28b9ebe51f382f5a2dd563cc"
+       }
+      ],
+      "Album": "Harness",
+      "AlbumId": "f78f8a29b8fbd5000ab6028786020ca1",
+      "AlbumPrimaryImageTag": "fa77ac87d123e7eef34d574462404698",
+      "AlbumArtist": "Melo Test Band",
+      "AlbumArtists": [
+       {
+        "Name": "Melo Test Band",
+        "Id": "fee7b3ec28b9ebe51f382f5a2dd563cc"
+       }
+      ],
+      "ImageTags": {
+       "Primary": "e2f2f651b3b6e98b7896d9659d7bd4c7"
+      },
+      "BackdropImageTags": [],
+      "ImageBlurHashes": {
+       "Primary": {
+        "e2f2f651b3b6e98b7896d9659d7bd4c7": "e25?}zpMfQpMfQpMfkfQfkfQfQfQfQfQfQpMfkfQfkfQfQfQfQfQfQ",
+        "fa77ac87d123e7eef34d574462404698": "e25?}zpMfQpMfQpMfkfQfkfQfQfQfQfQfQpMfkfQfkfQfQfQfQfQfQ"
+       }
+      },
+      "LocationType": "FileSystem",
+      "MediaType": "Audio",
+      "NormalizationGain": -4
+     }
+    ],
+    "TotalRecordCount": 1,
+    "StartIndex": 0
+   }
+  },
+  {
+   "path": "/Items",
+   "query": {
+    "Ids": "fee7b3ec28b9ebe51f382f5a2dd563cc",
+    "Fields": "Overview,ProviderIds"
+   },
+   "body": {
+    "Items": [
+     {
+      "Name": "Melo Test Band",
+      "ServerId": "17c91f8c08f241c09729853846d2aead",
+      "Id": "fee7b3ec28b9ebe51f382f5a2dd563cc",
+      "ChannelId": null,
+      "RunTimeTicks": 0,
+      "ProviderIds": {},
+      "IsFolder": true,
+      "Type": "MusicArtist",
+      "UserData": {
+       "PlaybackPositionTicks": 0,
+       "PlayCount": 0,
+       "IsFavorite": false,
+       "Played": false,
+       "Key": "Artist-Melo Test Band",
+       "ItemId": "fee7b3ec28b9ebe51f382f5a2dd563cc"
+      },
+      "ImageTags": {},
+      "BackdropImageTags": [],
+      "ImageBlurHashes": {},
+      "LocationType": "FileSystem",
+      "MediaType": "Unknown"
+     }
+    ],
+    "TotalRecordCount": 1,
+    "StartIndex": 0
+   }
+  },
+  {
+   "path": "/Items",
+   "query": {
+    "ArtistIds": "fee7b3ec28b9ebe51f382f5a2dd563cc",
+    "IncludeItemTypes": "Audio",
+    "Recursive": "true",
+    "SortBy": "PlayCount,SortName",
+    "SortOrder": "Descending",
+    "Limit": "20",
+    "Fields": "MediaSources,ProviderIds"
+   },
+   "body": {
+    "Items": [
+     {
+      "Name": "Glass Harp",
+      "ServerId": "17c91f8c08f241c09729853846d2aead",
+      "Id": "48895e468d8bba7e120c6a127d6a5863",
+      "HasLyrics": false,
+      "Container": "mov,mp4,m4a,3gp,3g2,mj2",
+      "PremiereDate": "2026-01-01T00:00:00.0000000Z",
+      "MediaSources": [
+       {
+        "Protocol": "File",
+        "Id": "48895e468d8bba7e120c6a127d6a5863",
+        "Path": "/music/Melo Test Band/Harness/05 Glass Harp.m4a",
+        "Type": "Default",
+        "Container": "m4a",
+        "Size": 2847631,
+        "Name": "05 Glass Harp",
+        "IsRemote": false,
+        "ETag": "0e2dc2e7a3cbb310435f5e941f5faee0",
+        "RunTimeTicks": 400000000,
+        "ReadAtNativeFramerate": false,
+        "IgnoreDts": false,
+        "IgnoreIndex": false,
+        "GenPtsInput": false,
+        "SupportsTranscoding": true,
+        "SupportsDirectStream": true,
+        "SupportsDirectPlay": true,
+        "IsInfiniteStream": false,
+        "UseMostCompatibleTranscodingProfile": false,
+        "RequiresOpening": false,
+        "RequiresClosing": false,
+        "RequiresLooping": false,
+        "SupportsProbing": true,
+        "MediaStreams": [
+         {
+          "Codec": "alac",
+          "CodecTag": "alac",
+          "Language": "und",
+          "TimeBase": "1/44100",
+          "VideoRange": "Unknown",
+          "VideoRangeType": "Unknown",
+          "AudioSpatialFormat": "None",
+          "LocalizedDefault": "Default",
+          "LocalizedExternal": "External",
+          "LocalizedLanguage": "Undetermined",
+          "LocalizedOriginal": "Original",
+          "DisplayTitle": "ALAC - Stereo - Default",
+          "IsInterlaced": false,
+          "ChannelLayout": "stereo",
+          "BitRate": 568551,
+          "BitDepth": 16,
+          "Channels": 2,
+          "SampleRate": 44100,
+          "IsDefault": true,
+          "IsForced": false,
+          "IsHearingImpaired": false,
+          "IsOriginal": false,
+          "Type": "Audio",
+          "Index": 0,
+          "IsExternal": false,
+          "IsTextSubtitleStream": false,
+          "SupportsExternalStream": false
+         },
+         {
+          "Codec": "mjpeg",
+          "ColorSpace": "bt470bg",
+          "TimeBase": "1/90000",
+          "VideoRange": "Unknown",
+          "VideoRangeType": "Unknown",
+          "AudioSpatialFormat": "None",
+          "IsInterlaced": false,
+          "BitDepth": 8,
+          "IsDefault": false,
+          "IsForced": false,
+          "IsHearingImpaired": false,
+          "IsOriginal": false,
+          "Height": 300,
+          "Width": 300,
+          "RealFrameRate": 90000,
+          "ReferenceFrameRate": 90000,
+          "Profile": "Baseline",
+          "Type": "EmbeddedImage",
+          "AspectRatio": "1:1",
+          "Index": 1,
+          "IsExternal": false,
+          "IsTextSubtitleStream": false,
+          "SupportsExternalStream": false,
+          "PixelFormat": "yuvj420p",
+          "Level": -99,
+          "IsAnamorphic": false
+         }
+        ],
+        "MediaAttachments": [],
+        "Formats": [],
+        "Bitrate": 569526,
+        "RequiredHttpHeaders": {},
+        "TranscodingSubProtocol": "http",
+        "DefaultAudioStreamIndex": 0,
+        "HasSegments": false
+       }
+      ],
+      "ChannelId": null,
+      "RunTimeTicks": 400000000,
+      "ProductionYear": 2026,
+      "IndexNumber": 5,
+      "ProviderIds": {},
+      "IsFolder": false,
+      "Type": "Audio",
+      "UserData": {
+       "PlaybackPositionTicks": 0,
+       "PlayCount": 0,
+       "IsFavorite": false,
+       "Played": false,
+       "Key": "05 Glass Harp",
+       "ItemId": "48895e468d8bba7e120c6a127d6a5863"
+      },
+      "Artists": [
+       "Melo Test Band"
+      ],
+      "ArtistItems": [
+       {
+        "Name": "Melo Test Band",
+        "Id": "fee7b3ec28b9ebe51f382f5a2dd563cc"
+       }
+      ],
+      "Album": "Harness",
+      "AlbumId": "f78f8a29b8fbd5000ab6028786020ca1",
+      "AlbumPrimaryImageTag": "fa77ac87d123e7eef34d574462404698",
+      "AlbumArtist": "Melo Test Band",
+      "AlbumArtists": [
+       {
+        "Name": "Melo Test Band",
+        "Id": "fee7b3ec28b9ebe51f382f5a2dd563cc"
+       }
+      ],
+      "ImageTags": {
+       "Primary": "88b703f72d39a69d19482920c797792d"
+      },
+      "BackdropImageTags": [],
+      "ImageBlurHashes": {
+       "Primary": {
+        "88b703f72d39a69d19482920c797792d": "e25?}zpMfQpMfQpMfkfQfkfQfQfQfQfQfQpMfkfQfkfQfQfQfQfQfQ",
+        "fa77ac87d123e7eef34d574462404698": "e25?}zpMfQpMfQpMfkfQfkfQfQfQfQfQfQpMfkfQfkfQfQfQfQfQfQ"
+       }
+      },
+      "LocationType": "FileSystem",
+      "MediaType": "Audio",
+      "NormalizationGain": 1
+     },
+     {
+      "Name": "Low Tide",
+      "ServerId": "17c91f8c08f241c09729853846d2aead",
+      "Id": "7fbb9478ccfb7d3f1a19555f6ddce6b2",
+      "HasLyrics": false,
+      "Container": "ogg",
+      "PremiereDate": "2026-01-01T00:00:00.0000000Z",
+      "MediaSources": [
+       {
+        "Protocol": "File",
+        "Id": "7fbb9478ccfb7d3f1a19555f6ddce6b2",
+        "Path": "/music/Melo Test Band/Harness/04 Low Tide.opus",
+        "Type": "Default",
+        "Container": "ogg",
+        "Size": 439905,
+        "Name": "04 Low Tide",
+        "IsRemote": false,
+        "ETag": "ff242366e498079ee6ac7a4ddc336768",
+        "RunTimeTicks": 400065000,
+        "ReadAtNativeFramerate": false,
+        "IgnoreDts": false,
+        "IgnoreIndex": false,
+        "GenPtsInput": false,
+        "SupportsTranscoding": true,
+        "SupportsDirectStream": true,
+        "SupportsDirectPlay": true,
+        "IsInfiniteStream": false,
+        "UseMostCompatibleTranscodingProfile": false,
+        "RequiresOpening": false,
+        "RequiresClosing": false,
+        "RequiresLooping": false,
+        "SupportsProbing": true,
+        "MediaStreams": [
+         {
+          "Codec": "opus",
+          "TimeBase": "1/48000",
+          "Title": "Low Tide",
+          "VideoRange": "Unknown",
+          "VideoRangeType": "Unknown",
+          "AudioSpatialFormat": "None",
+          "LocalizedDefault": "Default",
+          "LocalizedExternal": "External",
+          "LocalizedOriginal": "Original",
+          "DisplayTitle": "Low Tide - OPUS - Stereo",
+          "IsInterlaced": false,
+          "ChannelLayout": "stereo",
+          "BitRate": 87966,
+          "Channels": 2,
+          "SampleRate": 48000,
+          "IsDefault": false,
+          "IsForced": false,
+          "IsHearingImpaired": false,
+          "IsOriginal": false,
+          "Type": "Audio",
+          "Index": 0,
+          "IsExternal": false,
+          "IsTextSubtitleStream": false,
+          "SupportsExternalStream": false
+         }
+        ],
+        "MediaAttachments": [],
+        "Formats": [],
+        "Bitrate": 87966,
+        "RequiredHttpHeaders": {},
+        "TranscodingSubProtocol": "http",
+        "DefaultAudioStreamIndex": 0,
+        "HasSegments": false
+       }
+      ],
+      "ChannelId": null,
+      "RunTimeTicks": 400065000,
+      "ProductionYear": 2026,
+      "IndexNumber": 4,
+      "ProviderIds": {},
+      "IsFolder": false,
+      "Type": "Audio",
+      "UserData": {
+       "PlaybackPositionTicks": 0,
+       "PlayCount": 0,
+       "IsFavorite": false,
+       "Played": false,
+       "Key": "04 Low Tide",
+       "ItemId": "7fbb9478ccfb7d3f1a19555f6ddce6b2"
+      },
+      "Artists": [
+       "Melo Test Band"
+      ],
+      "ArtistItems": [
+       {
+        "Name": "Melo Test Band",
+        "Id": "fee7b3ec28b9ebe51f382f5a2dd563cc"
+       }
+      ],
+      "Album": "Harness",
+      "AlbumId": "f78f8a29b8fbd5000ab6028786020ca1",
+      "AlbumPrimaryImageTag": "fa77ac87d123e7eef34d574462404698",
+      "AlbumArtist": "Melo Test Band",
+      "AlbumArtists": [
+       {
+        "Name": "Melo Test Band",
+        "Id": "fee7b3ec28b9ebe51f382f5a2dd563cc"
+       }
+      ],
+      "ImageTags": {},
+      "BackdropImageTags": [],
+      "ImageBlurHashes": {
+       "Primary": {
+        "fa77ac87d123e7eef34d574462404698": "e25?}zpMfQpMfQpMfkfQfkfQfQfQfQfQfQpMfkfQfkfQfQfQfQfQfQ"
+       }
+      },
+      "LocationType": "FileSystem",
+      "MediaType": "Audio",
+      "NormalizationGain": 5.2
+     },
+     {
+      "Name": "Paper Kite",
+      "ServerId": "17c91f8c08f241c09729853846d2aead",
+      "Id": "5aaa57f548e8b7d304e86c8e66ea7747",
+      "HasLyrics": false,
+      "Container": "mov,mp4,m4a,3gp,3g2,mj2",
+      "PremiereDate": "2026-01-01T00:00:00.0000000Z",
+      "MediaSources": [
+       {
+        "Protocol": "File",
+        "Id": "5aaa57f548e8b7d304e86c8e66ea7747",
+        "Path": "/music/Melo Test Band/Harness/03 Paper Kite.m4a",
+        "Type": "Default",
+        "Container": "m4a",
+        "Size": 1303433,
+        "Name": "03 Paper Kite",
+        "IsRemote": false,
+        "ETag": "432d97ee7c0fde1d5f9d20c69e4558e5",
+        "RunTimeTicks": 400000000,
+        "ReadAtNativeFramerate": false,
+        "IgnoreDts": false,
+        "IgnoreIndex": false,
+        "GenPtsInput": false,
+        "SupportsTranscoding": true,
+        "SupportsDirectStream": true,
+        "SupportsDirectPlay": true,
+        "IsInfiniteStream": false,
+        "UseMostCompatibleTranscodingProfile": false,
+        "RequiresOpening": false,
+        "RequiresClosing": false,
+        "RequiresLooping": false,
+        "SupportsProbing": true,
+        "MediaStreams": [
+         {
+          "Codec": "aac",
+          "CodecTag": "mp4a",
+          "Language": "und",
+          "TimeBase": "1/48000",
+          "VideoRange": "Unknown",
+          "VideoRangeType": "Unknown",
+          "AudioSpatialFormat": "None",
+          "LocalizedDefault": "Default",
+          "LocalizedExternal": "External",
+          "LocalizedLanguage": "Undetermined",
+          "LocalizedOriginal": "Original",
+          "DisplayTitle": "AAC - Stereo - Default",
+          "IsInterlaced": false,
+          "ChannelLayout": "stereo",
+          "BitRate": 258406,
+          "Channels": 2,
+          "SampleRate": 48000,
+          "IsDefault": true,
+          "IsForced": false,
+          "IsHearingImpaired": false,
+          "IsOriginal": false,
+          "Profile": "LC",
+          "Type": "Audio",
+          "Index": 0,
+          "IsExternal": false,
+          "IsTextSubtitleStream": false,
+          "SupportsExternalStream": false
+         },
+         {
+          "Codec": "mjpeg",
+          "ColorSpace": "bt470bg",
+          "TimeBase": "1/90000",
+          "VideoRange": "Unknown",
+          "VideoRangeType": "Unknown",
+          "AudioSpatialFormat": "None",
+          "IsInterlaced": false,
+          "BitDepth": 8,
+          "IsDefault": false,
+          "IsForced": false,
+          "IsHearingImpaired": false,
+          "IsOriginal": false,
+          "Height": 300,
+          "Width": 300,
+          "RealFrameRate": 90000,
+          "ReferenceFrameRate": 90000,
+          "Profile": "Baseline",
+          "Type": "EmbeddedImage",
+          "AspectRatio": "1:1",
+          "Index": 1,
+          "IsExternal": false,
+          "IsTextSubtitleStream": false,
+          "SupportsExternalStream": false,
+          "PixelFormat": "yuvj420p",
+          "Level": -99,
+          "IsAnamorphic": false
+         }
+        ],
+        "MediaAttachments": [],
+        "Formats": [],
+        "Bitrate": 260686,
+        "RequiredHttpHeaders": {},
+        "TranscodingSubProtocol": "http",
+        "DefaultAudioStreamIndex": 0,
+        "HasSegments": false
+       }
+      ],
+      "ChannelId": null,
+      "RunTimeTicks": 400000000,
+      "ProductionYear": 2026,
+      "IndexNumber": 3,
+      "ProviderIds": {},
+      "IsFolder": false,
+      "Type": "Audio",
+      "UserData": {
+       "PlaybackPositionTicks": 0,
+       "PlayCount": 0,
+       "IsFavorite": false,
+       "Played": false,
+       "Key": "03 Paper Kite",
+       "ItemId": "5aaa57f548e8b7d304e86c8e66ea7747"
+      },
+      "Artists": [
+       "Melo Test Band"
+      ],
+      "ArtistItems": [
+       {
+        "Name": "Melo Test Band",
+        "Id": "fee7b3ec28b9ebe51f382f5a2dd563cc"
+       }
+      ],
+      "Album": "Harness",
+      "AlbumId": "f78f8a29b8fbd5000ab6028786020ca1",
+      "AlbumPrimaryImageTag": "fa77ac87d123e7eef34d574462404698",
+      "AlbumArtist": "Melo Test Band",
+      "AlbumArtists": [
+       {
+        "Name": "Melo Test Band",
+        "Id": "fee7b3ec28b9ebe51f382f5a2dd563cc"
+       }
+      ],
+      "ImageTags": {
+       "Primary": "faf948bcfa2abdf451fd6efbc60dfe38"
+      },
+      "BackdropImageTags": [],
+      "ImageBlurHashes": {
+       "Primary": {
+        "faf948bcfa2abdf451fd6efbc60dfe38": "e25?}zpMfQpMfQpMfkfQfkfQfQfQfQfQfQpMfkfQfkfQfQfQfQfQfQ",
+        "fa77ac87d123e7eef34d574462404698": "e25?}zpMfQpMfQpMfkfQfkfQfQfQfQfQfQpMfkfQfkfQfQfQfQfQfQ"
+       }
+      },
+      "LocationType": "FileSystem",
+      "MediaType": "Audio",
+      "NormalizationGain": -0.8
+     },
+     {
+      "Name": "Thin Air",
+      "ServerId": "17c91f8c08f241c09729853846d2aead",
+      "Id": "d1a86cea67d36938b19e27c4f359bdc4",
+      "HasLyrics": false,
+      "Container": "mpc8",
+      "PremiereDate": "2026-01-01T00:00:00.0000000Z",
+      "MediaSources": [
+       {
+        "Protocol": "File",
+        "Id": "d1a86cea67d36938b19e27c4f359bdc4",
+        "Path": "/music/Melo Test Band/Odd Formats/02 Thin Air.mpc",
+        "Type": "Default",
+        "Container": "mpc8",
+        "Size": 464829,
+        "Name": "02 Thin Air",
+        "IsRemote": false,
+        "ETag": "9f1fe94921f83daee2798cf5048173b4",
+        "RunTimeTicks": 384522450,
+        "ReadAtNativeFramerate": false,
+        "IgnoreDts": false,
+        "IgnoreIndex": false,
+        "GenPtsInput": false,
+        "SupportsTranscoding": true,
+        "SupportsDirectStream": true,
+        "SupportsDirectPlay": true,
+        "IsInfiniteStream": false,
+        "UseMostCompatibleTranscodingProfile": false,
+        "RequiresOpening": false,
+        "RequiresClosing": false,
+        "RequiresLooping": false,
+        "SupportsProbing": true,
+        "MediaStreams": [
+         {
+          "Codec": "musepack8",
+          "TimeBase": "2048/1225",
+          "VideoRange": "Unknown",
+          "VideoRangeType": "Unknown",
+          "AudioSpatialFormat": "None",
+          "LocalizedDefault": "Default",
+          "LocalizedExternal": "External",
+          "LocalizedOriginal": "Original",
+          "DisplayTitle": "MUSEPACK8 - Stereo",
+          "IsInterlaced": false,
+          "ChannelLayout": "stereo",
+          "BitRate": 96707,
+          "Channels": 2,
+          "SampleRate": 44100,
+          "IsDefault": false,
+          "IsForced": false,
+          "IsHearingImpaired": false,
+          "IsOriginal": false,
+          "Type": "Audio",
+          "Index": 0,
+          "IsExternal": false,
+          "IsTextSubtitleStream": false,
+          "SupportsExternalStream": false
+         }
+        ],
+        "MediaAttachments": [],
+        "Formats": [],
+        "Bitrate": 96707,
+        "RequiredHttpHeaders": {},
+        "TranscodingSubProtocol": "http",
+        "DefaultAudioStreamIndex": 0,
+        "HasSegments": false
+       }
+      ],
+      "ChannelId": null,
+      "RunTimeTicks": 384522450,
+      "ProductionYear": 2026,
+      "IndexNumber": 2,
+      "ProviderIds": {},
+      "IsFolder": false,
+      "Type": "Audio",
+      "UserData": {
+       "PlaybackPositionTicks": 0,
+       "PlayCount": 0,
+       "IsFavorite": false,
+       "Played": false,
+       "Key": "02 Thin Air",
+       "ItemId": "d1a86cea67d36938b19e27c4f359bdc4"
+      },
+      "Artists": [
+       "Melo Test Band"
+      ],
+      "ArtistItems": [
+       {
+        "Name": "Melo Test Band",
+        "Id": "fee7b3ec28b9ebe51f382f5a2dd563cc"
+       }
+      ],
+      "Album": "Odd Formats",
+      "AlbumId": "d751c7b3b4d0299a73b5aecfed126fe8",
+      "AlbumArtist": "Melo Test Band",
+      "AlbumArtists": [
+       {
+        "Name": "Melo Test Band",
+        "Id": "fee7b3ec28b9ebe51f382f5a2dd563cc"
+       }
+      ],
+      "ImageTags": {},
+      "BackdropImageTags": [],
+      "ImageBlurHashes": {},
+      "LocationType": "FileSystem",
+      "MediaType": "Audio",
+      "NormalizationGain": 1.2999992
+     },
+     {
+      "Name": "Copper Wire",
+      "ServerId": "17c91f8c08f241c09729853846d2aead",
+      "Id": "2b64fa10554ade71ab3119fdac6dae70",
+      "HasLyrics": false,
+      "Container": "mp3",
+      "PremiereDate": "0001-01-01T00:00:00.0000000Z",
+      "MediaSources": [
+       {
+        "Protocol": "File",
+        "Id": "2b64fa10554ade71ab3119fdac6dae70",
+        "Path": "/music/Melo Test Band/Harness/02 Copper Wire.mp3",
+        "Type": "Default",
+        "Container": "mp3",
+        "Size": 1606572,
+        "Name": "02 Copper Wire",
+        "IsRemote": false,
+        "ETag": "fb378ab7241bcf2665c5ac9ffa3da30f",
+        "RunTimeTicks": 400000000,
+        "ReadAtNativeFramerate": false,
+        "IgnoreDts": false,
+        "IgnoreIndex": false,
+        "GenPtsInput": false,
+        "SupportsTranscoding": true,
+        "SupportsDirectStream": true,
+        "SupportsDirectPlay": true,
+        "IsInfiniteStream": false,
+        "UseMostCompatibleTranscodingProfile": false,
+        "RequiresOpening": false,
+        "RequiresClosing": false,
+        "RequiresLooping": false,
+        "SupportsProbing": true,
+        "MediaStreams": [
+         {
+          "Codec": "mp3",
+          "TimeBase": "1/14112000",
+          "VideoRange": "Unknown",
+          "VideoRangeType": "Unknown",
+          "AudioSpatialFormat": "None",
+          "LocalizedDefault": "Default",
+          "LocalizedExternal": "External",
+          "LocalizedOriginal": "Original",
+          "DisplayTitle": "MP3 - Stereo",
+          "IsInterlaced": false,
+          "ChannelLayout": "stereo",
+          "BitRate": 320000,
+          "Channels": 2,
+          "SampleRate": 44100,
+          "IsDefault": false,
+          "IsForced": false,
+          "IsHearingImpaired": false,
+          "IsOriginal": false,
+          "Type": "Audio",
+          "Index": 0,
+          "IsExternal": false,
+          "IsTextSubtitleStream": false,
+          "SupportsExternalStream": false
+         },
+         {
+          "Codec": "mjpeg",
+          "ColorSpace": "bt470bg",
+          "Comment": "Cover (front)",
+          "TimeBase": "1/90000",
+          "VideoRange": "Unknown",
+          "VideoRangeType": "Unknown",
+          "AudioSpatialFormat": "None",
+          "IsInterlaced": false,
+          "BitDepth": 8,
+          "IsDefault": false,
+          "IsForced": false,
+          "IsHearingImpaired": false,
+          "IsOriginal": false,
+          "Height": 300,
+          "Width": 300,
+          "RealFrameRate": 90000,
+          "ReferenceFrameRate": 90000,
+          "Profile": "Baseline",
+          "Type": "EmbeddedImage",
+          "AspectRatio": "1:1",
+          "Index": 1,
+          "IsExternal": false,
+          "IsTextSubtitleStream": false,
+          "SupportsExternalStream": false,
+          "PixelFormat": "yuvj420p",
+          "Level": -99,
+          "IsAnamorphic": false
+         }
+        ],
+        "MediaAttachments": [],
+        "Formats": [],
+        "Bitrate": 321314,
+        "RequiredHttpHeaders": {},
+        "TranscodingSubProtocol": "http",
+        "DefaultAudioStreamIndex": 0,
+        "HasSegments": false
+       }
+      ],
+      "ChannelId": null,
+      "RunTimeTicks": 400000000,
+      "IndexNumber": 2,
+      "ProviderIds": {},
+      "IsFolder": false,
+      "Type": "Audio",
+      "UserData": {
+       "PlaybackPositionTicks": 0,
+       "PlayCount": 0,
+       "IsFavorite": false,
+       "Played": false,
+       "Key": "02 Copper Wire",
+       "ItemId": "2b64fa10554ade71ab3119fdac6dae70"
+      },
+      "Artists": [
+       "Melo Test Band"
+      ],
+      "ArtistItems": [
+       {
+        "Name": "Melo Test Band",
+        "Id": "fee7b3ec28b9ebe51f382f5a2dd563cc"
+       }
+      ],
+      "Album": "Harness",
+      "AlbumId": "f78f8a29b8fbd5000ab6028786020ca1",
+      "AlbumPrimaryImageTag": "fa77ac87d123e7eef34d574462404698",
+      "AlbumArtist": "Melo Test Band",
+      "AlbumArtists": [
+       {
+        "Name": "Melo Test Band",
+        "Id": "fee7b3ec28b9ebe51f382f5a2dd563cc"
+       }
+      ],
+      "ImageTags": {
+       "Primary": "dd9a5d6a9212c874f9f698f310997e18"
+      },
+      "BackdropImageTags": [],
+      "ImageBlurHashes": {
+       "Primary": {
+        "dd9a5d6a9212c874f9f698f310997e18": "e25?}zpMfQpMfQpMfkfQfkfQfQfQfQfQfQpMfkfQfkfQfQfQfQfQfQ",
+        "fa77ac87d123e7eef34d574462404698": "e25?}zpMfQpMfQpMfkfQfkfQfQfQfQfQfQpMfkfQfkfQfQfQfQfQfQ"
+       }
+      },
+      "LocationType": "FileSystem",
+      "MediaType": "Audio",
+      "NormalizationGain": 2.1
+     },
+     {
+      "Name": "First Light",
+      "ServerId": "17c91f8c08f241c09729853846d2aead",
+      "Id": "e9b11185f4222c1fbc4487e90c30b930",
+      "HasLyrics": false,
+      "Container": "flac",
+      "PremiereDate": "2026-01-01T00:00:00.0000000Z",
+      "MediaSources": [
+       {
+        "Protocol": "File",
+        "Id": "e9b11185f4222c1fbc4487e90c30b930",
+        "Path": "/music/Melo Test Band/Harness/01 First Light.flac",
+        "Type": "Default",
+        "Container": "flac",
+        "Size": 3029890,
+        "Name": "01 First Light",
+        "IsRemote": false,
+        "ETag": "8f05ac282d7975d0771ac5a95355e5d2",
+        "RunTimeTicks": 400000000,
+        "ReadAtNativeFramerate": false,
+        "IgnoreDts": false,
+        "IgnoreIndex": false,
+        "GenPtsInput": false,
+        "SupportsTranscoding": true,
+        "SupportsDirectStream": true,
+        "SupportsDirectPlay": true,
+        "IsInfiniteStream": false,
+        "UseMostCompatibleTranscodingProfile": false,
+        "RequiresOpening": false,
+        "RequiresClosing": false,
+        "RequiresLooping": false,
+        "SupportsProbing": true,
+        "MediaStreams": [
+         {
+          "Codec": "flac",
+          "TimeBase": "1/44100",
+          "VideoRange": "Unknown",
+          "VideoRangeType": "Unknown",
+          "AudioSpatialFormat": "None",
+          "LocalizedDefault": "Default",
+          "LocalizedExternal": "External",
+          "LocalizedOriginal": "Original",
+          "DisplayTitle": "FLAC - Stereo",
+          "IsInterlaced": false,
+          "ChannelLayout": "stereo",
+          "BitRate": 605978,
+          "BitDepth": 16,
+          "Channels": 2,
+          "SampleRate": 44100,
+          "IsDefault": false,
+          "IsForced": false,
+          "IsHearingImpaired": false,
+          "IsOriginal": false,
+          "Type": "Audio",
+          "Index": 0,
+          "IsExternal": false,
+          "IsTextSubtitleStream": false,
+          "SupportsExternalStream": false
+         },
+         {
+          "Codec": "mjpeg",
+          "ColorSpace": "bt470bg",
+          "Comment": "Cover (front)",
+          "TimeBase": "1/90000",
+          "VideoRange": "Unknown",
+          "VideoRangeType": "Unknown",
+          "AudioSpatialFormat": "None",
+          "IsInterlaced": false,
+          "BitDepth": 8,
+          "IsDefault": false,
+          "IsForced": false,
+          "IsHearingImpaired": false,
+          "IsOriginal": false,
+          "Height": 300,
+          "Width": 300,
+          "RealFrameRate": 90000,
+          "ReferenceFrameRate": 90000,
+          "Profile": "Baseline",
+          "Type": "EmbeddedImage",
+          "AspectRatio": "1:1",
+          "Index": 1,
+          "IsExternal": false,
+          "IsTextSubtitleStream": false,
+          "SupportsExternalStream": false,
+          "PixelFormat": "yuvj420p",
+          "Level": -99,
+          "IsAnamorphic": false
+         }
+        ],
+        "MediaAttachments": [],
+        "Formats": [],
+        "Bitrate": 605978,
+        "RequiredHttpHeaders": {},
+        "TranscodingSubProtocol": "http",
+        "DefaultAudioStreamIndex": 0,
+        "HasSegments": false
+       }
+      ],
+      "ChannelId": null,
+      "RunTimeTicks": 400000000,
+      "ProductionYear": 2026,
+      "IndexNumber": 1,
+      "ProviderIds": {
+       "MusicBrainzRecording": "8f3471b5-7e6a-48da-86a9-c1c07a0f47ae"
+      },
+      "IsFolder": false,
+      "Type": "Audio",
+      "UserData": {
+       "PlaybackPositionTicks": 0,
+       "PlayCount": 0,
+       "IsFavorite": false,
+       "Played": false,
+       "Key": "01 First Light",
+       "ItemId": "e9b11185f4222c1fbc4487e90c30b930"
+      },
+      "Artists": [
+       "Melo Test Band"
+      ],
+      "ArtistItems": [
+       {
+        "Name": "Melo Test Band",
+        "Id": "fee7b3ec28b9ebe51f382f5a2dd563cc"
+       }
+      ],
+      "Album": "Harness",
+      "AlbumId": "f78f8a29b8fbd5000ab6028786020ca1",
+      "AlbumPrimaryImageTag": "fa77ac87d123e7eef34d574462404698",
+      "AlbumArtist": "Melo Test Band",
+      "AlbumArtists": [
+       {
+        "Name": "Melo Test Band",
+        "Id": "fee7b3ec28b9ebe51f382f5a2dd563cc"
+       }
+      ],
+      "ImageTags": {
+       "Primary": "e2f2f651b3b6e98b7896d9659d7bd4c7"
+      },
+      "BackdropImageTags": [],
+      "ImageBlurHashes": {
+       "Primary": {
+        "e2f2f651b3b6e98b7896d9659d7bd4c7": "e25?}zpMfQpMfQpMfkfQfkfQfQfQfQfQfQpMfkfQfkfQfQfQfQfQfQ",
+        "fa77ac87d123e7eef34d574462404698": "e25?}zpMfQpMfQpMfkfQfkfQfQfQfQfQfQpMfkfQfkfQfQfQfQfQfQ"
+       }
+      },
+      "LocationType": "FileSystem",
+      "MediaType": "Audio",
+      "NormalizationGain": -4
+     }
+    ],
+    "TotalRecordCount": 6,
+    "StartIndex": 0
+   }
+  },
+  {
+   "path": "/Items",
+   "query": {
+    "AlbumArtistIds": "fee7b3ec28b9ebe51f382f5a2dd563cc",
+    "IncludeItemTypes": "MusicAlbum",
+    "Recursive": "true",
+    "SortBy": "ProductionYear,SortName",
+    "SortOrder": "Descending",
+    "Limit": "100"
+   },
+   "body": {
+    "Items": [
+     {
+      "Name": "Odd Formats",
+      "ServerId": "17c91f8c08f241c09729853846d2aead",
+      "Id": "d751c7b3b4d0299a73b5aecfed126fe8",
+      "PremiereDate": "2026-01-01T00:00:00.0000000Z",
+      "ChannelId": null,
+      "RunTimeTicks": 384522450,
+      "ProductionYear": 2026,
+      "IsFolder": true,
+      "Type": "MusicAlbum",
+      "UserData": {
+       "PlaybackPositionTicks": 0,
+       "PlayCount": 0,
+       "IsFavorite": false,
+       "Played": false,
+       "Key": "Melo Test Band-Odd Formats",
+       "ItemId": "d751c7b3b4d0299a73b5aecfed126fe8"
+      },
+      "Artists": [
+       "Melo Test Band"
+      ],
+      "ArtistItems": [
+       {
+        "Name": "Melo Test Band",
+        "Id": "fee7b3ec28b9ebe51f382f5a2dd563cc"
+       }
+      ],
+      "AlbumArtist": "Melo Test Band",
+      "AlbumArtists": [
+       {
+        "Name": "Melo Test Band",
+        "Id": "fee7b3ec28b9ebe51f382f5a2dd563cc"
+       }
+      ],
+      "ImageTags": {},
+      "BackdropImageTags": [],
+      "ImageBlurHashes": {},
+      "LocationType": "FileSystem",
+      "MediaType": "Unknown"
+     },
+     {
+      "Name": "Harness",
+      "ServerId": "17c91f8c08f241c09729853846d2aead",
+      "Id": "f78f8a29b8fbd5000ab6028786020ca1",
+      "ChannelId": null,
+      "RunTimeTicks": 2000065000,
+      "IsFolder": true,
+      "Type": "MusicAlbum",
+      "UserData": {
+       "PlaybackPositionTicks": 0,
+       "PlayCount": 0,
+       "IsFavorite": false,
+       "Played": false,
+       "Key": "Melo Test Band-Harness",
+       "ItemId": "f78f8a29b8fbd5000ab6028786020ca1"
+      },
+      "Artists": [
+       "Melo Test Band"
+      ],
+      "ArtistItems": [
+       {
+        "Name": "Melo Test Band",
+        "Id": "fee7b3ec28b9ebe51f382f5a2dd563cc"
+       }
+      ],
+      "AlbumArtist": "Melo Test Band",
+      "AlbumArtists": [
+       {
+        "Name": "Melo Test Band",
+        "Id": "fee7b3ec28b9ebe51f382f5a2dd563cc"
+       }
+      ],
+      "ImageTags": {
+       "Primary": "fa77ac87d123e7eef34d574462404698"
+      },
+      "BackdropImageTags": [],
+      "ImageBlurHashes": {
+       "Primary": {
+        "fa77ac87d123e7eef34d574462404698": "e25?}zpMfQpMfQpMfkfQfkfQfQfQfQfQfQpMfkfQfkfQfQfQfQfQfQ"
+       }
+      },
+      "LocationType": "FileSystem",
+      "MediaType": "Unknown",
+      "NormalizationGain": -4
+     }
+    ],
+    "TotalRecordCount": 2,
+    "StartIndex": 0
+   }
+  },
+  {
+   "path": "/Items",
+   "query": {
+    "Ids": "d751c7b3b4d0299a73b5aecfed126fe8",
+    "Fields": "Overview,ProviderIds"
+   },
+   "body": {
+    "Items": [
+     {
+      "Name": "Odd Formats",
+      "ServerId": "17c91f8c08f241c09729853846d2aead",
+      "Id": "d751c7b3b4d0299a73b5aecfed126fe8",
+      "PremiereDate": "2026-01-01T00:00:00.0000000Z",
+      "ChannelId": null,
+      "RunTimeTicks": 384522450,
+      "ProductionYear": 2026,
+      "ProviderIds": {},
+      "IsFolder": true,
+      "Type": "MusicAlbum",
+      "UserData": {
+       "PlaybackPositionTicks": 0,
+       "PlayCount": 0,
+       "IsFavorite": false,
+       "Played": false,
+       "Key": "Melo Test Band-Odd Formats",
+       "ItemId": "d751c7b3b4d0299a73b5aecfed126fe8"
+      },
+      "Artists": [
+       "Melo Test Band"
+      ],
+      "ArtistItems": [
+       {
+        "Name": "Melo Test Band",
+        "Id": "fee7b3ec28b9ebe51f382f5a2dd563cc"
+       }
+      ],
+      "AlbumArtist": "Melo Test Band",
+      "AlbumArtists": [
+       {
+        "Name": "Melo Test Band",
+        "Id": "fee7b3ec28b9ebe51f382f5a2dd563cc"
+       }
+      ],
+      "ImageTags": {},
+      "BackdropImageTags": [],
+      "ImageBlurHashes": {},
+      "LocationType": "FileSystem",
+      "MediaType": "Unknown"
+     }
+    ],
+    "TotalRecordCount": 1,
+    "StartIndex": 0
+   }
+  },
+  {
+   "path": "/Items",
+   "query": {
+    "Limit": "500",
+    "StartIndex": "0",
+    "EnableTotalRecordCount": "true",
+    "ParentId": "d751c7b3b4d0299a73b5aecfed126fe8",
+    "IncludeItemTypes": "Audio",
+    "Recursive": "true",
+    "SortBy": "ParentIndexNumber,IndexNumber,SortName",
+    "Fields": "MediaSources,ProviderIds"
+   },
+   "body": {
+    "Items": [
+     {
+      "Name": "Thin Air",
+      "ServerId": "17c91f8c08f241c09729853846d2aead",
+      "Id": "d1a86cea67d36938b19e27c4f359bdc4",
+      "HasLyrics": false,
+      "Container": "mpc8",
+      "PremiereDate": "2026-01-01T00:00:00.0000000Z",
+      "MediaSources": [
+       {
+        "Protocol": "File",
+        "Id": "d1a86cea67d36938b19e27c4f359bdc4",
+        "Path": "/music/Melo Test Band/Odd Formats/02 Thin Air.mpc",
+        "Type": "Default",
+        "Container": "mpc8",
+        "Size": 464829,
+        "Name": "02 Thin Air",
+        "IsRemote": false,
+        "ETag": "9f1fe94921f83daee2798cf5048173b4",
+        "RunTimeTicks": 384522450,
+        "ReadAtNativeFramerate": false,
+        "IgnoreDts": false,
+        "IgnoreIndex": false,
+        "GenPtsInput": false,
+        "SupportsTranscoding": true,
+        "SupportsDirectStream": true,
+        "SupportsDirectPlay": true,
+        "IsInfiniteStream": false,
+        "UseMostCompatibleTranscodingProfile": false,
+        "RequiresOpening": false,
+        "RequiresClosing": false,
+        "RequiresLooping": false,
+        "SupportsProbing": true,
+        "MediaStreams": [
+         {
+          "Codec": "musepack8",
+          "TimeBase": "2048/1225",
+          "VideoRange": "Unknown",
+          "VideoRangeType": "Unknown",
+          "AudioSpatialFormat": "None",
+          "LocalizedDefault": "Default",
+          "LocalizedExternal": "External",
+          "LocalizedOriginal": "Original",
+          "DisplayTitle": "MUSEPACK8 - Stereo",
+          "IsInterlaced": false,
+          "ChannelLayout": "stereo",
+          "BitRate": 96707,
+          "Channels": 2,
+          "SampleRate": 44100,
+          "IsDefault": false,
+          "IsForced": false,
+          "IsHearingImpaired": false,
+          "IsOriginal": false,
+          "Type": "Audio",
+          "Index": 0,
+          "IsExternal": false,
+          "IsTextSubtitleStream": false,
+          "SupportsExternalStream": false
+         }
+        ],
+        "MediaAttachments": [],
+        "Formats": [],
+        "Bitrate": 96707,
+        "RequiredHttpHeaders": {},
+        "TranscodingSubProtocol": "http",
+        "DefaultAudioStreamIndex": 0,
+        "HasSegments": false
+       }
+      ],
+      "ChannelId": null,
+      "RunTimeTicks": 384522450,
+      "ProductionYear": 2026,
+      "IndexNumber": 2,
+      "ProviderIds": {},
+      "IsFolder": false,
+      "Type": "Audio",
+      "UserData": {
+       "PlaybackPositionTicks": 0,
+       "PlayCount": 0,
+       "IsFavorite": false,
+       "Played": false,
+       "Key": "02 Thin Air",
+       "ItemId": "d1a86cea67d36938b19e27c4f359bdc4"
+      },
+      "Artists": [
+       "Melo Test Band"
+      ],
+      "ArtistItems": [
+       {
+        "Name": "Melo Test Band",
+        "Id": "fee7b3ec28b9ebe51f382f5a2dd563cc"
+       }
+      ],
+      "Album": "Odd Formats",
+      "AlbumId": "d751c7b3b4d0299a73b5aecfed126fe8",
+      "AlbumArtist": "Melo Test Band",
+      "AlbumArtists": [
+       {
+        "Name": "Melo Test Band",
+        "Id": "fee7b3ec28b9ebe51f382f5a2dd563cc"
+       }
+      ],
+      "ImageTags": {},
+      "BackdropImageTags": [],
+      "ImageBlurHashes": {},
+      "LocationType": "FileSystem",
+      "MediaType": "Audio",
+      "NormalizationGain": 1.2999992
+     }
+    ],
+    "TotalRecordCount": 1,
+    "StartIndex": 0
+   }
+  }
+ ]
+}

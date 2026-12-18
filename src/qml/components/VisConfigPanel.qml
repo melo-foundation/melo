@@ -4,31 +4,19 @@ import ".."
 import "appearance"
 import "screenfit.js" as ScreenFit
 
-// Visualizer config popover (projectM knobs).
-// Controls hold their own state, loaded in open(): a binding to Settings.uiGet()
-// is a plain call and never re-evaluates. Writes go through uiSet; Settings.changed()
-// re-applies to the engine (applyVisSettings in Main).
-// A Window, not an Item: compositor blur applies per surface.
 Window {
     id: panel
-    PickHost { }   // the appearance editor picks in this window
-    // held open for a screenshot: a non-grabbing popup, as DropMenu's
+    PickHost { }
     property bool held: false
     flags: (held ? Qt.ToolTip : Qt.Popup) | Qt.FramelessWindowHint
     color: "transparent"
     visible: false
-    // 260, or wider where a row's name would run into its value or toggle (a mono font, capitals)
     width: Math.max(260, Math.ceil(Theme.inset("panel", "left") + Theme.inset("panel", "right")
                                    + Math.max(120 + Theme.gap(8) + Theme.gap(4) + Math.max(beatName.implicitWidth, durName.implicitWidth) + valueRoom.advanceWidth,
                                               Theme.gap(12) + randClickToggle.width + Math.max(lockName.implicitWidth, shuffleName.implicitWidth, randName.implicitWidth))))
-    // the widest value either slider shows
     TextMetrics { id: valueRoom; font: beatValue.font; text: "120s" }
-    // as tall as its rows plus the panel inset above and below
     height: Math.max(1, col.implicitHeight + Theme.inset("panel", "top") + Theme.inset("panel", "bottom"))
 
-    // The height is bound to the content and settles a frame after show, so
-    // the glass follows the size rather than being applied once on show —
-    // the same reason DropMenu reapplies here.
     function applyGlass() {
         if (!panel.visible) return
         WindowCtl.setBlurRadius((Theme.radii.popover < 0 ? panel.height / 2 : Theme.radii.popover))
@@ -38,9 +26,6 @@ Window {
     onVisibleChanged: { if (!visible) closedAt = Date.now(); applyGlass() }
     onWidthChanged: applyGlass()
     onHeightChanged: applyGlass()
-    // clicking away closes it. X11 may never make the panel the focus window, so
-    // it closes once neither it nor its window is active, on a press in any other
-    // melo window, and when its window changes size or place.
     property double closedAt: 0
     property QtObject presses: typeof UiActivity !== "undefined" ? UiActivity : null
     function closeIfAway() {
@@ -61,10 +46,8 @@ Window {
         enabled: panel.visible
         function onWindowPressed(window) { if (window !== panel && !panel.held) panel.visible = false }
     }
-    // X11 shortcuts would take Backspace from the search otherwise
     Binding { target: typeof CommandMap !== "undefined" ? CommandMap : null; property: "popupTyping"; value: presetSearch.activeFocus; when: panel.visible }
 
-    // the panel's ground: the window itself is transparent
     Surface {
         anchors.fill: parent
         radius: (Theme.radii.popover < 0 ? height / 2 : Theme.radii.popover)
@@ -73,9 +56,8 @@ Window {
         borderRole: "border"
     }
 
-    property var viz: null   // Visualizer item: presetNames + playPresetAt
+    property var viz: null
     property bool lock: false
-    // [{name, idx}] — idx is the PLAYLIST position, kept through filtering
     readonly property var presetHits: {
         const q = presetSearch.text.toLowerCase()
         if (!viz || q.length < 2) return []
@@ -86,12 +68,7 @@ Window {
         return hits
     }
 
-    // `anchor` is the gear button; the panel opens right-aligned under it.
-    // Window coords ->
-    // global: Wayland reports the host at 0,0 so the add is a no-op there; on
-    // X11 it contributes the real position.
     function open(anchor) {
-        // the press on the gear closed it: that click closes, not reopens
         if (Date.now() - closedAt < 300) return
         lock = Settings.uiGet("visPresetLocked", false) === true
         beatSlider.value = Number(Settings.uiGet("visBeatSensitivity", 1))
@@ -99,7 +76,7 @@ Window {
         shuffleToggle.checked = Settings.uiGet("visShuffle", true) !== false
         randClickToggle.checked = Settings.uiGet("visRandomClick", false) === true
         presetSearch.text = ""
-        presetSearch.focus = false   // it takes keys once clicked, not from the last open
+        presetSearch.focus = false
         const host = anchor.Window.window
         const below = anchor.mapToItem(null, anchor.width, anchor.height + Theme.gap(6))
         panel.transientParent = host
@@ -114,7 +91,6 @@ Window {
     component CToggle: MToggle { }
     component CSlider: MSlider { width: 120; height: 20 }
 
-    // headerGrid: the rows are cells of the menu's grid, ruled frame to frame
     readonly property bool grid: Theme.headerGrid
     component PRow: Item {
         width: col.width
@@ -128,7 +104,6 @@ Window {
         ink: "text"
         font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
     }
-    // a row's name: the theme's settingsLabel step where it sets one; a value stays a PLabel
     component PName: PLabel {
         step: Theme.stepSet("settingsLabel") ? "settingsLabel@12" : ""
         font { pixelSize: Theme.stepSet("settingsLabel") ? Theme.fs(12, "settingsLabel") : Theme.fs(12); family: Theme.fontFamily
@@ -202,7 +177,6 @@ Window {
             }
         }
 
-        // the preset search; under headerGrid a cell of the grid
         Item {
             width: parent.width; height: panel.grid ? 24 + Theme.gap(10) : 24
             InputField {
@@ -237,7 +211,6 @@ Window {
             height: Math.min(count, 6) * 24
             clip: true
             model: panel.presetHits
-            // its rows are a menu's: the scope takes a menu's hover
             readonly property string themeScope: "visualizer.presets"
             WheelScroll { parent: presetList; target: presetList }
             delegate: Surface {
@@ -257,7 +230,6 @@ Window {
                     ink: hitMa.containsMouse && Theme.scopeHas("textOnHover", "visualizer.presets") ? "textOnHover" : "text"
                     font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
                 }
-                // headerGrid: ruled apart, as a menu's rows
                 Rule { role: "menuRule"; visible: panel.grid && hit.index < panel.presetHits.length - 1; z: 1
                             anchors.bottom: parent.bottom; width: parent.width; height: Theme.gridRule }
                 MouseArea {
@@ -271,7 +243,6 @@ Window {
         InkText {
             visible: presetSearch.text.length >= 2 && panel.presetHits.length === 0
             text: "No matches"
-            // in the grid a cell's air below it, as above
             bottomPadding: panel.grid ? Theme.gap(5) : 0
             ink: Theme.emptyInk.length ? Theme.emptyInk : "textFaint"
             step: Theme.stepSet("placeholder") ? "placeholder@11" : ""

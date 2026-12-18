@@ -10,7 +10,6 @@
 #include "SettingsStore.h"
 #include "SidecarService.h"
 
-// A device list the test edits, standing in for the sound server.
 class FakeSource : public DeviceSource {
 public:
     bool isReady = true;
@@ -33,7 +32,6 @@ class TstAudioDevices : public QObject {
     static const inline OutputDevice speakers{QStringLiteral("fake:speakers"), QStringLiteral("Speakers")};
     static const inline OutputDevice dac{QStringLiteral("fake:usb-dac"), QStringLiteral("USB DAC")};
 
-    // what the engine was asked for: an empty string is the system default
     struct Calls {
         QStringList asked;
         bool refuse = false;
@@ -64,7 +62,7 @@ private slots:
         src.set({speakers});
         QCOMPARE(changed.size(), 1);
         QCOMPARE(devices.options().size(), 2);
-        QVERIFY(calls.asked.isEmpty());   // the system default already plays
+        QVERIFY(calls.asked.isEmpty());
     }
 
     void aChosenDevicePlaysAndIsSaved() {
@@ -86,7 +84,6 @@ private slots:
         QVERIFY(devices.setting().toMap().isEmpty());
     }
 
-    // Unplugged: the system default plays and the setting names the device; plugged back in, it plays again.
     void aDeviceThatGoesAwayFallsBackAndComesBack() {
         FakeSource src;
         src.list = {speakers, dac};
@@ -98,7 +95,7 @@ private slots:
         QCOMPARE(calls.asked, (QStringList{"device", QString()}));
         QCOMPARE(devices.playing(), QString());
         QCOMPARE(devices.missing(), dac.name);
-        QCOMPARE(devices.chosen(), dac.id);   // still the choice
+        QCOMPARE(devices.chosen(), dac.id);
         QCOMPARE(missing.size(), 1);
         src.set({speakers, dac});
         QCOMPARE(calls.asked, (QStringList{"device", QString(), "device"}));
@@ -106,7 +103,112 @@ private slots:
         QCOMPARE(devices.missing(), QString());
     }
 
-    // Saved, and not connected when melo starts: the saved name is what the notice says.
+    void thePlayingDeviceIsNamed() {
+        FakeSource src;
+        src.list = {speakers, dac};
+        Calls calls;
+        AudioDevices devices(&src, calls.apply());
+        QCOMPARE(devices.playingName(), QString("System default"));
+        QSignalSpy changed(&devices, &AudioDevices::playingChanged);
+        devices.choose(dac.id);
+        QCOMPARE(devices.playingName(), dac.name);
+        QCOMPARE(changed.size(), 1);
+        src.set({speakers});
+        QCOMPARE(devices.playingName(), QString("System default"));
+        QCOMPARE(changed.size(), 2);
+        src.set({speakers, OutputDevice{dac.id, QStringLiteral("USB DAC 2")}});
+        QCOMPARE(devices.playingName(), QString("USB DAC 2"));
+        QCOMPARE(changed.size(), 3);
+        src.set({speakers, OutputDevice{dac.id, QStringLiteral("USB DAC 2")}});
+        QCOMPARE(changed.size(), 3);
+    }
+
+    void theDefaultDeviceIsNamed() {
+        FakeSource src;
+        src.list = {OutputDevice{speakers.id, speakers.name, true}, dac};
+        Calls calls;
+        AudioDevices devices(&src, calls.apply());
+        src.set(src.list);
+        QCOMPARE(devices.playingName(), speakers.name);
+        QSignalSpy changed(&devices, &AudioDevices::playingChanged);
+        src.set({speakers, OutputDevice{dac.id, dac.name, true}});
+        QCOMPARE(devices.playingName(), dac.name);
+        QCOMPARE(changed.size(), 1);
+        src.set({speakers, dac});
+        QCOMPARE(devices.playingName(), QString("System default"));
+        QCOMPARE(changed.size(), 2);
+        QVERIFY(calls.asked.isEmpty());
+    }
+
+    void theStreamsDeviceIsNamed() {
+        FakeSource src;
+        src.list = {OutputDevice{speakers.id, speakers.name, true}, dac};
+        Calls calls;
+        AudioDevices devices(&src, calls.apply());
+        src.set(src.list);
+        QCOMPARE(devices.playingName(), speakers.name);
+        QSignalSpy changed(&devices, &AudioDevices::playingChanged);
+        devices.setStreamDevice(QStringLiteral("usb-dac"));
+        QCOMPARE(devices.playingName(), dac.name);
+        QCOMPARE(changed.size(), 1);
+        devices.setStreamDevice(QStringLiteral("usb-dac"));
+        QCOMPARE(changed.size(), 1);
+        devices.setStreamDevice(QStringLiteral("elsewhere"));
+        QCOMPARE(devices.playingName(), speakers.name);
+        devices.setStreamDevice(QStringLiteral("usb-dac"));
+        devices.setStreamDevice({});
+        QCOMPARE(devices.playingName(), speakers.name);
+        devices.choose(dac.id);
+        QCOMPARE(devices.playingName(), dac.name);
+        devices.setStreamDevice(QStringLiteral("speakers"));
+        QCOMPARE(devices.playingName(), speakers.name);
+        QVERIFY(calls.asked.size() == 1);
+    }
+
+    void aDefaultSwitchIsSaid() {
+        FakeSource src;
+        OutputDevice a = speakers, b = dac;
+        a.isDefault = true;
+        src.list = {a, b};
+        Calls calls;
+        AudioDevices devices(&src, calls.apply());
+        QSignalSpy moved(&devices, &AudioDevices::defaultChanged);
+        src.set({a, b});
+        QCOMPARE(moved.size(), 0);
+        a.isDefault = false;
+        b.isDefault = true;
+        src.set({a, b});
+        QCOMPARE(moved.size(), 1);
+        src.set({a, b, OutputDevice{QStringLiteral("fake:hdmi"), QStringLiteral("HDMI")}});
+        QCOMPARE(moved.size(), 1);
+    }
+
+    void aGoneDeviceIsNotNamed() {
+        FakeSource src;
+        src.list = {OutputDevice{speakers.id, speakers.name, true}, dac};
+        Calls calls;
+        AudioDevices devices(&src, calls.apply());
+        devices.choose(dac.id);
+        QCOMPARE(devices.playingName(), dac.name);
+        calls.refuse = true;
+        src.set({OutputDevice{speakers.id, speakers.name, true}});
+        QCOMPARE(devices.playing(), dac.id);
+        QCOMPARE(devices.playingName(), QString());
+    }
+
+    void theProvidersMarkIsRead() {
+        GstStructure* pulse = gst_structure_new("pulse-proplist", "is-default", G_TYPE_BOOLEAN, TRUE, nullptr);
+        GstStructure* wasapi = gst_structure_new("wasapi2-proplist", "device.default", G_TYPE_BOOLEAN, TRUE, nullptr);
+        GstStructure* other = gst_structure_new("pulse-proplist", "is-default", G_TYPE_BOOLEAN, FALSE, nullptr);
+        GstStructure* none = gst_structure_new_empty("alsa-proplist");
+        QVERIFY(deviceIsDefault(pulse));
+        QVERIFY(deviceIsDefault(wasapi));
+        QVERIFY(!deviceIsDefault(other));
+        QVERIFY(!deviceIsDefault(none));
+        QVERIFY(!deviceIsDefault(nullptr));
+        for (GstStructure* s : {pulse, wasapi, other, none}) gst_structure_free(s);
+    }
+
     void aSavedDeviceMissingAtStartIsNamed() {
         FakeSource src;
         src.isReady = false;
@@ -115,17 +217,16 @@ private slots:
         AudioDevices devices(&src, calls.apply());
         QSignalSpy picked(&devices, &AudioDevices::picked);
         devices.restore(QVariantMap{{"id", dac.id}, {"name", dac.name}});
-        QCOMPARE(devices.missing(), QString());   // the list is not in yet
+        QCOMPARE(devices.missing(), QString());
         src.becomeReady();
         QVERIFY(calls.asked.isEmpty());
         QCOMPARE(devices.missing(), dac.name);
-        QCOMPARE(picked.size(), 0);   // restoring is not a pick
+        QCOMPARE(picked.size(), 0);
         src.set({speakers, dac});
         QCOMPARE(calls.asked, QStringList{"device"});
         QCOMPARE(devices.missing(), QString());
     }
 
-    // Listed but will not open: the system default stays and the device is named.
     void aDeviceThatWillNotOpenIsNamed() {
         FakeSource src;
         src.list = {speakers, dac};
@@ -141,7 +242,6 @@ private slots:
         QCOMPARE(devices.missing(), QString());
     }
 
-    // ui.audioDevice round-trips: read from the saved file, written on a pick.
     void theSettingRoundTrips() {
         QTemporaryDir dir;
         qputenv("MELO_CONFIG_DIR", dir.path().toLocal8Bit());
@@ -171,7 +271,6 @@ private slots:
         QCOMPARE(devices.playing(), QString());
     }
 
-    // The real provider lists without touching what plays: every entry has an id and a name.
     void theSystemListReadsOnly() {
         GstDeviceSource src;
         QTRY_VERIFY_WITH_TIMEOUT(src.ready(), 5000);

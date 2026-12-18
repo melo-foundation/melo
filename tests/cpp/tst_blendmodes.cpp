@@ -12,10 +12,6 @@
 
 #include "BlendItem.h"
 
-// BlendRect blends with the real framebuffer, which only a real window and a
-// pixel grab can check (as tst_visualizer does). The background (64, 32, 96) is
-// asymmetric so an ignored or swapped destination fails.
-// A grab once two in a row match, after the window has presented frames.
 static QImage settledGrab(QQuickWindow& win) {
     QSignalSpy swaps(&win, &QQuickWindow::frameSwapped);
     QTest::qWaitFor([&] { win.update(); return swaps.count() >= 2; }, 3000);
@@ -29,11 +25,6 @@ static QImage settledGrab(QQuickWindow& win) {
     return last;
 }
 
-// root drawn in a window of this size and colour, grabbed. The offscreen platform's
-// GLX surface starts as a 100x100 X window; now and then (about one window in five)
-// it never grows and only the left 100 px are ever drawn. Such a window is replaced:
-// it shows a marker colour (content at opacity 0) until both far corners carry it.
-// shown is false when no window was exposed.
 static QImage fullSizeGrab(QQuickItem* root, QSize size, const QColor& ground, bool* shown) {
     const QColor marker(0x12, 0x34, 0x56);
     *shown = true;
@@ -86,7 +77,6 @@ class TestBlendModes : public QObject {
         return true;
     }
 
-    // Draw one BlendRect of `mode`/`colour` over bg() and return the middle pixel.
     QColor render(const QString& mode, const QColor& colour) {
         QQuickWindow win;
         win.resize(kW, kH);
@@ -97,9 +87,6 @@ class TestBlendModes : public QObject {
         b->setColor(colour);
         b->setMode(mode);
         win.show();
-        // A compositor that never maps the window (locked or headless session)
-        // is not a blend failure; it is reported apart from a frame that
-        // exposes and is wrong.
         if (!QTest::qWaitForWindowExposed(&win)) { exposed_ = false; return QColor(); }
         QImage shot = settledGrab(win);
         if (shot.isNull()) return QColor();
@@ -113,15 +100,12 @@ class TestBlendModes : public QObject {
             QSKIP("the window system would not expose a window (locked session?), so nothing "
                   "could be measured — run this on a live desktop or under xvfb");
         QVERIFY2(got.isValid(), qPrintable(QStringLiteral("%1: nothing rendered").arg(what)));
-        // +-2 for the rounding a rasteriser is entitled to
         const QString msg = QStringLiteral("%1: wanted rgb(%2,%3,%4), got rgb(%5,%6,%7)")
             .arg(what).arg(r).arg(g).arg(bl).arg(got.red()).arg(got.green()).arg(got.blue());
         QVERIFY2(qAbs(got.red() - r) <= 2 && qAbs(got.green() - g) <= 2
                  && qAbs(got.blue() - bl) <= 2, qPrintable(msg));
     }
 
-    // Build the scene from QML so the texture path uses the same
-    // ShaderEffectSource shape melo does, and read the middle pixel.
     QColor renderQml(const QString& body) {
         QQmlEngine engine;
         QQmlComponent comp(&engine);
@@ -148,17 +132,14 @@ private slots:
         QString why;
         if (!haveGl(&why)) QSKIP(qPrintable("no usable GL here: " + why));
         QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
-        // The QML cases say `import Melo 1.0`, and this binary is not melo.
         qmlRegisterType<BlendItem>("Melo", 1, 0, "BlendRect");
     }
 
-    // The headline: white through OneMinusDstColor/Zero is 1 - dst.
     void invertReturnsTheComplementOfWhatIsBehind() {
         near(render(QStringLiteral("invert"), Qt::white),
              255 - 64, 255 - 32, 255 - 96, "invert");
     }
 
-    // ...and it is genuinely reading the destination, not producing a constant.
     void invertDependsOnTheBackdrop() {
         const QColor got = render(QStringLiteral("invert"), Qt::white);
         if (!exposed_) QSKIP("the window system would not expose a window (locked session?)");
@@ -168,13 +149,11 @@ private slots:
     }
 
     void multiplyScalesTheBackdrop() {
-        // src 50% grey: dst * 0.5
         near(render(QStringLiteral("multiply"), QColor(128, 128, 128)),
              64 * 128 / 255, 32 * 128 / 255, 96 * 128 / 255, "multiply");
     }
 
     void lightenKeepsThePerChannelMaximum() {
-        // max(src, dst) per channel, src 50% grey
         near(render(QStringLiteral("lighten"), QColor(128, 128, 128)),
              qMax(64, 128), qMax(32, 128), qMax(96, 128), "lighten");
     }
@@ -184,14 +163,10 @@ private slots:
              qMin(64, 128), qMin(32, 128), qMin(96, 128), "darken");
     }
 
-    // Nothing behind it is still something. Over a transparent region a blend
-    // draws the inverse of the black it is sitting on, opaque, like any other
-    // surface. Preserving the destination alpha would compute the colour and
-    // throw it away, and the surface would vanish.
     void aBlendOverATransparentGroundIsVisible() {
         QQuickWindow win;
         win.resize(kW, kH);
-        win.setColor(QColor(0, 0, 0, 0));      // nothing behind it at all
+        win.setColor(QColor(0, 0, 0, 0));
         auto* b = new BlendItem;
         b->setParentItem(win.contentItem());
         b->setSize(QSizeF(kW, kH));
@@ -210,13 +185,7 @@ private slots:
                  qPrintable(QStringLiteral("invert of black is white, got %1").arg(got.name())));
     }
 
-    // Glyph materials cannot be blended, so a blended Text is a texture drawn
-    // through this. A solid rectangle stands in so the pixel does not depend on
-    // the installed font.
     void aTextureSourceBlendsWhatTheTextureHolds() {
-        // layer.enabled provides the texture and still draws white, which this
-        // inverts to black; drawing nothing leaves white and a flat fill
-        // inverts the background.
         const QColor got = renderQml(QStringLiteral(
             "Rectangle { id: src; anchors.fill: parent; color: 'white'\n"
             "            layer.enabled: true }\n"
@@ -233,10 +202,6 @@ private slots:
         near(got, bg().red(), bg().green(), bg().blue(), "non-provider source");
     }
 
-    // The recipe for blending text: a source only has a texture if it renders
-    // (layer.enabled at opacity 0, a hidden ShaderEffectSource and layer.effect
-    // hand over nothing), but a rendering source also draws and the blend
-    // inverts it. A zero-sized clipping parent satisfies both.
     void aClippedSourceBlendsTheBackgroundRatherThanItself() {
         const QColor got = renderQml(QStringLiteral(
             "Item { width: 0; height: 0; clip: true\n"
@@ -244,15 +209,9 @@ private slots:
             "                   layer.enabled: true } }\n"
             "BlendRect { anchors.fill: parent; source: s; mode: 'invert' }"));
         if (!exposed_) QSKIP("the window system would not expose a window (locked session?)");
-        // the inverse of the background. Black would mean it inverted the
-        // source's own white draw, which is what every visible recipe gives.
         near(got, 255 - 64, 255 - 32, 255 - 96, "clipped source, invert");
     }
 
-    // huelum.frag and Theme.adapt() (the JS path for ~130 plain Text elements)
-    // implement one formula; drift shows as a row title a different colour from
-    // its label. Expectations are computed from the formula so the shader is
-    // not pinned against itself.
     static QColor adaptRef(const QColor& c, double hue, double lum, double sat) {
         const double k = 0.57735027;
         const double ca = std::cos(hue * M_PI), sa = std::sin(hue * M_PI);
@@ -262,7 +221,6 @@ private slots:
         const double r = cl(r0 * ca + (k * b0 - k * g0) * sa + k * dot * (1 - ca));
         const double g = cl(g0 * ca + (k * r0 - k * b0) * sa + k * dot * (1 - ca));
         const double b = cl(b0 * ca + (k * g0 - k * r0) * sa + k * dot * (1 - ca));
-        // HSL, lightness moved, hue and saturation kept — the shader's maths
         const double mx = std::max({r, g, b}), mn = std::min({r, g, b});
         const double l = (mx + mn) / 2, d = mx - mn;
         double h = 0, s = 0;
@@ -290,7 +248,6 @@ private slots:
         return QColor::fromRgbF(cl(h2(p, q, h + 1.0 / 3)), cl(h2(p, q, h)), cl(h2(p, q, h - 1.0 / 3)));
     }
 
-    // HueLum over a flat colour, middle pixel.
     QColor renderAdaptive(const QColor& behind, double hue, double lum, double sat) {
         QQmlEngine engine;
         engine.addImportPath(QStringLiteral(MELO_QML_DIR));
@@ -323,11 +280,11 @@ private slots:
     void theShaderMatchesTheArithmeticThePlainReadersUse() {
         struct Case { const char* behind; double hue, lum, sat; };
         static const Case cases[] = {
-            {"#3050a0",  0.0, -1.0,  0.0},   // plain inversion
-            {"#3050a0",  0.0,  1.0,  0.0},   // the flip away from mid-grey
-            {"#a03050",  0.5,  0.0,  0.0},   // hue only
-            {"#a03050",  0.0,  0.0, -1.0},   // to grey
-            {"#808080",  0.0, -1.0,  0.0},   // mid-grey inverts to itself
+            {"#3050a0",  0.0, -1.0,  0.0},
+            {"#3050a0",  0.0,  1.0,  0.0},
+            {"#a03050",  0.5,  0.0,  0.0},
+            {"#a03050",  0.0,  0.0, -1.0},
+            {"#808080",  0.0, -1.0,  0.0},
         };
         for (const Case& c : cases) {
             const QColor behind(QLatin1String(c.behind));
@@ -338,17 +295,12 @@ private slots:
             const QString what = QStringLiteral("%1 h%2 l%3 s%4: shader %5 vs arithmetic %6")
                 .arg(QLatin1String(c.behind)).arg(c.hue).arg(c.lum).arg(c.sat)
                 .arg(got.name(), want.name());
-            // 3/255 covers the shader's float path against JS doubles
             QVERIFY2(qAbs(got.red() - want.red()) <= 3
                      && qAbs(got.green() - want.green()) <= 3
                      && qAbs(got.blue() - want.blue()) <= 3, qPrintable(what));
         }
     }
 
-    // Theme.backdrop is one layer texture sampled with a sub-rect, so a surface
-    // reads the ground beneath it. Over a vertical gradient a surface a quarter
-    // down reads quarter grey, and three quarters after moving: this pins the
-    // sub-rect, orientation and per-frame recompute.
     void theSharedGroundIsSampledWhereTheSurfaceIs() {
         QQmlEngine engine;
         QQmlComponent comp(&engine);
@@ -379,21 +331,16 @@ private slots:
         win.show();
         if (!QTest::qWaitForWindowExposed(&win)) QSKIP("compositor never exposed the window");
 
-        // grabWindow returns DEVICE pixels; on a scaled desktop a logical y
-        // lands on the wrong row (at 1.9x, a quarter reads as an eighth)
         auto grabAt = [&](int y) -> int {
             QImage shot = settledGrab(win);
             if (shot.isNull()) return -1;
             return qGray(shot.pixel(shot.width() / 2, y * shot.height() / kH));
         };
-        // the surface's middle row is at y+4; the gradient there is that
-        // fraction of the way from black to white
         const int q1 = grabAt(kH / 4);
         QVERIFY2(q1 >= 0, "nothing rendered");
         QVERIFY2(qAbs(q1 - 64) <= 12,
                  qPrintable(QStringLiteral("a quarter down read %1, expected ~64 — a flipped or "
                                            "top-left sample would read ~191 or ~0").arg(q1)));
-        // MOVE IT. mapToItem is not reactive; the per-frame recompute is.
         hl->setY(3 * kH / 4 - 4);
         QTest::qWait(60);
         const int q3 = grabAt(3 * kH / 4);
@@ -402,9 +349,6 @@ private slots:
                                            "rect would still read ~64").arg(q3)));
     }
 
-    // A glyph layer's RGB carries subpixel fringes; read as colour, blended
-    // words light about 15% more pixels than plain ones. BlendText reads
-    // coverage; this compares lit pixels both ways.
     void blendedTextLightsNoMorePixelsThanPlainText() {
         const int w = 360, h = 40;
         auto count = [&](const QString& qml) -> int {
@@ -439,9 +383,6 @@ private slots:
         QVERIFY2(plain > 100 && blended > 100,
                  qPrintable(QStringLiteral("plain %1 blended %2 — one of them did not render")
                             .arg(plain).arg(blended)));
-        // One-sided: linear filtering at a fractional offset spreads the glyphs,
-        // while Nearest lights a few percent fewer. Only growth fails; the floor
-        // proves the words rendered.
         QVERIFY2(blended * 100 <= plain * 104,
                  qPrintable(QStringLiteral("blended text lit %1 pixels, plain %2: a spread means "
                                            "the mask is being resampled — check the sampler's "
@@ -495,7 +436,6 @@ private slots:
         if (!shown) QSKIP("compositor never exposed the window");
         QVERIFY(!shot.isNull());
         const double scale = double(shot.width()) / 360;
-        // The title and the hovered key have opposite faces; both must carry visible ink.
         const auto count = [&](QRect rect, bool white) {
             int n = 0;
             for (int y = int(rect.top() * scale); y < int((rect.y() + rect.height()) * scale); ++y)
@@ -511,8 +451,6 @@ private slots:
         QVERIFY2(count(QRect(292, 20, 24, 24), light) > 15 * scale * scale, "glyph contrasts with its hovered face");
     }
 
-    // A detached window's close word (the colour popup's [x]) reads its black title band,
-    // not the white paper of the window under it
     void detachedCloseWordReadsItsTitleBand() {
         QQmlEngine engine;
         QQmlComponent comp(&engine);
@@ -547,9 +485,6 @@ private slots:
         QVERIFY2(white > 30 * scale * scale, qPrintable(QStringLiteral("[x] lit %1 white pixels on the black band").arg(white)));
     }
 
-    // The outline is as wide as it says: with a red outline the red must start
-    // about `size` left of the plain words' leftmost column. 1.5px covers the
-    // offset-copies path, 5px the blur-and-cut path.
     int leftmostLit(QQuickWindow& win, bool red) {
         QImage shot = settledGrab(win);
         if (shot.isNull()) return -1;
@@ -594,18 +529,14 @@ private slots:
             halo->setVisible(true);
             const int haloed = leftmostLit(win, true);
             QVERIFY2(plain > 0 && haloed > 0, qPrintable(QStringLiteral("%1: nothing rendered").arg(c.path)));
-            // sizes are relative to the type: a unit is 6% of the 40px font
             const double want = c.size * 40 * 0.06;
-            const double grew = (plain - haloed) / k;   // logical px the red begins before the white
+            const double grew = (plain - haloed) / k;
             QVERIFY2(grew >= want * 0.6 && grew <= want * 1.5,
                      qPrintable(QStringLiteral("%1 at size %2: red begins %3px before the words, expected about %4")
                                 .arg(QLatin1String(c.path)).arg(c.size).arg(grew, 0, 'f', 1).arg(want, 0, 'f', 1)));
         }
     }
 
-    // A mask makes a text shape: letters are cut from existing content and the
-    // background shows through. An unrendered mask source (a solid block) and
-    // content that draws nothing both fail the coverage check.
     void anOpacityMaskProducesATextShape() {
         const int w = 320, h = 90;
         QQmlEngine engine;
@@ -651,7 +582,6 @@ private slots:
             "reaching the effect").arg(pct)));
     }
 
-    // Titles are data: both paths show a "<i>" as written (tst_plaintext covers the rest).
     void blendTextIsPlainText() {
         for (const char* mode : {"", "multiply"}) {
             QQmlEngine engine;
@@ -674,8 +604,6 @@ private slots:
         }
     }
 
-    // A name nobody implements must draw NOTHING, so a typo in a theme shows
-    // as the missing surface it is rather than as a plausible normal fill.
     void anUnknownModeDrawsNothing() {
         near(render(QStringLiteral("mix-blend-overlay-please"), Qt::white),
              bg().red(), bg().green(), bg().blue(), "unknown mode");

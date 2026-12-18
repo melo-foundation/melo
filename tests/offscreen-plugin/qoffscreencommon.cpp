@@ -83,7 +83,6 @@ QPixmap QOffscreenScreen::grabWindow(WId id, int x, int y, int width, int height
 {
     QRect rect(x, y, width, height);
 
-    // id == 0 -> grab the screen, so all windows intersecting rect
     if (!id) {
         if (width == -1)
             rect.setWidth(m_geometry.width());
@@ -227,17 +226,11 @@ QOffscreenPlatformNativeInterface::QOffscreenPlatformNativeInterface(QOffscreenI
 
 QOffscreenPlatformNativeInterface::~QOffscreenPlatformNativeInterface() = default;
 
-/*
-    Set platform configuration, e.g. screen configuration
-*/
 void QOffscreenPlatformNativeInterface::setConfiguration(const QJsonObject &configuration, QOffscreenPlatformNativeInterface *iface)
 {
     iface->m_integration->setConfiguration(configuration);
 }
 
-/*
-    Get the current platform configuration
-*/
 QJsonObject QOffscreenPlatformNativeInterface::configuration(QOffscreenPlatformNativeInterface *iface)
 {
     return iface->m_integration->configuration();

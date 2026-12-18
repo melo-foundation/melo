@@ -42,14 +42,12 @@ Item {
             verify(label !== null)
             compare(label.ink, data.ink)
             compare(label.color, Qt.color(Theme.p[data.ink]))
-            // A light accent on a dark page must reverse the ink as well.
             Theme.p.text = "#eaf4ff"
             Theme.p.textOnAccent = "#092518"
             Theme.pChanged()
             wait(10)
             compare(label.color, Qt.color(Theme.p[data.ink]))
         }
-        // tabPad: the label's padding a side, both or each; below 0 the style's own
         function test_tab_pad() {
             tab.style = "underline"; wait(10)
             const own = tab.implicitWidth
@@ -63,7 +61,6 @@ Item {
             compare(tab.implicitWidth, own)
             delete Theme.ts.tabPad; Theme.tsChanged()
         }
-        // the underline: 2 px, the tab's width, square until the theme sizes it
         function test_tab_line_geometry() {
             tab.style = "underline"; wait(10)
             let line = null

@@ -4,11 +4,9 @@
 #include <QList>
 #include <QString>
 
-// A ZIP archive built in memory: deflate (8), or stored (0) where deflate does
-// not shrink the entry. No zip64, so the whole archive stays under 4 GiB.
 class ZipWriter {
 public:
-    void add(const QString& name, const QByteArray& data);
+    void add(const QString& name, const QByteArray& data, quint32 mode = 0100644);
     QByteArray finish() const;
 
 private:
@@ -18,6 +16,7 @@ private:
         quint32 crc = 0;
         QByteArray payload;
         qint64 size = 0;
+        quint32 mode = 0100644;
     };
     QList<Entry> entries_;
 };

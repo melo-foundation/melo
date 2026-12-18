@@ -1,18 +1,15 @@
 #!/bin/bash
-# One-time vendor setup: build patched projectM 4 into vendor/projectm4.
-# Requires: cmake, g++, git. See README for the full dependency list.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 VENDOR="$ROOT/vendor"
 PM_VER="v4.1.7"
-# the commit PM_VER names; a moved tag is refused
 PM_COMMIT="e0b0a967f0ffd7d332106c366668ed271718472b"
 
 STATIC=OFF
 [ "${1:-}" = "--static" ] && STATIC=ON
 
-if compgen -G "$VENDOR/projectm4/lib*/pkgconfig/projectM-4.pc" > /dev/null; then   # lib64 on Fedora, lib on Ubuntu
+if compgen -G "$VENDOR/projectm4/lib*/pkgconfig/projectM-4.pc" > /dev/null; then
     echo "projectM already built at vendor/projectm4 — delete it to rebuild."
     exit 0
 fi
@@ -29,8 +26,6 @@ fi
 
 cd projectm-src
 
-# Output to the caller-bound framebuffer instead of hardcoded 0 — REQUIRED for
-# QQuickFramebufferObject embedding (and QOpenGLWidget). Upstream ToDo.
 if git apply --check "$ROOT/patches/projectm-caller-fbo.patch" 2>/dev/null; then
     git apply "$ROOT/patches/projectm-caller-fbo.patch"
     echo "applied projectm-caller-fbo.patch"
@@ -38,10 +33,6 @@ else
     echo "patch did not apply cleanly — checking whether it is already in"
 fi
 
-# A failed --check means either "already applied" or "will not apply", so check
-# for the patched code. An unpatched projectM renders to framebuffer 0 instead
-# of the caller's, so a host whose default framebuffer is an FBO gets a black
-# visualiser with no error anywhere.
 if ! grep -q callerDrawFbo src/libprojectM/ProjectM.cpp; then
     echo "FATAL: projectm-caller-fbo.patch is NOT in ProjectM.cpp." >&2
     echo "  The visualiser renders black without it. Refusing to build a" >&2
@@ -58,7 +49,6 @@ cmake -S . -B build -G "Unix Makefiles" \
 cmake --build build -j"$(nproc)"
 cmake --install build
 
-# projectM's generated .pc files use broken `-l:name` syntax — fix to `-lname`.
 sed -i 's/-l:projectM-4-playlist/-lprojectM-4-playlist/; s/-l:projectM-4/-lprojectM-4/' \
     "$VENDOR/projectm4"/lib*/pkgconfig/projectM-4*.pc
 

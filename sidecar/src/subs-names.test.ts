@@ -1,10 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from "vitest";
-import { mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// One name a creator: the row, the feed and the creator page agree, in the
-// current language. The row was added from a byline that names it differently.
 const locale = { hl: "en-GB", gl: "GB" as string | undefined };
 vi.mock("./settings", async (orig) => ({
   ...(await orig<typeof import("./settings")>()),
@@ -16,10 +13,10 @@ import { setEnv } from "./env";
 import * as subs from "./subscriptions";
 import * as feed from "./feed";
 import { resolveFull, setCreatorFetchersForTest } from "./creators";
+import { tempDir } from "./test-temp";
 
 const OAC = "UCUDVBtnOQi4c7E8jebpjc9Q", TOPIC = "UCmMUZbaYdNH0bEd1PAlAqsA";
 const page = readFileSync(join(__dirname, "..", "test-fixtures", "creators", "ytm-artist.json"), "utf-8");
-// the page's name in each language
 const byLang: Record<string, string> = { "en-GB": "Oasis", fr: "Oasis (fr)" };
 const id = subs.identityOf("guest", "", "A");
 const guest: ["guest", string, string] = ["guest", "", "A"];
@@ -29,7 +26,7 @@ const rss = `<feed><entry><yt:videoId>aaaaaaaaaa1</yt:videoId><title>Song</title
   <author><name>oasis</name></author><published>2026-10-20T00:00:00Z</published></entry></feed>`;
 
 beforeEach(() => {
-  const dir = mkdtempSync(join(tmpdir(), "melo-subs-names-"));
+  const dir = tempDir("melo-subs-names-");
   setEnv({ dataDir: dir, musicDir: dir, ytdlpPath: "", osPrefersDark: false, appVersion: "test" });
   subs.forgetListsForTest();
   feed.forgetFeedStateForTest();
@@ -50,7 +47,6 @@ describe("a subscription's name", () => {
     await resolveFull(TOPIC, guest);
     expect(rows()[0]).toMatchObject({ name: "Oasis", listed: "OASIS (byline)" });
     expect(feed.feedFor(id, rows(), false).items[0].channel).toBe("Oasis");
-    // read again later, from disk
     subs.forgetListsForTest();
     expect(rows()[0].name).toBe("Oasis");
   });
@@ -61,7 +57,6 @@ describe("a subscription's name", () => {
     expect(rows()[0].name).toBe("OASIS (byline)");
     await resolveFull(OAC, guest);
     expect(rows()[0].name).toBe("Oasis (fr)");
-    // and back: the first language's names were dropped with it
     locale.hl = "en-GB";
     expect(rows()[0].name).toBe("OASIS (byline)");
   });

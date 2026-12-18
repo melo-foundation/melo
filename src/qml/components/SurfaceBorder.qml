@@ -1,14 +1,11 @@
 import QtQuick
 import ".."
 
-// Surface's border, built by Surface only while it has one. It reads the host and
-// writes nothing back.
 Item {
     id: sb
     objectName: "surfaceRings"
     required property Surface host
     anchors.fill: parent
-    // an ::edge entry's own width, else the caller's; under headerGrid a control's 1 px frame is the grid's rule
     readonly property real own: Theme.edgeWidthsOn && sb.host.borderRole.length > 0
         ? Theme.edgeWidth(Theme.edgeOf(sb.host.role, sb.host, sb.host.borderRole), sb.host.borderWidth) : sb.host.borderWidth
     readonly property real w: Theme.lineW(own)
@@ -18,7 +15,6 @@ Item {
         sourceComponent: Item {
             id: kept
             visible: sb.host.borderStyled
-            // at rest a kept ring holds its fill edge, so a hover only shows it
             readonly property var e: sb.host.borderStyled || !sb.host.borderKept ? sb.host.borderR
                 : Theme.role(sb.host.keptEdge.length > 0 ? sb.host.keptEdge : Theme.stateFillOf(sb.host))
             Item {

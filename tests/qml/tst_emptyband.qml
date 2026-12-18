@@ -3,10 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// emptyText "band": the band and its rule run from the view's left edge to its content's right
-// edge, on the scroll column's rule, as a main view draws that column; a note with no column
-// runs the view's width; unset, the words stay centred.
-// Run: QML_IMPORT_PATH=tests/qml/stubs QT_QPA_PLATFORM=offscreen qmltestrunner -input tests/qml/tst_emptyband.qml
 // ctest: melo stubs
 Item {
     id: root
@@ -15,7 +11,6 @@ Item {
         id: view
         width: 600; height: 300
         Item { id: content; y: 40; width: view.width - Theme.mainScrollGutter; height: 260 }
-        // the scroll column's left rule, where a main view draws it
         Rectangle { id: columnRule; x: view.width - Theme.mainScrollGutter - Theme.gridRule; width: Theme.gridRule; height: view.height }
         EmptyNote { id: note; area: content; text: "Play something to build suggestions" }
         EmptyNote { id: bare; area: content; text: "No matches"; gutter: 0 }
@@ -54,10 +49,8 @@ Item {
             const r = rule(note)
             verify(r !== null, "the band's rule")
             fuzzyCompare(rightOf(r), content.width, 0.001)
-            // the band's rule meets the column's rule, never crosses it
             fuzzyCompare(rightOf(r), columnRule.x + columnRule.width, 0.001)
         }
-        // textAxis: the band's words start their ink on the window's text axis, by their first letter
         function test_band_words_on_the_text_axis() {
             failOnWarning(/Binding loop/)
             set({ emptyText: { place: "band", ink: "text" }, headerGrid: true, textAxis: 8 })

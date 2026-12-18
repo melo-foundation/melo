@@ -2,9 +2,6 @@ import QtQuick
 import QtTest
 import "../../src/qml"
 
-// The video's and the visualizer's opacity mode: opaque is 1, master is the
-// master opacity, custom is its own value, clamped.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_modeopacity.qml
 Item {
     TestCase {
         name: "ModeOpacity"
@@ -25,7 +22,6 @@ Item {
             compare(Theme.modeOpacity(undefined, 0.3, 0.4), 1)
             compare(Theme.modeOpacity("nope", 0.3, 0.4), 1)
         }
-        // master is the ground's drawn level
         function test_master_reads_the_ground() {
             Theme.ts.visualizerOpacityMode = "master"
             Theme.ts.groundLevel = 0.4
@@ -35,7 +31,6 @@ Item {
             delete Theme.ts.groundLevel
             Theme.tsChanged()
         }
-        // with no settings: opaque, at full
         function test_defaults() {
             compare(Theme.videoOpacityMode, "opaque")
             compare(Theme.visualizerOpacityMode, "opaque")

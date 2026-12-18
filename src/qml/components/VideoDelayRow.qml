@@ -4,20 +4,24 @@ import "videodelay.js" as VideoDelay
 import "errortext.js" as ErrorText
 import "report.js" as Report
 
-// A linked video's audio delay: label, value (typed), nudges, Auto. Changes
-// apply at once, playing or not; the editor and Now Playing's video menu share it.
 Column {
     id: row
     property string trackId
+    property bool picture: false
     property color face: Theme.roleColour("menu")
-    readonly property var info: (Library.videoGen, Library.videoInfo(trackId))
-    readonly property int offsetMs: info && info.offsetMs ? info.offsetMs : 0
+    property int shownGen: 0
+    Connections { target: row.picture ? Player : null; function onShownPictureChanged() { row.shownGen++ } }
+    readonly property var info: row.picture ? (row.shownGen, Player.shownPicture()) : (Library.videoGen, Library.videoInfo(trackId))
+    readonly property int offsetMs: !info ? 0 : row.picture ? (info.delayMs || 0) : (info.offsetMs || 0)
     readonly property bool typing: field.activeFocus
     property bool syncing: false
     property string syncError: ""
     spacing: Theme.gap(4)
 
-    function set(ms) { Library.setVideoOffset(trackId, VideoDelay.clamp(ms)) }
+    function set(ms) {
+        if (row.picture) Player.setPictureDelay(VideoDelay.clamp(ms))
+        else Library.setVideoOffset(trackId, VideoDelay.clamp(ms))
+    }
     function commitTyped() {
         const v = VideoDelay.parse(field.text)
         if (v !== null) set(v)
@@ -53,7 +57,7 @@ Column {
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             spacing: Theme.gap(4)
-            PushButton { objectName: "delayLess"; label: "−"; pad: 18; onClicked: row.set(row.offsetMs - VideoDelay.STEP) }
+            PushButton { objectName: "delayLess"; glyph: "minus"; label: "Less"; pad: 18; onClicked: row.set(row.offsetMs - VideoDelay.STEP) }
             InputField {
                 textInput: field
                 width: Theme.sp(84); height: Theme.btnH
@@ -76,9 +80,10 @@ Column {
                     Keys.onDownPressed: row.set(row.offsetMs - VideoDelay.STEP)
                 }
             }
-            PushButton { objectName: "delayMore"; label: "+"; pad: 18; onClicked: row.set(row.offsetMs + VideoDelay.STEP) }
+            PushButton { objectName: "delayMore"; glyph: "plus"; label: "More"; pad: 18; onClicked: row.set(row.offsetMs + VideoDelay.STEP) }
             PushButton {
                 objectName: "delayAuto"
+                visible: !row.picture
                 label: row.syncing ? "Syncing…" : "Auto"
                 enabled: !row.syncing
                 onClicked: { row.syncing = true; row.syncError = ""; Player.autoSyncVideo(row.trackId) }

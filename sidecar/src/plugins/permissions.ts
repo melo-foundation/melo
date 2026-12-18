@@ -1,45 +1,58 @@
 import { win32 } from "node:path";
+import { isIP } from "node:net";
 import { show } from "../show";
 import { getDomain, getPublicSuffix } from "tldts";
 export { networkHostAllowed } from "./hosts";
 
-// Twin of src/plugins/InterceptMap.cpp kActions; keep both lists identical,
-// do not DRY at runtime. The first six are playback and the compact toggle;
-// the rest are melo's chrome buttons, whose commands offer here before acting,
-// so a granted plugin can answer the EQ button instead of melo. Only
-// play/pause/stop/next/prev have call-through (MeloUi.player.*); the others
-// are handled or declined, and declining lets melo act.
 export const INTERCEPT_ACTIONS = ["play", "pause", "stop", "next", "prev", "toggleCompact",
                                   "toggleQueue", "toggleEq", "toggleVisualizer",
                                   "toggleSearch", "openSettings", "togglePin"] as const;
 export type InterceptAction = typeof INTERCEPT_ACTIONS[number];
 const INTERCEPT_SET = new Set<string>(INTERCEPT_ACTIONS);
 
+export const SOURCE_ROLES = ["stream", "catalogue", "recommender", "matcher", "identifier", "scrobbler", "library"] as const;
+export type SourceRole = typeof SOURCE_ROLES[number];
+const SCROBBLING_ROLES = new Set<SourceRole>(["scrobbler"]);
+const SEEING_ROLES = new Set<SourceRole>(["recommender", "matcher", "identifier", "scrobbler"]);
+
+export function seesWhatYouPlay(capabilities: readonly string[], roles: readonly SourceRole[] = []): boolean {
+  return capabilities.includes("events") || roles.some((r) => SEEING_ROLES.has(r));
+}
+
+export function rolesNeedScrobbling(roles: SourceRole[]): boolean {
+  return roles.some((r) => SCROBBLING_ROLES.has(r));
+}
+
 export interface PluginPermissions {
   network?: string[];
   rawNetwork?: boolean;
   intercept?: InterceptAction[];
-  browserStorage?: string[];     // sites whose browser storage the plugin may read
+  browserStorage?: string[];
+  scrobbling?: boolean;
+  server?: string;
 }
 export interface PluginGrants {
   ui: boolean;
   rawNetwork: boolean;
   intercept: InterceptAction[];
-  browserStorage: string[];      // sites the user turned on, a subset of the manifest's
-  storageSeen: string[];         // sites the user has answered, so an update's new site re-asks
-  consent?: string;              // consentOf() the plugin had when the user turned it on
+  browserStorage: string[];
+  storageSeen: string[];
+  scrobbling: boolean;
+  source?: boolean;
+  consent?: string;
+  consented?: ConsentSet;
+  server?: string;
+}
+export interface ConsentSet {
+  dir: string; ui: boolean; network: string[]; rawNetwork: boolean;
+  intercept: string[]; browserStorage: string[]; scrobbling?: true; server?: string;
+  sees?: true;
 }
 export const EMPTY_GRANTS: PluginGrants =
-  { ui: false, rawNetwork: false, intercept: [], browserStorage: [], storageSeen: [] };
+  { ui: false, rawNetwork: false, intercept: [], browserStorage: [], storageSeen: [], scrobbling: false };
 
-// The keys the schema knows. An unknown key is not an error (a plugin written
-// for a newer melo should run on an older one with less) but it is reported,
-// because a typo grants nothing while its author believes it did.
-const KNOWN_PERMISSIONS = new Set(["network", "rawNetwork", "intercept", "browserStorage"]);
+const KNOWN_PERMISSIONS = new Set(["network", "rawNetwork", "intercept", "browserStorage", "scrobbling", "server"]);
 
-// Sign-in domains melo never hands to a plugin, whatever the manifest says:
-// melo reads YouTube's Google cookies itself, and no plugin has a reason for
-// an account provider's whole sign-in. A backstop under the per-site rules.
 export const REFUSED_STORAGE_SITES = [
   "google.com", "accounts.google.com", "myaccount.google.com", "googleapis.com",
   "gmail.com", "youtube.com", "youtu.be",
@@ -48,25 +61,20 @@ export const REFUSED_STORAGE_SITES = [
   "apple.com", "appleid.apple.com", "icloud.com",
 ];
 
-// labels of letters, digits and inner hyphens, no empty one
 const HOST_NAME = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
 
 const within = (host: string, site: string): boolean => host === site || host.endsWith("." + site);
 
-/** True when a site is, or covers, any refused sign-in domain. */
 export function isRefusedStorageSite(site: string): boolean {
   return REFUSED_STORAGE_SITES.some((r) => within(site, r) || within(r, site));
 }
 
-// The registrable domain by the Public Suffix List (bundled with tldts), private
-// suffixes such as github.io included. A public suffix itself maps to itself.
 const PSL = { allowPrivateDomains: true };
 export function registrableDomain(host: string): string {
   const h = host.toLowerCase();
   return getDomain(h, PSL) ?? h;
 }
 
-/** True when `site` is a public suffix (`net`, `co.uk`, `github.io`): it names no one site. */
 export function isPublicSuffix(site: string): boolean {
   const s = site.toLowerCase();
   return getPublicSuffix(s, PSL) === s || getDomain(s, PSL) === null;
@@ -74,11 +82,22 @@ export function isPublicSuffix(site: string): boolean {
 
 const stripWildcard = (h: string): string => (h.startsWith("*.") ? h.slice(2) : h).toLowerCase();
 
-/** The grant site an origin's host belongs to, among the granted sites: the
- *  granted site that is the host or a parent of it. null when none covers it. */
 export function storageSiteOf(host: string, grantedSites: string[]): string | null {
   const h = host.toLowerCase();
   return grantedSites.find((s) => within(h, s.toLowerCase())) ?? null;
+}
+
+export const SERVER_ERROR = "permissions.server must name a text setting";
+
+function networkEntry(written: string): string | null {
+  const raw = written.trim();
+  if (isIP(raw) === 4) return raw;
+  if (isIP(raw) === 6) {
+    if (raw.includes("%")) return null;
+    try { return new URL(`http://[${raw}]/`).hostname.slice(1, -1); } catch { return null; }
+  }
+  const h = raw.toLowerCase();
+  return HOST_NAME.test(h.startsWith("*.") ? h.slice(2) : h) ? raw : null;
 }
 
 export function unknownPermissionKeys(raw: unknown): string[] {
@@ -96,7 +115,13 @@ export function validatePermissions(raw: unknown):
   if (r.network !== undefined) {
     if (!Array.isArray(r.network) || r.network.some((h) => typeof h !== "string"))
       return { permissions: {}, error: "permissions.network must be an array of strings" };
-    out.network = r.network as string[];
+    const network: string[] = [];
+    for (const h of r.network as string[]) {
+      const entry = networkEntry(h);
+      if (entry === null) return { permissions: {}, error: `permissions.network: ${h} is not a host name` };
+      network.push(entry);
+    }
+    out.network = network;
   }
   if (r.rawNetwork === true) out.rawNetwork = true;
   if (r.intercept !== undefined) {
@@ -117,15 +142,12 @@ export function validatePermissions(raw: unknown):
   if (r.browserStorage !== undefined) {
     if (!Array.isArray(r.browserStorage) || r.browserStorage.some((s) => typeof s !== "string"))
       return { permissions: {}, error: "permissions.browserStorage must be an array of site strings" };
-    // A site must be one the plugin's own network allowlist plays from: the
-    // host, or the registrable domain of a host, of a `network` entry.
     const hosts = (out.network ?? []).map(stripWildcard);
     const playable = new Set<string>();
     for (const h of hosts) { playable.add(h); playable.add(registrableDomain(h)); }
     const sites: string[] = [];
     for (const raw of r.browserStorage as string[]) {
       const site = raw.toLowerCase().trim();
-      // a plain ASCII host name: "google.com.." or "google.com\u3002" would pass the refusal below
       if (!HOST_NAME.test(site))
         return { permissions: {}, error: `permissions.browserStorage: ${raw} is not a host name` };
       if (isRefusedStorageSite(site))
@@ -138,20 +160,18 @@ export function validatePermissions(raw: unknown):
     }
     out.browserStorage = sites;
   }
+  if (r.scrobbling === true) out.scrobbling = true;
+  if (r.server !== undefined) {
+    if (typeof r.server !== "string") return { permissions: {}, error: SERVER_ERROR };
+    out.server = r.server;
+  }
   return { permissions: out, error: null };
 }
 
 export function permissionWarnings(p: {
-  capabilities: string[]; permissions: PluginPermissions;
+  capabilities: string[]; permissions: PluginPermissions; roles?: readonly SourceRole[];
 }): string[] {
   const w: string[] = [];
-  // One sentence each, saying what the user agrees to (details: docs/plugins.md).
-  // ui is the one uncontained grant, and its sentence says so. A plugin without
-  // ui runs in its own child process under --permission with scoped fs grants
-  // and the network allowlist. A ui plugin's QML runs in melo's process and
-  // reaches native code: a directory import resolves against the document URL,
-  // skips the import allowlist, and dlopens what its qmldir names. The allowlist
-  // makes that harder to do by accident and does not prevent it.
   if (p.capabilities.includes("ui"))
     w.push("Runs with melo's full authority: its own code inside melo, "
            + "your files, and the network. Nothing sandboxes this grant.");
@@ -161,11 +181,10 @@ export function permissionWarnings(p: {
     w.push(`Reads your browser's cookies and storage for ${p.permissions.browserStorage.join(", ")}.`);
   for (const a of p.permissions.intercept ?? [])
     w.push(`Handles ${a} instead of melo.`);
+  if (seesWhatYouPlay(p.capabilities, p.roles)) w.push("Sees what you play.");
   return w;
 }
 
-/** --allow-fs-* value for everything inside `dir`, in the platform's own separator.
- *  Node 22 takes the "*" form; Node 23 drops it for plain directories. */
 export function fsAllowGlob(dir: string, platform: NodeJS.Platform = process.platform): string {
   return platform === "win32" ? win32.join(dir, "*") : `${dir}/*`;
 }

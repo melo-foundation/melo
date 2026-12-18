@@ -1,28 +1,44 @@
 name: windows
 
-# Called by release.yml for an alpha tag or the nightly; the package job's
-# melo-setup and melo-windows-x86_64 artifacts join that release.
+# Called by release.yml for an alpha tag, the preview or the nightly; the package job's
+# melo-setup and melo-windows-x86_64 artifacts join that release. release.yml calls
+# it twice, part package and part tests, so its package job waits for the package only.
 on:
   workflow_call:
+    inputs:
+      prerelease:
+        description: pre-release label (preview); empty for a release
+        type: string
+        default: ''
+      part:
+        description: package or tests; empty for both
+        type: string
+        default: ''
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: windows-${{ github.ref }}
+  group: windows-${{ github.ref }}-${{ inputs.part }}
   cancel-in-progress: false
 
 env:
+  # CMake reads it: 0.N+1.0-<label>
+  MELO_PRERELEASE: ${{ inputs.prerelease }}
   QT_VERSION: 6.12.0
   GST_VERSION: 1.28.7
   GST_SHA256: 032fc6062b8539838fc8da22589cb9b24c5d820baa7f8cc160af9ea08395badf
   GST_BAD_SHA256: dc525383c18b2c265bbe6a43d498656cd918aaa130aa4e3abeabcdaa741c3ffe
   NODE_VERSION: 22.24.0
   PNPM_VERSION: 10.30.3
+  # sccache-v$SCCACHE_VERSION-x86_64-pc-windows-msvc.zip
+  SCCACHE_VERSION: 0.21.0
+  SCCACHE_SHA256: 1a2b19e68170ce500784a9d252c2a63eeca37fe5649bccb6a6bc681072241a34
 
 jobs:
   sidecar:
+    if: inputs.part != 'package'
     runs-on: windows-2025
     timeout-minutes: 20
     defaults:
@@ -43,13 +59,18 @@ jobs:
       - run: pnpm test
 
   # shared Qt from aqtinstall: qmltestrunner cannot load QML modules from a
-  # static Qt, the same split as ci.yml and linux.yml
-  tests:
+  # static Qt, the same split as ci.yml and linux.yml. Built once, tested in
+  # three shards balanced by scripts/windows-test-times.txt.
+  tests-build:
+    name: tests build
+    if: inputs.part != 'package'
     runs-on: windows-2025
-    timeout-minutes: 120
+    timeout-minutes: 90
     defaults:
       run:
         shell: pwsh
+    outputs:
+      packed: ${{ steps.packed.outputs.packed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { persist-credentials: false }
@@ -95,26 +116,69 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           pnpm-version: ${{ env.PNPM_VERSION }}
 
+      # the build's objects, kept between runs: each run restores the newest and saves its own
+      - name: Compiler cache
+        id: sccache
+        run: |
+          $zip = "$env:RUNNER_TEMP\sccache.zip"
+          Invoke-WebRequest -OutFile $zip "https://github.com/mozilla/sccache/releases/download/v$env:SCCACHE_VERSION/sccache-v$env:SCCACHE_VERSION-x86_64-pc-windows-msvc.zip"
+          if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne $env:SCCACHE_SHA256) { throw "sccache hash mismatch" }
+          Expand-Archive $zip "$env:RUNNER_TEMP\sccache-bin"
+          "$env:RUNNER_TEMP\sccache-bin\sccache-v$env:SCCACHE_VERSION-x86_64-pc-windows-msvc" | Out-File -Append $env:GITHUB_PATH
+          "SCCACHE_DIR=$env:RUNNER_TEMP\sccache" | Out-File -Append $env:GITHUB_ENV
+          "SCCACHE_CACHE_SIZE=2G" | Out-File -Append $env:GITHUB_ENV
+          "key=sccache-tests-msvc$env:VCToolsVersion-" | Out-File -Append $env:GITHUB_OUTPUT
+      - name: Restore compiler cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}\sccache
+          key: ${{ steps.sccache.outputs.key }}${{ github.run_id }}
+          restore-keys: ${{ steps.sccache.outputs.key }}
+
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
       - name: Build
         id: build
         run: cmake --build build -- -k 0
+      - name: Compiler cache stats
+        if: always() && steps.build.outcome != 'skipped' && steps.build.outcome != 'cancelled'
+        run: sccache --stop-server
+      - name: Save compiler cache
+        if: always() && steps.build.outcome != 'skipped' && steps.build.outcome != 'cancelled'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}\sccache
+          key: ${{ steps.sccache.outputs.key }}${{ github.run_id }}
 
-      - name: Tests
-        env:
-          QT_QPA_PLATFORM: offscreen
-          # the runner has no console window: QtTest and qDebug would go to
-          # OutputDebugString, and a failing test would print nothing
-          QT_FORCE_STDERR_LOGGING: 1
+      # what ctest needs: the build less objects and symbols, and what the build
+      # writes into the checkout (sidecar\dist, the .qsb shaders)
+      - name: Pack the build
         run: |
-          ctest --test-dir build --output-on-failure
-          if ($LASTEXITCODE) { throw "ctest failed" }
-          # a QML suite's per-case lines must reach ctest's log
-          # (tests/cmake/run_qmltest.cmake)
-          $out = ctest --test-dir build -R '^tst_colorhex$' --verbose | Out-String
-          $out
-          if ($out -notmatch 'Totals: \d+ passed') { throw "tst_colorhex printed no QtTest results" }
+          $extra = @(git ls-files --others --directory |
+            Where-Object { $_ -notmatch '^(build|Qt|vendor|vcpkg-bin|gst-installer|sidecar/node_modules)(/|$)' } |
+            ForEach-Object { $_.TrimEnd('/') })
+          "also packed: $($extra -join ' ')"
+          # Windows tar fails on a trailing slash; the plugin import dir links into Qt,
+          # so each shard remakes it, and any other link stops the pack
+          $links = @(Get-ChildItem -Recurse -Force -Attributes ReparsePoint build |
+            Where-Object { $_.FullName -notlike "$env:GITHUB_WORKSPACE\build\plugin-qml-imports\*" } |
+            ForEach-Object { $_.FullName })
+          if ($links) { throw "links in the build: $($links -join ' ')" }
+          & "$env:SystemRoot\System32\tar.exe" -cf tests-build.tar --exclude '*.obj' --exclude '*.pdb' `
+            --exclude '*.ilk' --exclude '*.lib' --exclude '*.exp' --exclude '.ninja_*' `
+            --exclude 'plugin-qml-imports' build @extra
+          if ($LASTEXITCODE) { throw "tar failed" }
+          "tests-build.tar: $([math]::Round((Get-Item tests-build.tar).Length / 1MB)) MB"
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: windows-tests-build
+          path: tests-build.tar
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 3
+      - name: Build packed
+        id: packed
+        run: '"packed=true" | Out-File -Append $env:GITHUB_OUTPUT'
 
       # --smoke exits 3 on any QML diagnostic during startup. melo.exe is a GUI
       # app, so stderr only reaches us through an explicit redirect.
@@ -132,8 +196,79 @@ jobs:
             throw "the window never finished loading" }
           if ($p.ExitCode -ne 0) { throw "QML errors on startup (exit $($p.ExitCode))" }
 
+  tests:
+    name: tests ${{ matrix.shard }}/3
+    needs: tests-build
+    if: ${{ !cancelled() && needs.tests-build.outputs.packed == 'true' }}
+    runs-on: windows-2025
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
+        with: { arch: x64 }
+      - name: Restore Qt
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ github.workspace }}\Qt
+          key: qt-${{ env.QT_VERSION }}-msvc2022_64-v1
+          fail-on-cache-miss: true
+      - name: Put Qt on the path
+        run: |
+          $qt = "$env:GITHUB_WORKSPACE\Qt\$env:QT_VERSION\msvc2022_64"
+          "$qt\bin" | Out-File -Append $env:GITHUB_PATH
+          "CMAKE_PREFIX_PATH=$qt" | Out-File -Append $env:GITHUB_ENV
+      - uses: ./.github/actions/windows-deps
+        with:
+          gst-version: ${{ env.GST_VERSION }}
+          gst-sha256: ${{ env.GST_SHA256 }}
+          node-version: ${{ env.NODE_VERSION }}
+          pnpm-version: ${{ env.PNPM_VERSION }}
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with: { name: windows-tests-build }
+      - name: Unpack the build
+        run: |
+          & "$env:SystemRoot\System32\tar.exe" -xf tests-build.tar
+          if ($LASTEXITCODE) { throw "tar failed" }
+          Remove-Item tests-build.tar
+          cmake "-DQT_QML_DIR=$env:GITHUB_WORKSPACE\Qt\$env:QT_VERSION\msvc2022_64\qml" "-DOUT_DIR=$env:GITHUB_WORKSPACE\build\plugin-qml-imports" `
+            -P cmake\GeneratePluginImports.cmake
+          if ($LASTEXITCODE) { throw "plugin import dir failed" }
+          # the build installs the sidecar's modules; the pack leaves them out
+          pnpm -C sidecar install --frozen-lockfile --config.confirmModulesPurge=false
+          if ($LASTEXITCODE) { throw "pnpm install failed" }
+
+      - name: Tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+          # the runner has no console window: QtTest and qDebug would go to
+          # OutputDebugString, and a failing test would print nothing
+          QT_FORCE_STDERR_LOGGING: 1
+        run: |
+          python scripts/ctest-shard.py build ${{ matrix.shard }} 3 --output-on-failure
+          if ($LASTEXITCODE) { throw "ctest failed" }
+      - name: QML suites print their cases
+        if: matrix.shard == 1
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_FORCE_STDERR_LOGGING: 1
+        run: |
+          # a QML suite's per-case lines must reach ctest's log
+          # (tests/cmake/run_qmltest.cmake)
+          $out = ctest --test-dir build -R '^tst_colorhex$' --verbose | Out-String
+          $out
+          if ($out -notmatch 'Totals: \d+ passed') { throw "tst_colorhex printed no QtTest results" }
+
   # the release build: melo against a static Qt 6.12.0 with melo's patch, as linux.yml builds it
   package:
+    if: inputs.part != 'tests'
     runs-on: windows-2025
     # a cold Qt cache builds Qt first
     timeout-minutes: 360
@@ -261,9 +396,28 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           pnpm-version: ${{ env.PNPM_VERSION }}
 
+      # the build's objects, kept between runs: each run restores the newest and saves its own
+      - name: Compiler cache
+        id: sccache
+        run: |
+          $zip = "$env:RUNNER_TEMP\sccache.zip"
+          Invoke-WebRequest -OutFile $zip "https://github.com/mozilla/sccache/releases/download/v$env:SCCACHE_VERSION/sccache-v$env:SCCACHE_VERSION-x86_64-pc-windows-msvc.zip"
+          if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne $env:SCCACHE_SHA256) { throw "sccache hash mismatch" }
+          Expand-Archive $zip "$env:RUNNER_TEMP\sccache-bin"
+          "$env:RUNNER_TEMP\sccache-bin\sccache-v$env:SCCACHE_VERSION-x86_64-pc-windows-msvc" | Out-File -Append $env:GITHUB_PATH
+          "SCCACHE_DIR=$env:RUNNER_TEMP\sccache" | Out-File -Append $env:GITHUB_ENV
+          "SCCACHE_CACHE_SIZE=2G" | Out-File -Append $env:GITHUB_ENV
+          "key=sccache-package-msvc$env:VCToolsVersion-" | Out-File -Append $env:GITHUB_OUTPUT
+      - name: Restore compiler cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}\sccache
+          key: ${{ steps.sccache.outputs.key }}${{ github.run_id }}
+          restore-keys: ${{ steps.sccache.outputs.key }}
+
       - name: Configure
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DMELO_STATIC_QT=ON | Tee-Object -FilePath conf.log
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DMELO_STATIC_QT=ON -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache | Tee-Object -FilePath conf.log
           if ($LASTEXITCODE) { throw "configure failed" }
           $conf = Get-Content -Raw conf.log
           if ($conf -notmatch 'melo: video planes ON') { throw "video planes are off" }
@@ -272,6 +426,15 @@ jobs:
       - name: Build
         id: build
         run: cmake --build build --target melo_exe
+      - name: Compiler cache stats
+        if: always() && steps.build.outcome != 'skipped' && steps.build.outcome != 'cancelled'
+        run: sccache --stop-server
+      - name: Save compiler cache
+        if: always() && steps.build.outcome != 'skipped' && steps.build.outcome != 'cancelled'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}\sccache
+          key: ${{ steps.sccache.outputs.key }}${{ github.run_id }}
 
       - name: Starts with no QML errors
         run: |
@@ -334,6 +497,19 @@ jobs:
           $cnf = 'dist\app\sidecar\openssl.cnf'
           if (-not (Test-Path $cnf)) { throw "dist\app is missing sidecar\openssl.cnf" }
           if (@(Get-Content $cnf | Where-Object { $_ -match '^\s*[^#\s]' }).Count) { throw "$cnf is not empty" }
+
+      # the libraries dist\ carries from GStreamer and vcpkg, for release.yml's SBOM
+      - name: Bundled libraries
+        run: |
+          python scripts/sbom.py --windows-list dist -o melo-windows-packages.txt
+          if ($LASTEXITCODE) { throw "sbom.py --windows-list failed" }
+          Get-Content melo-windows-packages.txt
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: melo-windows-packages
+          path: melo-windows-packages.txt
+          if-no-files-found: error
+          retention-days: 3
 
       # the shipped node.exe, launcher and plugin host: inside the box every
       # route out fails, outside it every route works
@@ -490,6 +666,12 @@ jobs:
             'flac.flac'  = "$a ! flacenc ! filesink location=OUT"
             'vorbis.ogg' = "$a ! vorbisenc ! oggmux ! filesink location=OUT"
             'wav.wav'    = "$a ! wavenc ! filesink location=OUT"
+            'aiff.aiff'  = "$a ! aiffmux ! filesink location=OUT"
+            'wavpack.wv' = "$a ! wavpackenc ! filesink location=OUT"
+            'wma.wma'    = "$a ! avenc_wmav2 ! asfmux ! filesink location=OUT"
+            'ac3.mka'    = "$a ! avenc_ac3 ! matroskamux ! filesink location=OUT"
+            'eac3.mka'   = "$a ! avenc_eac3 ! matroskamux ! filesink location=OUT"
+            'dts.mka'    = "$a ! avenc_dca strict=experimental ! dcaparse ! matroskamux ! filesink location=OUT"
             'vp9.webm'   = "$v ! vp9enc deadline=1 ! webmmux ! filesink location=OUT"
             'av1.mp4'    = "$v ! svtav1enc ! av1parse ! mp4mux ! filesink location=OUT"
             'h264.mp4'   = "$v ! x264enc speed-preset=ultrafast ! h264parse ! mp4mux ! filesink location=OUT"
@@ -500,6 +682,9 @@ jobs:
             & gst-launch-1.0 -q @pipeline
             if ($LASTEXITCODE -or -not (Test-Path "$fx\$f")) { throw "could not make the $f fixture" }
           }
+          python scripts\dsd-fixtures.py $fx
+          if ($LASTEXITCODE) { throw "could not make the DSD fixtures" }
+          Copy-Item tests\cpp\data\sine.ape $fx
           # muxed HLS video: one segment
           "#EXTM3U`n#EXT-X-VERSION:3`n#EXT-X-TARGETDURATION:2`n#EXT-X-MEDIA-SEQUENCE:0`n#EXTINF:1.0,`nmuxed.ts`n#EXT-X-ENDLIST" |
             Set-Content -NoNewline -Encoding ascii "$fx\hls.m3u8"
@@ -601,12 +786,14 @@ jobs:
             choco install innosetup --version=6.7.1 -y --no-progress
             if ($LASTEXITCODE) { throw "innosetup install failed" }
           }
-          $ver = (Select-String -Path CMakeLists.txt -Pattern 'project\(melo VERSION ([0-9.]+)').Matches[0].Groups[1].Value
+          $ver = (Get-Content build\melo-version.txt -Raw).Trim()
           python -m pip install --quiet --only-binary :all: pillow==13.0.0 numpy==2.5.5
           if ($LASTEXITCODE) { throw "pip install failed" }
           python scripts/installer-art.py parts build-installer-art $ver
           if ($LASTEXITCODE) { throw "installer art failed" }
-          & $iscc "/DAppVersion=$ver" /Odist-installer scripts\melo.iss
+          # a preview installs beside the release (MELO_PRERELEASE, as CMake reads it)
+          $edition = @(); if ($env:MELO_PRERELEASE) { $edition = @("/DPreview") }
+          & $iscc "/DAppVersion=$ver" @edition /Odist-installer scripts\melo.iss
           if ($LASTEXITCODE) { throw "iscc failed" }
           "installer: $([math]::Round((Get-Item dist-installer\melo-setup.exe).Length / 1MB, 1)) MB"
 
@@ -662,7 +849,9 @@ jobs:
         run: |
           $p = Start-Process -Wait -PassThru dist-installer\melo-setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
           if ($p.ExitCode -ne 0) { throw "melo-setup.exe exited $($p.ExitCode)" }
-          $exe = "$env:ProgramFiles\melo\melo.exe"
+          # a preview installs to its own folders (scripts/melo.iss, src/core/Edition.h)
+          $app = if ($env:MELO_PRERELEASE) { 'melo-preview' } else { 'melo' }
+          $exe = "$env:ProgramFiles\$app\melo.exe"
           if (-not (Test-Path $exe)) { throw "no $exe after the install" }
           $env:QT_QPA_PLATFORM = 'offscreen'
           $env:MELO_SMOKE_HOME = '1'
@@ -674,7 +863,7 @@ jobs:
             $p = Start-Process -PassThru -NoNewWindow $exe -ArgumentList '--smoke' `
                    -RedirectStandardError "$env:RUNNER_TEMP\installed.log"
             if (-not $p.WaitForExit(180000)) {
-              Get-Process | Where-Object { $_.Path -like "$env:ProgramFiles\melo\*" } | Stop-Process -Force
+              Get-Process | Where-Object { $_.Path -like "$env:ProgramFiles\$app\*" } | Stop-Process -Force
               Get-Content "$env:RUNNER_TEMP\installed.log" -ErrorAction SilentlyContinue
               throw "installed melo.exe did not exit within 180 s"
             }
@@ -683,8 +872,16 @@ jobs:
           }
           $log = [string](Get-Content -Raw "$env:RUNNER_TEMP\installed.log")
           $log
-          "data: $((Get-ChildItem -Force "$env:LOCALAPPDATA\melo" -ErrorAction SilentlyContinue | ForEach-Object Name) -join ', ')"
+          "data: $((Get-ChildItem -Force "$env:LOCALAPPDATA\$app" -ErrorAction SilentlyContinue | ForEach-Object Name) -join ', ')"
           if ($log -notmatch '\[melo\] ui ready') { throw "installed UI did not load" }
           if ($log -match '\[home\] failed: (.*)') { throw "Home did not load: $($Matches[1])" }
           # a fresh guest's YouTube home can be empty: that is an answer, not a failure
           if ($log -notmatch '\[home\] (loaded|empty)') { throw "Home neither loaded nor failed" }
+
+  # a run of its own scans its files; release.yml scans them with the Linux ones
+  clamav:
+    needs: package
+    if: inputs.part == ''
+    uses: ./.github/workflows/clamav.yml
+    with:
+      artifacts: '{melo-setup,melo-windows-x86_64}'

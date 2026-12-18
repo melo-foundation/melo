@@ -16,7 +16,6 @@ static std::wstring modulePath() {
     }
 }
 
-// winget starts melo through a symbolic link: app\ sits beside the link's target
 static std::wstring finalPath(const std::wstring& path) {
     const HANDLE h = CreateFileW(path.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                                  nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
@@ -49,7 +48,6 @@ static int fail(const std::wstring& msg) {
         DWORD written = 0;
         WriteFile(err, u8.data(), DWORD(u8.size()), &written, nullptr);
     }
-    // CI runs these unattended: a modal box would hang it
     const std::wstring cmd = GetCommandLineW();
     if (cmd.find(L"--smoke") == std::wstring::npos && cmd.find(L"--check-gst") == std::wstring::npos)
         MessageBoxW(nullptr, msg.c_str(), L"melo", MB_ICONERROR);
@@ -62,13 +60,11 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
     std::wstring appDir = dir + L"\\app";
     HMODULE dll = nullptr;
     if (exists(appDir + L"\\melo.dll")) {
-        // app\ is searched for every library melo and GStreamer load, PATH is not
         SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
         AddDllDirectory(appDir.c_str());
         dll = LoadLibraryExW((appDir + L"\\melo.dll").c_str(), nullptr,
                              LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
     } else {
-        // a build tree: Qt and GStreamer come from PATH
         appDir = dir;
         dll = LoadLibraryW((appDir + L"\\melo.dll").c_str());
     }

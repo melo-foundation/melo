@@ -9,11 +9,6 @@
 #include <QTcpSocket>
 #include "AppImageInfo.h"
 
-// Check for updates is offered only where melo can update itself: an AppImage.
-// The settings row and the first-run item are hidden for packages and source
-// builds, and both store the switch as `checkUpdates`. The applications-menu
-// rows follow the same rule.
-
 class FakeSettings : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString cookieSource MEMBER cookieSource NOTIFY changed)
@@ -21,8 +16,6 @@ class FakeSettings : public QObject {
     Q_PROPERTY(QString browser MEMBER browser NOTIFY changed)
     Q_PROPERTY(QString streamCookieSource MEMBER streamCookieSource NOTIFY changed)
     Q_PROPERTY(QString metadataAutoEnrich MEMBER metadataAutoEnrich NOTIFY changed)
-    Q_PROPERTY(bool tagLastfm MEMBER tagLastfm NOTIFY changed)
-    Q_PROPERTY(QString lastfmApiKey MEMBER lastfmApiKey NOTIFY changed)
     Q_PROPERTY(QString dataDir MEMBER dataDir NOTIFY changed)
     Q_PROPERTY(QString homeSource MEMBER homeSource NOTIFY changed)
     Q_PROPERTY(QString language MEMBER language NOTIFY changed)
@@ -41,10 +34,8 @@ public:
     bool on = true, off = false;
     QVariantMap ui;
     QString cookieSource = "guest", cookieProfile = "Default", browser = "firefox";
-    QString streamCookieSource = "same", metadataAutoEnrich = "new", lastfmApiKey, dataDir = "/nonexistent";
-    bool tagLastfm = false;
+    QString streamCookieSource = "same", metadataAutoEnrich = "new", dataDir = "/nonexistent";
     Q_INVOKABLE QVariant uiGet(const QString& k, const QVariant& fallback = {}) const { return ui.value(k, fallback); }
-    // stored as SettingsStore stores it: a JS array becomes a list
     Q_INVOKABLE void uiSet(const QString& k, const QVariant& v) {
         ui[k] = v.canConvert<QJSValue>() ? v.value<QJSValue>().toVariant() : v;
         emit changed();
@@ -92,8 +83,11 @@ class FakeUpdater : public QObject {
     Q_PROPERTY(qint64 fetched MEMBER fetched NOTIFY changed)
     Q_PROPERTY(qint64 total MEMBER total NOTIFY changed)
     Q_PROPERTY(QString error MEMBER error NOTIFY changed)
+    Q_PROPERTY(QString previousVersion MEMBER previousVersion NOTIFY changed)
 public:
     qint64 fetched = 0, total = 0;
+    QString previousVersion;
+    Q_INVOKABLE void rollBack() { asked << "rollBack"; }
     QString error;
     Q_INVOKABLE void retry() { asked << "retry"; }
     bool supported = false, canUpdate = true, checking = false;
@@ -109,7 +103,6 @@ signals:
     void changed();
 };
 
-// DesktopEntry as QML sees it
 class FakeAppMenu : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool available MEMBER available NOTIFY changed)
@@ -123,7 +116,6 @@ signals:
     void changed();
 };
 
-// counts every connection: a page that loads nothing makes none
 class Watch : public QObject {
 public:
     QTcpServer tcp;
@@ -136,7 +128,6 @@ public:
     }
     QString url(const char* path) const { return QStringLiteral("http://127.0.0.1:%1/%2").arg(tcp.serverPort()).arg(path); }
 };
-// The Playback device row's backend, as AudioDevices shows it to QML.
 class FakeDevices : public QObject {
     Q_OBJECT
     Q_PROPERTY(QVariantList options MEMBER options NOTIFY changed)
@@ -186,7 +177,6 @@ class TstUpdateRows : public QObject {
         engine_->rootContext()->setContextProperty("Updater", &updater_);
         engine_->rootContext()->setContextProperty("AudioDevices", &devices_);
     }
-    // by objectName through the item tree: a Repeater's delegates are not QObject children
     static QQuickItem* findItem(QQuickItem* it, const QString& name) {
         if (!it) return nullptr;
         if (it->objectName() == name) return it;
@@ -198,7 +188,6 @@ class TstUpdateRows : public QObject {
         auto* w = qobject_cast<QQuickWindow*>(window);
         return w ? findItem(w->contentItem(), name) : nullptr;
     }
-    // the item's own visible flag, not its window's
     static bool shown(QObject* item) {
         auto* q = qobject_cast<QQuickItem*>(item);
         return q && q->isVisible();
@@ -207,7 +196,6 @@ class TstUpdateRows : public QObject {
     QtMessageHandler prev_ = nullptr;
 
 private slots:
-    // the windows load against stubs; their look is not under test
     void initTestCase() {
         prev_ = qInstallMessageHandler([](QtMsgType t, const QMessageLogContext&, const QString& m) {
             if (t != QtWarningMsg) std::fprintf(stderr, "%s\n", qPrintable(m));
@@ -233,7 +221,7 @@ private slots:
         QCOMPARE(shown(row), appImage);
         QCOMPARE(shown(o->findChild<QObject*>("updatesRow")), appImage);
         if (!appImage) return;
-        QVERIFY(o->property("checkUpdates").toBool());   // on unless switched off
+        QVERIFY(o->property("checkUpdates").toBool());
         QObject* toggle = nullptr;
         for (QObject* c : row->findChildren<QObject*>())
             if (c->metaObject()->indexOfSignal("toggled(bool)") >= 0) { toggle = c; break; }
@@ -248,7 +236,6 @@ private slots:
         QCOMPARE(now->property("label").toString(), QString("Check now"));
         QMetaObject::invokeMethod(now, "clicked");
         QCOMPARE(updater_.asked, QStringList { "checkNow" });
-        // the Updates row's value is the check's live state, then the offer
         updater_.checking = true; emit updater_.changed();
         QCOMPARE(updates->property("desc").toString(), QString("Checking…"));
         updater_.checking = false; updater_.checkResult = "current"; emit updater_.changed();
@@ -271,9 +258,22 @@ private slots:
         QVERIFY(!shown(now));
         QMetaObject::invokeMethod(restart, "clicked");
         QCOMPARE(updater_.asked.last(), QString("restart"));
+        QObject* previous = o->findChild<QObject*>("previousVersionRow");
+        QVERIFY(previous);
+        QVERIFY(!shown(previous));
+        updater_.previousVersion = "melo 0.6.0-preview 2026-12-15"; emit updater_.changed();
+        QVERIFY(shown(previous));
+        QCOMPARE(previous->property("name").toString(), QString("Previous version"));
+        QCOMPARE(previous->property("desc").toString(), QString("melo 0.6.0-preview 2026-12-15"));
+        QObject* back = o->findChild<QObject*>("rollBackBtn");
+        QVERIFY(back && shown(back));
+        QCOMPARE(back->property("label").toString(), QString("Roll back"));
+        QMetaObject::invokeMethod(back, "clicked");
+        QCOMPARE(updater_.asked.last(), QString("rollBack"));
+        updater_.previousVersion.clear(); emit updater_.changed();
+        QVERIFY(!shown(previous));
     }
 
-    // the menu a head opened in this window (an offscreen popup never maps), and its rows' labels and ticks
     static QObject* openMenu(QObject* win, QObject* head) {
         for (QObject* m : win->findChildren<QObject*>())
             if (m->metaObject()->indexOfMethod("openAt(QVariant,QVariant,QVariant,QVariant,QVariant)") >= 0
@@ -289,8 +289,6 @@ private slots:
         return out.join(' ');
     }
 
-    // SponsorBlock: one row, its switch and the categories in one list; the list
-    // reads All, None, one name or a count, and both read back from a fresh window
     void sponsorBlockRows() {
         setUp(false);
         std::unique_ptr<QObject> o(make("import QtQuick\nimport \"components\"\nSettingsWindow { }"));
@@ -302,10 +300,10 @@ private slots:
         QObject* cats = o->findChild<QObject*>("sponsorBlockCategories");
         QVERIFY(row && sw && cats);
         QCOMPARE(row->property("name").toString(), QString("SponsorBlock"));
-        QCOMPARE(sw->property("checked").toBool(), false);   // off until chosen
+        QCOMPARE(sw->property("checked").toBool(), false);
         QCOMPARE(cats->property("enabled").toBool(), false);
-        QCOMPARE(cats->property("label").toString(), QString("8 of 9"));   // Filler off until chosen
-        QVERIFY(!findIn(o.get(), "sponsorBlockRow.filler"));   // no row per category
+        QCOMPARE(cats->property("label").toString(), QString("8 of 9"));
+        QVERIFY(!findIn(o.get(), "sponsorBlockRow.filler"));
 
         QMetaObject::invokeMethod(sw, "toggled", Q_ARG(bool, true));
         QCOMPARE(settings_.ui.value("sponsorBlock"), QVariant(true));
@@ -316,19 +314,17 @@ private slots:
         QObject* menu = openMenu(o.get(), cats);
         QVERIFY(menu);
         QCOMPARE(ticks(menu), QString("Non-music+ Sponsor+ Self-promotion+ Interaction reminder+ Intro+ Outro+ Preview+ Hook+ Filler-"));
-        QMetaObject::invokeMethod(menu, "activate", Q_ARG(QVariant, 8));   // Filler
+        QMetaObject::invokeMethod(menu, "activate", Q_ARG(QVariant, 8));
         QCOMPARE(settings_.ui.value("sponsorBlockSkip").toStringList(),
                  (QStringList { "music_offtopic", "sponsor", "selfpromo", "interaction", "intro", "outro", "preview", "hook", "filler" }));
         QCOMPARE(cats->property("label").toString(), QString("All"));
-        // the list stays up with its ticks redrawn: a second tick in the same opening
         QVERIFY(ticks(menu).endsWith("Hook+ Filler+"));
-        QMetaObject::invokeMethod(menu, "activate", Q_ARG(QVariant, 7));   // Hook
+        QMetaObject::invokeMethod(menu, "activate", Q_ARG(QVariant, 7));
         QVERIFY(ticks(menu).endsWith("Hook- Filler+"));
         QCOMPARE(cats->property("label").toString(), QString("8 of 9"));
-        QMetaObject::invokeMethod(menu, "activate", Q_ARG(QVariant, 7));   // Hook back on
+        QMetaObject::invokeMethod(menu, "activate", Q_ARG(QVariant, 7));
         QCOMPARE(cats->property("label").toString(), QString("All"));
 
-        // a new window over the stored values, as after a restart
         o.reset();
         const QVariantMap kept = settings_.ui;
         setUp(false);
@@ -340,14 +336,12 @@ private slots:
         QCOMPARE(toggleIn(o->findChild<QObject*>("sponsorBlockRow"))->property("checked").toBool(), true);
         cats = o->findChild<QObject*>("sponsorBlockCategories");
         QCOMPARE(cats->property("label").toString(), QString("All"));
-        // one left reads by its name, none left reads None
         settings_.uiSet("sponsorBlockSkip", QVariantList { "sponsor" });
         QCOMPARE(cats->property("label").toString(), QString("Sponsor"));
         settings_.uiSet("sponsorBlockSkip", QVariantList {});
         QCOMPARE(cats->property("label").toString(), QString("None"));
     }
 
-    // Playback device: System default first, a pick goes to AudioDevices, a gone device is named
     void playbackDeviceRow() {
         setUp(false);
         devices_.options = { QVariantMap{{"value", ""}, {"label", "System default"}},
@@ -356,7 +350,7 @@ private slots:
         devices_.missing.clear();
         std::unique_ptr<QObject> o(make("import QtQuick\nimport \"components\"\nSettingsWindow { }"));
         QVERIFY(o);
-        QMetaObject::invokeMethod(o.get(), "open", Q_ARG(QVariant, QVariant(QStringLiteral("general"))));
+        QMetaObject::invokeMethod(o.get(), "open", Q_ARG(QVariant, QVariant(QStringLiteral("audio"))));
         QTest::qWait(50);
         QObject* row = o->findChild<QObject*>("playbackDeviceRow");
         QObject* sel = o->findChild<QObject*>("playbackDeviceSelect");
@@ -376,8 +370,6 @@ private slots:
                  QString("USB DAC is not connected. Playing on the system default."));
     }
 
-    // Splash and Startup sound: Theme's, melo's or Off. The sound's Off is
-    // ui.startupSound; the others pick ui.startupSoundSource.
     void startupRows() {
         setUp(false);
         std::unique_ptr<QObject> o(make("import QtQuick\nimport \"components\"\nSettingsWindow { }"));
@@ -408,12 +400,10 @@ private slots:
         QCOMPARE(settings_.ui.value("startupSound"), QVariant(true));
         QCOMPARE(settings_.ui.value("startupSoundSource"), QVariant("melo"));
         QTRY_COMPARE(sound->property("label").toString(), QString("melo's"));
-        // a switch saved off before shows Off
         settings_.uiSet("startupSound", false);
         QTRY_COMPARE(sound->property("label").toString(), QString("Off"));
     }
 
-    // What's new: a section per release, newest first, and the three answers
     void whatsNew() {
         setUp(true);
         updater_.state = "available";
@@ -444,13 +434,11 @@ private slots:
         QMetaObject::invokeMethod(o.get(), "open");
         QMetaObject::invokeMethod(main, "clicked");
         QCOMPARE(updater_.asked, (QStringList { "skip", "later", "update" }));
-        // an unwritable folder: no Update, the rest stay
         updater_.canUpdate = false; emit updater_.changed();
         QVERIFY(!shown(main));
         QVERIFY(shown(findIn(o.get(), "updateSkip")));
     }
 
-    // a security release carries a mark beside its version; the others none
     void securityReleaseIsMarked() {
         setUp(true);
         updater_.state = "available";
@@ -473,8 +461,6 @@ private slots:
         QCOMPARE(marks, (QList<bool> { false, true, false }));
     }
 
-    // the window carries the download, Restart and a failure; closing it is Later
-    // only while it offers
     void windowCarriesTheUpdate() {
         setUp(true);
         updater_.state = "available";
@@ -489,7 +475,7 @@ private slots:
         QVERIFY(main && status);
         QMetaObject::invokeMethod(main, "clicked");
         QCOMPARE(updater_.asked, QStringList { "update" });
-        QVERIFY(o->property("visible").toBool());   // Update keeps it open, for the progress
+        QVERIFY(o->property("visible").toBool());
 
         updater_.state = "downloading"; updater_.fetched = 1572864; updater_.total = 4194304; emit updater_.changed();
         QCOMPARE(status->property("text").toString(), QString("1.5 / 4.0 MB"));
@@ -497,7 +483,7 @@ private slots:
         QVERIFY(!shown(findIn(o.get(), "updateSkip")));
         QMetaObject::invokeMethod(o.get(), "closeRequested");
         QVERIFY(!o->property("visible").toBool());
-        QCOMPARE(updater_.asked, QStringList { "update" });   // closing mid-download is not Later
+        QCOMPARE(updater_.asked, QStringList { "update" });
 
         QMetaObject::invokeMethod(o.get(), "open");
         updater_.state = "failed"; updater_.error = "The update couldn't be downloaded."; emit updater_.changed();
@@ -518,8 +504,6 @@ private slots:
         QCOMPARE(updater_.asked.last(), QString("later"));
     }
 
-    // The notes as the updater hands them over load nothing; the same Markdown
-    // unfiltered would fetch its images.
     void notesLoadNoRemoteContent() {
         setUp(true);
         Watch watch;
@@ -555,9 +539,9 @@ private slots:
         QTest::qWait(50);
         QObject* item = o->findChild<QObject*>("obCheckUpdates");
         QVERIFY(item);
-        o->setProperty("step", 2);   // its page; the others are not visible
+        o->setProperty("step", 2);
         QCOMPARE(shown(item), appImage);
-        QCOMPARE(o->property("checkUpdates").toBool(), false);   // the stored choice
+        QCOMPARE(o->property("checkUpdates").toBool(), false);
     }
 
     static QObject* toggleIn(QObject* row) {
@@ -566,8 +550,6 @@ private slots:
         return nullptr;
     }
 
-    // SponsorBlock in first run: off until chosen; the switch flips and is stored
-    // as the settings window stores it, and a second run reads it back
     void onboardingSponsorBlock() {
         setUp(false);
         std::unique_ptr<QObject> o(make("import QtQuick\nimport \"components\"\nOnboardingWindow { }"));
@@ -581,7 +563,6 @@ private slots:
         QMetaObject::invokeMethod(sw, "toggled", Q_ARG(bool, true));
         QCOMPARE(sw->property("checked").toBool(), true);
         QCOMPARE(settings_.ui.value("sponsorBlock"), QVariant(true));
-        // Skip keeps what was chosen
         QVERIFY(QMetaObject::invokeMethod(o.get(), "finish", Q_ARG(QVariant, QVariant())));
         QCOMPARE(settings_.ui.value("sponsorBlock"), QVariant(true));
         o.reset();
@@ -597,7 +578,6 @@ private slots:
         QCOMPARE(settings_.ui.value("sponsorBlock"), QVariant(false));
     }
 
-    // Add to applications menu: an AppImage's, on by default, written on Done only
     void onboardingAppMenu_data() {
         QTest::addColumn<bool>("appImage");
         QTest::addColumn<bool>("turnOff");
@@ -618,14 +598,14 @@ private slots:
         QTest::qWait(50);
         QObject* item = o->findChild<QObject*>("obAppMenu");
         QVERIFY(item);
-        o->setProperty("step", 2);   // its page; the others are not visible
+        o->setProperty("step", 2);
         QCOMPARE(shown(item), appImage);
         QObject* toggle = toggleIn(item);
         QVERIFY(toggle);
         QCOMPARE(toggle->property("checked").toBool(), true);
         if (turnOff) QMetaObject::invokeMethod(toggle, "toggled", Q_ARG(bool, false));
-        QVERIFY(appMenu_.set.isEmpty());   // nothing before the end
-        if (done) QMetaObject::invokeMethod(o.get(), "tryFinish");
+        QVERIFY(appMenu_.set.isEmpty());
+        if (done) QMetaObject::invokeMethod(o.get(), "finish", Q_ARG(QVariant, true));
         else QMetaObject::invokeMethod(o.get(), "finish", Q_ARG(QVariant, QVariant()));
         QCOMPARE(settings_.ui.value("onboardingDone"), QVariant(true));
         if (!appImage || !done) QVERIFY(appMenu_.set.isEmpty());
@@ -652,7 +632,6 @@ private slots:
         QCOMPARE(toggle->property("checked").toBool(), true);
         QMetaObject::invokeMethod(toggle, "toggled", Q_ARG(bool, false));
         QCOMPARE(appMenu_.set, (QList<bool> { true, false }));
-        // another integrator's entry: no row
         appMenu_.available = false;
         emit appMenu_.changed();
         QVERIFY(!shown(row));

@@ -1,6 +1,3 @@
-// PickBridge's click count: a double click is one step down the stack, the
-// count starts over past the double-click interval, and Qt's DblClick event
-// that follows the second press is not a third click.
 #include <QGuiApplication>
 #include <QMouseEvent>
 #include <QQuickWindow>
@@ -12,7 +9,6 @@
 class TstPickBridge : public QObject {
     Q_OBJECT
     QQuickWindow win;
-    // a press, as the filter sees it before the window does
     bool send(PickBridge& b, QEvent::Type t, QPointF at) {
         QMouseEvent e(t, at, at, win.mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
         return static_cast<QObject&>(b).eventFilter(&win, &e);

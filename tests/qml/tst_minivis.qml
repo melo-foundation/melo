@@ -3,9 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components/barstyles"
 
-// The vis button is built only on a bar whose visAllowed is true
-// (WindowCtl.canPlaceWindows); the buttons beside it keep their room.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_minivis.qml
 Item {
     width: 300; height: 60
 

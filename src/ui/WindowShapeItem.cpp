@@ -28,9 +28,6 @@ namespace {
 
 using GPS = QSGMaterialShader::GraphicsPipelineState;
 
-// One channel on the GPU as on the CPU: Alpha8 as R8, Grayscale16 as RG8 (red
-// the low byte, as little-endian memory has it); RGBA8 with the same red and
-// green where those formats are missing.
 class ChannelTexture : public QSGTexture {
 public:
     explicit ChannelTexture(const QImage& img) : img_(img) {}
@@ -53,7 +50,6 @@ public:
         const int w = img_.width(), h = img_.height(), tight = w * (native ? px : 4);
         QRhiTextureSubresourceUploadDescription sub;
         if (native && (img_.bytesPerLine() == tight || rhi->isFeatureSupported(QRhi::ImageDataStride))) {
-            // the image outlives the frame that uploads it
             sub.setData(QByteArray::fromRawData(reinterpret_cast<const char*>(img_.constBits()), img_.sizeInBytes()));
             sub.setDataStride(quint32(img_.bytesPerLine()));
         } else {
@@ -85,7 +81,6 @@ public:
     ShapeShader() {
         setShaderFileName(VertexStage, QStringLiteral(":/melo/shaders/windowshape.vert.qsb"));
         setShaderFileName(FragmentStage, QStringLiteral(":/melo/shaders/windowshape.frag.qsb"));
-        // without it the blend below is never asked for — see BlendItem
         setFlag(UpdatesGraphicsPipelineState, true);
     }
     bool updateUniformData(RenderState& state, QSGMaterial*, QSGMaterial*) override;
@@ -93,8 +88,6 @@ public:
                             QSGMaterial* newMat, QSGMaterial*) override;
     bool updateGraphicsPipelineState(RenderState&, GraphicsPipelineState* ps,
                                      QSGMaterial*, QSGMaterial*) override {
-        // Keep the destination by the shape: dst * (1 - srcA), colour and
-        // alpha alike, the shader writing srcA = 1 - coverage
         ps->blendEnable = true;
         ps->srcColor = GPS::Zero;
         ps->dstColor = GPS::OneMinusSrcAlpha;
@@ -123,7 +116,6 @@ public:
 };
 
 bool ShapeShader::updateUniformData(RenderState& state, QSGMaterial*, QSGMaterial*) {
-    // std140: mat4 at 0, qt_Opacity at 64
     QByteArray* buf = state.uniformData();
     Q_ASSERT(buf->size() >= 68);
     if (state.isMatrixDirty()) {
@@ -142,7 +134,6 @@ void ShapeShader::updateSampledImage(RenderState& state, int binding, QSGTexture
     if (binding != 1) return;
     QSGTexture* t = static_cast<ShapeMaterial*>(newMat)->texture;
     if (t) {
-        // stretched along the edges, so linear; never mipmapped
         t->setFiltering(QSGTexture::Linear);
         t->setMipmapFiltering(QSGTexture::None);
         t->setHorizontalWrapMode(QSGTexture::ClampToEdge);
@@ -152,7 +143,7 @@ void ShapeShader::updateSampledImage(RenderState& state, int binding, QSGTexture
     *texture = t;
 }
 
-} // namespace
+}
 
 class ShapeFieldProvider : public QSGTextureProvider {
 public:
@@ -177,8 +168,6 @@ public:
     ShapeMaterial* mat() const { return static_cast<ShapeMaterial*>(material()); }
     int generation = -1;
 };
-
-// ---- SVG path data ----------------------------------------------------------
 
 struct PathLexer {
     const QString& s;
@@ -213,7 +202,6 @@ struct PathLexer {
         i = j;
         return ok;
     }
-    // an arc flag may be written with no separator after it: "a5 5 0 016 6"
     bool flag(bool* out) {
         skip();
         if (i < s.size() && (s[i] == QLatin1Char('0') || s[i] == QLatin1Char('1'))) {
@@ -223,8 +211,6 @@ struct PathLexer {
     }
 };
 
-// SVG's endpoint arc as short line segments. Implementation notes F.6.5: the
-// centre from the endpoints, radii scaled up when they cannot reach.
 void arcTo(QPainterPath& p, QPointF from, qreal rx, qreal ry, qreal angleDeg,
            bool large, bool sweep, QPointF to) {
     if (rx == 0 || ry == 0 || from == to) { p.lineTo(to); return; }
@@ -256,9 +242,6 @@ void arcTo(QPainterPath& p, QPointF from, qreal rx, qreal ry, qreal angleDeg,
     }
 }
 
-// Squared distance transform, one dimension (Felzenszwalb and Huttenlocher):
-// f holds 0 at a site and a large number elsewhere, and leaves as the squared
-// distance to the nearest site
 void edt1d(std::vector<float>& f, int n, std::vector<float>& d, std::vector<int>& v, std::vector<float>& z) {
     int k = 0;
     v[0] = 0; z[0] = -1e20f; z[1] = 1e20f;
@@ -298,7 +281,6 @@ std::vector<float> edt2d(const std::vector<bool>& site, int w, int h) {
     return g;
 }
 
-// decoded only as the format its name, or a data: URL's type, gives
 QImage loadImage(const QString& src) {
     if (src.startsWith(QLatin1String("data:"))) {
         const int comma = src.indexOf(QLatin1Char(','));
@@ -319,16 +301,12 @@ QImage loadImage(const QString& src) {
     return r.read();
 }
 
-// One axis of the nine slice: where a point of the item lands in the box.
-// `s0` and `s1` are the fixed edges, `B` the box, `S` the item. Squeezed, the
-// edges scale down to fit; cropped, they keep their size and the middle goes.
 struct Axis {
     qreal s0, s1, B, S;
     bool crop;
     qreal k() const { return S < s0 + s1 && s0 + s1 > 0 ? S / (s0 + s1) : 1; }
     qreal split() const { return s0 + s1 > 0 ? S * s0 / (s0 + s1) : S; }
     bool cropping() const { return crop && S < s0 + s1; }
-    // the item's point, into the box
     qreal box(qreal x) const {
         if (cropping()) return x < split() ? x : B - (S - x);
         const qreal kk = k();
@@ -337,7 +315,6 @@ struct Axis {
         const qreal mid = B - s0 - s1;
         return mid > 0 ? s0 + (x - s0 * kk) * mid / qMax(S - (s0 + s1) * kk, 0.0001) : s0;
     }
-    // ...and the box's point, onto the item
     qreal item(qreal x) const {
         if (cropping()) return x <= split() ? x : S - (B - x);
         const qreal kk = k();
@@ -354,14 +331,10 @@ qreal num(const QVariant& v, qreal fallback = 0) {
     return ok ? d : fallback;
 }
 
-} // namespace
+}
 
 QPainterPath WindowShapeItem::parseSvgPath(const QString& d, bool* okOut) {
     QPainterPath p;
-    // NONZERO, as SVG fills: odd-even turns anywhere a shape overlaps itself
-    // into a hole, and a shape squeezed into a window smaller than its fixed
-    // edges overlaps itself as a matter of course — the picture and the field
-    // then disagree about where the edge is.
     p.setFillRule(Qt::WindingFill);
     PathLexer lx(d);
     QPointF cur, start, lastCtrl;
@@ -378,7 +351,7 @@ QPainterPath WindowShapeItem::parseSvgPath(const QString& d, bool* okOut) {
         case 'M':
             if (!lx.number(&a) || !lx.number(&b)) { ok = false; break; }
             cur = base + QPointF(a, b); start = cur; p.moveTo(cur);
-            cmd = rel ? QLatin1Char('l') : QLatin1Char('L');   // later pairs are lines
+            cmd = rel ? QLatin1Char('l') : QLatin1Char('L');
             break;
         case 'L':
             if (!lx.number(&a) || !lx.number(&b)) { ok = false; break; }
@@ -440,7 +413,6 @@ WindowShapeItem::WindowShapeItem(QQuickItem* parent) : QQuickItem(parent) {
 }
 
 WindowShapeItem::~WindowShapeItem() {
-    // with no window left to schedule on, the render side is gone with it
     delete provider_;
 }
 
@@ -454,8 +426,6 @@ void WindowShapeItem::setSpec(const QVariant& s) {
 void WindowShapeItem::setActive(bool on) {
     if (on == active_) return;
     active_ = on;
-    // an exact field is measured only while it is drawn: now, before the frame that
-    // first draws it, at the size it has
     if (on && isComponentComplete() && !refused_) remeasureAtSize();
     emit activeChanged();
     update();
@@ -466,9 +436,6 @@ void WindowShapeItem::setInput(bool on) {
     if (on == input_) return;
     input_ = on;
     emit inputChanged();
-    // Before completion this item has set nothing on the window: a shape that
-    // is not the window's own (input: false from the start) must leave the
-    // window's mask, which another shape item keeps, alone.
     if (!on && isComponentComplete()) {
         if (QQuickWindow* w = window()) {
             w->setProperty("meloShape", QVariant());
@@ -482,9 +449,6 @@ void WindowShapeItem::setInput(bool on) {
 }
 
 namespace {
-// Fields already measured, by what they were measured from: a theme switch back to a
-// shape seen before reads its field (a 600 px field is ~45 ms to measure). Matched
-// by every input and the coverage compared whole, at most 32 MB, the least recent dropped.
 struct FieldMemo {
     size_t hash;
     QImage cover;
@@ -497,13 +461,8 @@ struct FieldMemo {
 };
 QList<FieldMemo>& fieldMemo() { static QList<FieldMemo> m; return m; }
 constexpr qsizetype kFieldMemoBytes = 32 << 20;
-}   // namespace
+}
 
-// The distance field of a coverage picture in logical pixels: distance to the
-// nearest pixel across the edge, less half a pixel. Outside the picture counts
-// as outside. `drawOutMiddle` extends the middle 128 px each way for a field
-// that will be nine-sliced, so a distance across the stretched middle is never
-// shorter than a frame is deep.
 void WindowShapeItem::measureField(const QImage& src, qreal dpr, bool drawOutMiddle) {
     const int W0 = src.width(), H0 = src.height();
     if (W0 <= 0 || H0 <= 0) { field_ = QImage(); return; }
@@ -528,7 +487,6 @@ void WindowShapeItem::measureField(const QImage& src, qreal dpr, bool drawOutMid
                                                     : oy - (Y2 > Y1 ? M : 0) + (Y2 - Y1);
     };
     const QImage cover = src.format() == QImage::Format_Alpha8 ? src : src.convertToFormat(QImage::Format_Alpha8);
-    // each row's pixels only: the padding past them is not set
     size_t hash = qHashMulti(0, dpr, drawOutMiddle, X1, X2, Y1, Y2, M, W0, H0);
     for (int y = 0; y < H0; ++y) hash = qHashBits(cover.constScanLine(y), size_t(W0), hash);
     QList<FieldMemo>& memo = fieldMemo();
@@ -544,7 +502,6 @@ void WindowShapeItem::measureField(const QImage& src, qreal dpr, bool drawOutMid
         return;
     }
     const int pw = EW + 2, ph = EH + 2;
-    // the padding round the picture is outside: a site for the inside distance, not one for the outside
     std::vector<bool> in(size_t(pw) * ph, true), out(size_t(pw) * ph, false);
     for (int y = 0; y < EH; ++y) {
         const uchar* line = cover.constScanLine(qBound(0, srcY(y), H0 - 1));
@@ -577,14 +534,11 @@ void WindowShapeItem::measureField(const QImage& src, qreal dpr, bool drawOutMid
     ++generation_;
 }
 
-// The picture at a size, stretched through the nine slices exactly as the mask
-// draws it — what the region and an exact field are measured from.
 QImage WindowShapeItem::nineSliced(int w, int h, qreal dpr) const {
     QImage out(qMax(1, int(std::ceil(w * dpr))), qMax(1, int(std::ceil(h * dpr))),
                QImage::Format_ARGB32_Premultiplied);
     out.fill(Qt::transparent);
     if (picture_.isNull()) return out;
-    // the coverage as four channels while it is drawn
     const QImage picture = picture_.convertToFormat(QImage::Format_ARGB32_Premultiplied);
     QPainter pa(&out);
     pa.setRenderHint(QPainter::SmoothPixmapTransform, true);
@@ -606,10 +560,6 @@ QImage WindowShapeItem::nineSliced(int w, int h, qreal dpr) const {
     return out;
 }
 
-// Is the stretching middle straight? Every row of the middle band must start
-// and end where its neighbours do, and every column likewise: a feature drawn
-// there stretches with the window, and a field measured once and nine-sliced
-// would not follow it.
 bool WindowShapeItem::middleIsStraight() const {
     if (rowBounds_.isEmpty() || colBounds_.isEmpty()) return true;
     const int Y1 = qBound(0, int(std::floor(slice_[1] * pictureDpr_)), rowBounds_.size());
@@ -623,14 +573,8 @@ bool WindowShapeItem::middleIsStraight() const {
     return true;
 }
 
-// The field at the window's own size, for a shape the nine slices cannot
-// describe: the outline drawn at this size, measured, and the shader told it
-// has no slices — what the mask draws and what the border follows are then the
-// same edge, whatever the middle does.
 void WindowShapeItem::remeasureAtSize() {
     const int w = int(width()), h = int(height());
-    // Inactive (a maximised window) nothing draws or reads it, and at 4K it is a
-    // distance transform of 8M pixels; setActive measures it on the way back.
     if (!exact_ || !active_ || kind_ == Kind::None || w <= 0 || h <= 0) return;
     if (fieldFor_ == QSize(w, h)) return;
     const qreal dpr = window() ? window()->effectiveDevicePixelRatio() : 1.0;
@@ -677,7 +621,6 @@ void WindowShapeItem::rebuild() {
             if (style[i] == QLatin1String("square")) size[i] = 0;
         }
         if (size[0] + size[1] + size[2] + size[3] > 0) {
-            // corners at their own size, and a two-pixel middle that stretches
             const qreal l = qMax(size[0], size[3]), r = qMax(size[1], size[2]);
             const qreal t = qMax(size[0], size[1]), b = qMax(size[3], size[2]);
             box_ = QSizeF(l + r + 2, t + b + 2);
@@ -686,10 +629,8 @@ void WindowShapeItem::rebuild() {
             QPainterPath p;
             auto corner = [&](int i, QPointF at, qreal startDeg) {
                 const qreal s = size[i];
-                // the corner point, and the two points s along its edges
                 if (s <= 0) { p.lineTo(at); return; }
                 if (style[i] == QLatin1String("cut")) {
-                    // from the edge before to the edge after, going clockwise
                     const QPointF a = at + QPointF(i == 0 ? 0 : i == 1 ? -s : i == 2 ? 0 : s,
                                                    i == 0 ? s : i == 1 ? 0 : i == 2 ? -s : 0);
                     const QPointF c = at + QPointF(i == 0 ? s : i == 1 ? 0 : i == 2 ? -s : 0,
@@ -727,7 +668,6 @@ void WindowShapeItem::rebuild() {
         QImage img = loadImage(m.value(QStringLiteral("image")).toString());
         const qreal scale = qMax<qreal>(0.01, num(m.value(QStringLiteral("scale")), 1));
         if (!img.isNull()) {
-            // coverage only: the image's alpha
             picture_ = img.convertToFormat(QImage::Format_Alpha8);
             pictureDpr_ = scale;
             box_ = QSizeF(picture_.width() / scale, picture_.height() / scale);
@@ -752,8 +692,6 @@ void WindowShapeItem::rebuild() {
     }
 
     if (kind_ != Kind::None) {
-        // Where the shape starts and ends on every row and every column, for
-        // intrusion(): what has to move in to stay out of a cut reads these.
         rowBounds_.clear(); colBounds_.clear();
         rowBounds_.reserve(picture_.height()); colBounds_.reserve(picture_.width());
         QVector<int> colLo(picture_.width(), picture_.width() + 1), colHi(picture_.width(), -1);
@@ -770,18 +708,14 @@ void WindowShapeItem::rebuild() {
         for (int x = 0; x < picture_.width(); ++x) colBounds_.append(QPoint(colLo[x], colHi[x]));
         bounds_ = QRect(0, 0, picture_.width(), picture_.height());
 
-        // clamp the slices into the box first: the field is cut by them
         slice_[0] = qMin(slice_[0], box_.width()); slice_[2] = qMin(slice_[2], box_.width() - slice_[0]);
         slice_[1] = qMin(slice_[1], box_.height()); slice_[3] = qMin(slice_[3], box_.height() - slice_[1]);
 
-        // the field: nine-sliced where the middle is straight, and measured at
-        // the window's size where it is not (see measureField / remeasureAtSize)
         straightMiddle_ = middleIsStraight();
         exact_ = !straightMiddle_;
         if (!exact_) measureField(picture_, pictureDpr_, true);
         else { fieldFor_ = QSize(); remeasureAtSize(); }
 
-        // the slices wholly inside the shape
         const int xs[4] = {0, int(std::floor(slice_[0] * pictureDpr_)),
                            int(std::ceil((box_.width() - slice_[2]) * pictureDpr_)), picture_.width()};
         const int ys[4] = {0, int(std::floor(slice_[1] * pictureDpr_)),
@@ -807,9 +741,6 @@ QPainterPath WindowShapeItem::outlineAt(qreal w, qreal h) const {
     if (kind_ != Kind::Path) return QPainterPath();
     const Axis ax{slice_[0], slice_[2], box_.width(), w, crop_};
     const Axis ay{slice_[1], slice_[3], box_.height(), h, crop_};
-    // Cut every edge at the slices first: stretching is per slice, so an edge
-    // crossing into the middle bends there, and moving only its ends would put
-    // the border off the window's real edge.
     const qreal cuts[4] = {slice_[0], box_.width() - slice_[2], slice_[1], box_.height() - slice_[3]};
     QPainterPath out;
     out.setFillRule(Qt::WindingFill);
@@ -821,7 +752,6 @@ QPainterPath WindowShapeItem::outlineAt(qreal w, qreal h) const {
             const QPointF a = poly[i];
             const QPointF b = poly[(i + 1) % poly.size()];
             mapped << QPointF(ax.item(a.x()), ay.item(a.y()));
-            // where this edge crosses a slice line, in order along it
             QList<qreal> ts;
             for (int c = 0; c < 4; ++c) {
                 const bool vertical = c < 2;
@@ -847,11 +777,10 @@ qreal WindowShapeItem::intrusion(const QString& edge, qreal from, qreal to) cons
     if (!active_ || kind_ == Kind::None || w <= 0 || h <= 0 || bounds_.isEmpty()) return 0;
     const bool vertical = edge == QLatin1String("left") || edge == QLatin1String("right");
     const bool atEnd = edge == QLatin1String("right") || edge == QLatin1String("bottom");
-    // the scan is of the shape's box; the stretch asked about is the window's
     const Axis ax{slice_[0], slice_[2], box_.width(), qreal(w), crop_};
     const Axis ay{slice_[1], slice_[3], box_.height(), qreal(h), crop_};
-    const Axis& along = vertical ? ay : ax;       // the axis the stretch runs along
-    const Axis& into = vertical ? ax : ay;        // ...and the one it eats into
+    const Axis& along = vertical ? ay : ax;
+    const Axis& into = vertical ? ax : ay;
     const QVector<QPoint>& rows = vertical ? rowBounds_ : colBounds_;
     if (rows.isEmpty()) return 0;
     const qreal lo = along.box(qBound<qreal>(0, qMin(from, to), along.S));
@@ -862,11 +791,10 @@ qreal WindowShapeItem::intrusion(const QString& edge, qreal from, qreal to) cons
         const qreal at = (i + 0.5) / pictureDpr_;
         if (at < lo || at > hi) continue;
         const QPoint& b = rows[i];
-        if (b.x() > b.y()) continue;             // nothing of the shape on this line
+        if (b.x() > b.y()) continue;
         const qreal edgeIn = atEnd ? span - (b.y() + 1) / pictureDpr_ : b.x() / pictureDpr_;
         worst = qMax(worst, edgeIn);
     }
-    // back into window pixels: a fixed edge keeps its size, a stretched one does not
     return atEnd ? into.S - into.item(span - worst) : into.item(worst);
 }
 
@@ -879,16 +807,12 @@ bool WindowShapeItem::maskAt(qreal x, qreal y) const {
     return picture_.constScanLine(py)[px] >= 128;
 }
 
-// What the grab ring contains: a point within grabRing inside the shape's
-// edge. QQuickItem::containmentMask asks this of every press and every hover,
-// so it is two field reads and nothing else.
 class ShapeEdgeRing : public QObject {
     Q_OBJECT
 public:
     explicit ShapeEdgeRing(WindowShapeItem* item) : QObject(item), item_(item) {}
     Q_INVOKABLE bool contains(const QPointF& p) const {
         if (!item_->hasShape() || !item_->active()) {
-            // no shape: the window's own rectangle, its edge as wide as the ring
             const qreal r = item_->grabRing();
             return p.x() < r || p.y() < r || p.x() > item_->width() - r || p.y() > item_->height() - r;
         }
@@ -912,7 +836,6 @@ void WindowShapeItem::setGrabRing(qreal px) {
 
 QPointF WindowShapeItem::edgeNormalAt(qreal x, qreal y) const {
     if (!hasShape()) {
-        // the rectangle's own: whichever sides the point is nearest
         const qreal r = qMax<qreal>(1, grabRing_);
         QPointF n(0, 0);
         if (x < r) n.setX(-1); else if (x > width() - r) n.setX(1);
@@ -930,7 +853,6 @@ qreal WindowShapeItem::distanceAt(qreal x, qreal y) const {
     const QRectF fs = fieldSlices();
     const Axis ax{fs.x(), fs.width(), fieldBox_.width(), width(), crop_};
     const Axis ay{fs.y(), fs.height(), fieldBox_.height(), height(), crop_};
-    // the middle by offset, as the shader does it
     auto axisBox = [](const Axis& a, qreal p) {
         if (a.cropping()) return a.box(p);
         const qreal k = a.k(), mid = a.B - a.s0 - a.s1;
@@ -970,7 +892,6 @@ void WindowShapeItem::applyMask() {
     const QRegion r = active_ && kind_ != Kind::None ? regionAt(int(width()), int(height())) : QRegion();
     w->setProperty("meloShape", QVariant::fromValue(r));
     w->setProperty("meloShapeHeld", false);
-    // a window made click-through keeps that until it is given input back
     if (!w->property("meloInputOff").toBool())
         applyWindowMask(w, meloWindowMask(r),
                         QGuiApplication::platformName().contains(QLatin1String("wayland")));
@@ -983,9 +904,6 @@ void WindowShapeItem::geometryChange(const QRectF& now, const QRectF& before) {
     QQuickItem::geometryChange(now, before);
     if (now.size() == before.size()) return;
     update();
-    // X11 applies a shape at once but the matching frame later, so a shape cut per
-    // resize step clips the old frame and the far edge jumps (31% of frames -> 0%).
-    // The corners are transparent in the content, so the whole plane stands in.
     QQuickWindow* w = window();
     if (w && !before.isEmpty() && QGuiApplication::platformName() == QLatin1String("xcb")
         && !qEnvironmentVariableIsSet("MELO_X11_SHAPE_PER_STEP")) {
@@ -996,15 +914,13 @@ void WindowShapeItem::geometryChange(const QRectF& now, const QRectF& before) {
             connect(shapeHold_, &QTimer::timeout, this, [this] { applyMask(); });
         }
         if (!shapeHold_->isActive() && input_ && !refused_) {
-            w->setProperty("meloShapeHeld", true);   // WindowController's input calls use the whole plane too
+            w->setProperty("meloShapeHeld", true);
             if (!w->property("meloInputOff").toBool()) w->setMask(meloWindowMask(QRegion()));
         }
         shapeHold_->start();
     } else {
         applyMask();
     }
-    // A field measured at size is measured again when the size settles, not on
-    // every step of a drag: it is a distance transform of the whole window.
     if (exact_ && active_) {
         if (!resize_) {
             resize_ = new QTimer(this);
@@ -1026,7 +942,6 @@ void WindowShapeItem::itemChange(ItemChange change, const ItemChangeData& value)
 QSGTextureProvider* WindowShapeItem::textureProvider() const {
     if (!provider_) {
         provider_ = new ShapeFieldProvider;
-        // the field is filled in on the next paint
         const_cast<WindowShapeItem*>(this)->update();
     }
     return provider_;
@@ -1034,7 +949,6 @@ QSGTextureProvider* WindowShapeItem::textureProvider() const {
 
 void WindowShapeItem::releaseResources() {
     if (provider_ && window()) {
-        // the texture belongs to the render side and is deleted there
         class Cleanup : public QRunnable {
         public:
             explicit Cleanup(ShapeFieldProvider* p) : p_(p) {}
@@ -1048,7 +962,6 @@ void WindowShapeItem::releaseResources() {
 
 QSGNode* WindowShapeItem::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
     const qreal w = width(), h = height();
-    // The field, for readers along the edge, whether or not the mask draws
     if (provider_ && provider_->generation != generation_) {
         delete provider_->tex;
         provider_->tex = field_.isNull() ? nullptr : new ChannelTexture(field_);
@@ -1074,7 +987,6 @@ QSGNode* WindowShapeItem::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
         node->markDirty(QSGNode::DirtyMaterial);
     }
 
-    // The nine slices, less the ones wholly inside the shape
     const qreal bw = box_.width(), bh = box_.height();
     const Axis ax{slice_[0], slice_[2], bw, w, crop_};
     const Axis ay{slice_[1], slice_[3], bh, h, crop_};

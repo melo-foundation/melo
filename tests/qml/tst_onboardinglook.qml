@@ -3,10 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// First run's look rows over a stand-in ThemeBackend: the built-ins as tiles,
-// Mode only on a theme with both kinds, Transparency only on a theme with
-// presets, and the room every row needs kept when a theme has fewer.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_onboardinglook.qml
 Item {
     id: root
     width: 420; height: 700
@@ -76,7 +72,6 @@ Item {
             function walk(i) { for (const c of i.children) { if (c.objectName === name) { hit = c; return } walk(c); if (hit) return } }
             walk(from || look); return hit
         }
-        // ten swatches wrap beside the label instead of squeezing it
         function test_many_swatches_keep_the_label() {
             const many = []
             for (let i = 0; i < 10; i++) many.push({ id: "d" + i, name: "D" + i, mode: "dark", swatch: ["#101010"] })
@@ -90,7 +85,6 @@ Item {
             verify(row.height > look.swatchRowH)
             verify(look.fullHeight >= look.rowH * 2 + row.height)
         }
-        // a pick re-lays the column out on the next polish
         function pickTheme(id) { mouseClick(find("themeTile:" + id)); waitForPolish(look) }
         function shown(name) { const i = find(name); return !!i && i.visible }
         function tiles() {

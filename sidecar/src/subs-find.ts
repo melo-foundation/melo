@@ -1,7 +1,3 @@
-// Add channel: what was pasted or typed, as channels to choose from. A UC id
-// or a channel URL is that channel; an @handle or a /c/ or /user/ URL goes
-// through YouTube's resolve_url; anything else is a channel search. Read
-// without cookies: no identity is involved.
 import { buildHeaders, textOf, pickThumb } from "./innertube";
 import { localePref } from "./settings";
 import { USER_AGENT } from "./platform";
@@ -9,7 +5,6 @@ import { webClientVersion } from "./client-version";
 
 const WEB_ORIGIN = "https://www.youtube.com";
 const CHANNEL_ID = /(UC[\w-]{22})/;
-// YouTube search, Channels filter
 const CHANNELS_PARAMS = "EgIQAg%3D%3D";
 
 export interface FoundChannel { id: string; name: string; avatar: string; subtitle: string }
@@ -28,7 +23,6 @@ async function webPost(endpoint: string, body: Record<string, unknown>): Promise
   return res.json();
 }
 
-/** The handle or path a text names, as a youtube.com URL; "" when it is not one. */
 export function handleUrl(text: string): string {
   const t = text.trim();
   if (/^@[\w.-]{2,}$/.test(t)) return `${WEB_ORIGIN}/${t}`;
@@ -36,7 +30,6 @@ export function handleUrl(text: string): string {
   return m ? `${WEB_ORIGIN}/${m[1]}` : "";
 }
 
-/** Every channelRenderer a search page holds, in order. */
 export function parseChannelSearch(data: any): FoundChannel[] {
   const out: FoundChannel[] = [];
   const walk = (o: any, d: number) => {
@@ -56,7 +49,6 @@ export function parseChannelSearch(data: any): FoundChannel[] {
   return out;
 }
 
-/** Channels for what was entered: one for an id or handle, up to eight for a search. */
 export async function findChannels(text: string, post: WebPost = webPost): Promise<FoundChannel[]> {
   const t = String(text ?? "").trim();
   if (!t) return [];

@@ -1,0 +1,23 @@
+{
+ "id": 67238735,
+ "readable": true,
+ "title": "Get Lucky (feat. Pharrell Williams and Nile Rodgers)",
+ "title_short": "Get Lucky",
+ "title_version": "(feat. Pharrell Williams and Nile Rodgers)",
+ "isrc": "USQX91300108",
+ "duration": 367,
+ "track_position": 8,
+ "disk_number": 1,
+ "release_date": "2013-05-20",
+ "type": "track",
+ "artist": {
+  "id": 27,
+  "name": "Daft Punk",
+  "type": "artist"
+ },
+ "album": {
+  "id": 6575789,
+  "title": "Random Access Memories",
+  "type": "album"
+ }
+}

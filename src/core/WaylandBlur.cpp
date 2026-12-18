@@ -69,18 +69,12 @@ WaylandBlur::WaylandBlur() {
     if (!ni) return;
     display_ = static_cast<wl_display*>(ni->nativeResourceForIntegration("wl_display"));
     if (!display_) return;
-    // Private queue for the startup roundtrips, so waiting on them never
-    // dispatches Qt's own objects. The first roundtrip binds the globals; the
-    // second collects what binding them sent (ext's first capabilities).
     queue_ = wl_display_create_queue(display_);
     registry_ = wl_display_get_registry(display_);
     wl_proxy_set_queue(reinterpret_cast<wl_proxy*>(registry_), queue_);
     wl_registry_add_listener(registry_, &kRegistryListener, this);
     wl_display_roundtrip_queue(display_, queue_);
     wl_display_roundtrip_queue(display_, queue_);
-    // Everything that can still receive events moves to the default queue,
-    // which Qt dispatches on the GUI thread. Proxies created from these later
-    // inherit it.
     const auto toDefault = [](void* p) {
         if (p) wl_proxy_set_queue(static_cast<wl_proxy*>(p), nullptr);
     };
@@ -89,13 +83,12 @@ WaylandBlur::WaylandBlur() {
     toDefault(extMgr_);
     toDefault(blurMgr_);
     toDefault(contrastMgr_);
-    // anything Qt's reader thread queued here before the move
     wl_display_dispatch_queue_pending(display_, queue_);
     debug("path %s  blur %s  contrast %s", pathName(support_.path()),
           support_.blur() ? "yes" : "no", contrastAvailable() ? "yes" : "no");
 }
 
-void WaylandBlur::global_(quint32 name, const char* iface, quint32 /*version*/) {
+void WaylandBlur::global_(quint32 name, const char* iface, quint32 ) {
     const QLatin1String i(iface);
     const BlurSupport before = support_;
     const bool contrastBefore = contrastAvailable();
@@ -132,9 +125,6 @@ void WaylandBlur::global_(quint32 name, const char* iface, quint32 /*version*/) 
     supportChanged(before, contrastBefore);
 }
 
-// KWin 6.6 and older remove the blur and contrast globals a second after the
-// Blur effect unloads, and announce new ones under new names when it loads.
-// KWin 6.7 keeps the ext global and changes the capability instead.
 void WaylandBlur::globalRemove_(quint32 name) {
     const BlurSupport before = support_;
     const bool contrastBefore = contrastAvailable();
@@ -207,9 +197,6 @@ void WaylandBlur::setBlur(QWindow* w, bool on, const QRegion& region, bool follo
     if (!w) return;
     track(w);
     State& st = states_[w];
-    // Already on the surface. Re-sending makes the window draw a frame, and a
-    // hidden window drawing on every step of another window's resize makes
-    // that resize jitter.
     if (st.applied && st.blurOn == on && st.followShape == followShape && st.blurRegion == region)
         return;
     st.blurOn = on;
@@ -226,7 +213,6 @@ void WaylandBlur::applyBlur(QWindow* w) {
     const BlurSupport::Path path = support_.path();
     bool sent = false;
 
-    // the path not in use keeps nothing on this surface
     if (path != BlurSupport::Path::Ext) {
         if (auto* e = exts_.take(w)) { ext_background_effect_surface_v1_destroy(e); sent = true; }
     }
@@ -240,8 +226,6 @@ void WaylandBlur::applyBlur(QWindow* w) {
 
     if (path == BlurSupport::Path::Ext) {
         ext_background_effect_surface_v1* e = exts_.value(w);
-        // Created only when there is blur to show; once it exists it stays
-        // for the surface's lifetime and "off" is a null region on it.
         if (!e && st.blurOn && support_.extBlurCap) {
             e = ext_background_effect_manager_v1_get_background_effect(extMgr_, surface);
             exts_.insert(w, e);
@@ -265,7 +249,7 @@ void WaylandBlur::applyBlur(QWindow* w) {
                 blurs_.insert(w, b);
             }
             wl_region* r = makeRegion(compositor_, st.blurRegion);
-            org_kde_kwin_blur_set_region(b, r);   // null region = whole surface
+            org_kde_kwin_blur_set_region(b, r);
             org_kde_kwin_blur_commit(b);
             if (r) wl_region_destroy(r);
             sent = true;
@@ -273,12 +257,8 @@ void WaylandBlur::applyBlur(QWindow* w) {
     }
     if (!sent) return;
     wl_display_flush(display_);
-    // Both protocols stage their state until the surface's next commit, which
-    // Qt makes on the next frame. Without a repaint the new value sits unseen
-    // until something else redraws the window.
     presentNextFrame(w);
 
-    // flags a region that does not match the window's size
     const QRect rb = st.blurRegion.boundingRect();
     debug("%s %s on %p  window %dx%d  region %dx%d+%d+%d (%d rects)%s%s",
           pathName(path), st.blurOn ? "set" : "off", static_cast<void*>(w),
@@ -303,7 +283,6 @@ void WaylandBlur::applyContrast(QWindow* w) {
     wl_surface* surface = surfaceFor(w);
     if (!surface) return;
     const State st = states_.value(w);
-    // ext has no contrast; a KDE contrast object must not ride along with it
     if (!support_.contrast() || !contrastMgr_) {
         if (auto* c = contrasts_.take(w)) {
             org_kde_kwin_contrast_release(c);
@@ -320,22 +299,18 @@ void WaylandBlur::applyContrast(QWindow* w) {
         presentNextFrame(w);
         return;
     }
-    // A fresh object every time: KWin latches state when the contrast object
-    // is created, so re-sending values on it changes nothing on screen. One
-    // object per change is a slider's worth of protocol traffic, off the frame path.
     if (auto* old = contrasts_.take(w)) org_kde_kwin_contrast_release(old);
     org_kde_kwin_contrast* c = org_kde_kwin_contrast_manager_create(contrastMgr_, surface);
     contrasts_.insert(w, c);
     wl_region* r = makeRegion(compositor_, st.contrastRegion);
     org_kde_kwin_contrast_set_region(c, r);
     org_kde_kwin_contrast_set_contrast(c, wl_fixed_from_double(st.contrast));
-    // KWin 6.4 and older read intensity and leave it uninitialised if unsent
     org_kde_kwin_contrast_set_intensity(c, wl_fixed_from_double(1.0));
     org_kde_kwin_contrast_set_saturation(c, wl_fixed_from_double(st.saturation));
     org_kde_kwin_contrast_commit(c);
     if (r) wl_region_destroy(r);
     wl_display_flush(display_);
-    presentNextFrame(w);   // see applyBlur: the state applies on the next frame
+    presentNextFrame(w);
 
     debug("contrast on %p c=%.2f s=%.2f", static_cast<void*>(w), st.contrast, st.saturation);
 }
@@ -351,9 +326,6 @@ void WaylandBlur::track(QWindow* w) {
 }
 
 void WaylandBlur::dropHandles(QWindow* w) {
-    // The wl_surface these were created for is going. ext's object must go
-    // with it: the replacement surface gets a new one, and keeping the old
-    // would leave a stale object in exts_.
     if (auto* e = exts_.take(w)) ext_background_effect_surface_v1_destroy(e);
     if (auto* b = blurs_.take(w)) org_kde_kwin_blur_release(b);
     if (auto* c = contrasts_.take(w)) org_kde_kwin_contrast_release(c);
@@ -362,9 +334,6 @@ void WaylandBlur::dropHandles(QWindow* w) {
 }
 
 bool WaylandBlur::eventFilter(QObject* obj, QEvent* ev) {
-    // A shaped window's region is cut again on every resize. Without this a
-    // window that asked for blur once keeps the region of the size it had
-    // then.
     if (ev->type() == QEvent::DynamicPropertyChange
             && static_cast<QDynamicPropertyChangeEvent*>(ev)->propertyName() == "meloShape") {
         auto* w = qobject_cast<QWindow*>(obj);

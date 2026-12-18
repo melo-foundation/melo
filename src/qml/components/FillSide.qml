@@ -1,16 +1,10 @@
 import QtQuick
 import ".."
 
-// A StyledFill's blended and adaptive layers, built only for a stack that has one.
-// `fill` is the StyledFill.
 Item {
     id: side
     property StyledFill fill: null
     anchors.fill: parent
-    // Blended layers: each meets the layers under it through a BlendRect hardware
-    // mode; the bottom layer's mode is the entry's, applied by BlendSurface. Each is a
-    // second copy rendered in the zero-sized clip, since a hidden source hands over an
-    // empty texture (see BlendItem).
     Repeater {
         model: side.fill && side.fill.hasBlend && !side.fill.chained ? side.fill.stack.length : 0
         Loader {
@@ -22,8 +16,6 @@ Item {
             active: index > 0 && index >= side.fill.firstDrawn
                     && String(modelData.blend || "").length > 0
             source: "BlendLayer.qml"
-            // By ID, not `parent`: a Binding is not an Item and has no
-            // parent to resolve names through.
             Binding {
                 target: bLoad.item; property: "host"; value: side.fill; when: bLoad.item !== null
             }
@@ -40,7 +32,6 @@ Item {
             }
         }
     }
-    // The adaptive layers, which read the backdrop instead of generating a pattern.
     Repeater {
         model: side.fill && side.fill.hasAdaptive ? side.fill.stack.length : 0
         HueLum {

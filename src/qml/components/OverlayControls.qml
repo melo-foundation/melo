@@ -2,7 +2,6 @@ import QtQuick
 import ".."
 import "barstyles"
 
-// Previous, play or pause, and next over a detached picture, while the pointer is on it.
 Item {
     id: oc
     property bool shown: false

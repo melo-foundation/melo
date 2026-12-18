@@ -1,14 +1,9 @@
-// The Subscriptions page's own state, per identity: groups of channels and
-// what has been seen. Local only, never written to YouTube. melo's Qt side
-// owns the shape (SubscriptionReader); the sidecar keeps it on disk at
-// <dataDir>/subscriptions/<identity>.reader.json, written atomically.
 import { join } from "path";
 import { existsSync, readFileSync, renameSync, unlinkSync } from "fs";
 import { dataDir } from "./env";
 import { writeFileAtomic, backupOnce, backupPath } from "./atomic";
 
 const CHANNEL_ID = /^UC[\w-]{22}$/;
-// a state file holds at most this many individually seen items
 const SEEN_ITEMS_MAX = 3000;
 const FILTERS = ["all", "videos", "shorts", "live"];
 
@@ -16,15 +11,14 @@ export interface ReaderGroup { id: string; name: string; channels: string[] }
 export interface ReaderState {
   version: 1;
   groups: ReaderGroup[];
-  seen: Record<string, number>;   // channel id -> everything published at or before is seen (ms)
-  seenItems: string[];            // video ids seen one at a time (played, queued)
-  filter?: "all" | "videos" | "shorts" | "live";   // the feed's filter; All leaves the Shorts out
+  seen: Record<string, number>;
+  seenItems: string[];
+  filter?: "all" | "videos" | "shorts" | "live";
 }
 
 const fileOf = (key: string) => join(dataDir(), "subscriptions", encodeURIComponent(key) + ".reader.json");
 const empty = (): ReaderState => ({ version: 1, groups: [], seen: {}, seenItems: [] });
 
-/** The state as melo can trust it: unknown fields dropped, ids checked, sizes capped. */
 export function cleanState(p: any): ReaderState {
   const out = empty();
   const ids = new Set<string>();
@@ -52,7 +46,7 @@ export function readState(key: string): ReaderState {
   try { return cleanState(JSON.parse(readFileSync(path, "utf-8"))); }
   catch {
     const bak = backupPath(path);
-    try { if (bak) return cleanState(JSON.parse(readFileSync(bak, "utf-8"))); } catch { /* both gone */ }
+    try { if (bak) return cleanState(JSON.parse(readFileSync(bak, "utf-8"))); } catch { }
     return empty();
   }
 }
@@ -65,10 +59,9 @@ export function writeState(key: string, state: unknown): ReaderState {
   return s;
 }
 
-/** A renamed guest profile keeps its groups; a deleted one loses them. */
 export function renameState(oldKey: string, newKey: string): void {
-  try { if (existsSync(fileOf(oldKey))) renameSync(fileOf(oldKey), fileOf(newKey)); } catch { /* left where it was */ }
+  try { if (existsSync(fileOf(oldKey))) renameSync(fileOf(oldKey), fileOf(newKey)); } catch { }
 }
 export function deleteState(key: string): void {
-  for (const f of [fileOf(key), fileOf(key) + ".bak"]) { try { unlinkSync(f); } catch { /* gone */ } }
+  for (const f of [fileOf(key), fileOf(key) + ".bak"]) { try { unlinkSync(f); } catch { } }
 }

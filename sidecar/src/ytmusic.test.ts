@@ -2,8 +2,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// Fixtures are guest responses from music.youtube.com (search "daft punk",
-// next for 5NV6Rdv1a3I), trimmed, with no cookies, visitor ids or tracking.
 vi.mock("./settings", async (orig) => ({
   ...(await orig<typeof import("./settings")>()),
   loadSettings: () => ({ ui: { thumbQuality: "medium" } }),
@@ -48,7 +46,6 @@ describe("YouTube Music search parsing", () => {
 
   it("keeps the unfiltered page's rank: each album or playlist knows the tracks above it", () => {
     const r = parseMusicSearch(fixture("search-top"));
-    // the top result's three songs and "Draft Punk" rank above the album; eight above the community playlist
     expect(r.playlists.find((p) => p.title === "Random Access Memories")?.at).toBe(4);
     expect(r.playlists.find((p) => p.title === "All Daft Punk Songs In Order")?.at).toBe(8);
   });
@@ -91,7 +88,6 @@ describe("YouTube Music Up next chips", () => {
 
   it("leaves out Save, which opens a dialog", () => {
     expect(parseQueueChips(fixture("next-chips")).some((c) => c.label === "Save")).toBe(false);
-    // next.json carries the Save button and no chip cloud
     expect(parseQueueChips(fixture("next"))).toEqual([]);
   });
 
@@ -129,7 +125,6 @@ describe("musicSearchParams", () => {
   });
 });
 
-// Answers by host and endpoint; records what was asked.
 function stubFetch(answers: Record<string, any | ((body: any) => any)>) {
   const calls: { url: string; body: any }[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: any) => {

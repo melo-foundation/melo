@@ -1,0 +1,518 @@
+{
+ "created": "2026-12-03T18:38:40.869Z",
+ "count": 1,
+ "offset": 0,
+ "recordings": [
+  {
+   "id": "27fe9c66-ac54-4f04-b348-0889ec6ab0d3",
+   "score": 100,
+   "artist-credit-id": "72ff3b16-a8cb-39ed-99f9-e3210dc8a38d",
+   "title": "\u821e\u53f0\u6027\u30ca\u30cb\u30ab (Vocaloid ver.)",
+   "length": 301139,
+   "video": null,
+   "artist-credit": [
+    {
+     "name": "\u304d\u304f\u304a",
+     "artist": {
+      "id": "23987750-a64d-4241-a147-2213890464a2",
+      "name": "\u304d\u304f\u304a",
+      "sort-name": "Kikuo",
+      "disambiguation": "Vocaloid producer",
+      "aliases": [
+       {
+        "sort-name": "Kikuchi Keisuke",
+        "type-id": "d4dcd0c0-b341-3612-a332-c0ce797b25cf",
+        "name": "Kikuchi Keisuke",
+        "locale": "en",
+        "type": "Legal name",
+        "primary": null,
+        "begin-date": null,
+        "end-date": null
+       },
+       {
+        "sort-name": "\u304d\u304f\u304a\u3068\u30fc\u3093",
+        "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc",
+        "name": "\u304d\u304f\u304a\u3068\u30fc\u3093",
+        "locale": null,
+        "type": "Artist name",
+        "primary": null,
+        "begin-date": null,
+        "end-date": null
+       },
+       {
+        "sort-name": "\u304d\u3063\u304f\u306e\u30b7\u30e7\u30a6\u30fb\u30bf\u30a4\u30e0\uff01",
+        "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc",
+        "name": "\u304d\u3063\u304f\u306e\u30b7\u30e7\u30a6\u30fb\u30bf\u30a4\u30e0\uff01",
+        "locale": null,
+        "type": "Artist name",
+        "primary": null,
+        "begin-date": "2001",
+        "end-date": "2004-04-29"
+       },
+       {
+        "sort-name": "\u304d\u3063\u304f",
+        "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc",
+        "name": "\u304d\u3063\u304f",
+        "locale": null,
+        "type": "Artist name",
+        "primary": null,
+        "begin-date": null,
+        "end-date": null
+       },
+       {
+        "sort-name": "kikk",
+        "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc",
+        "name": "kikk",
+        "locale": null,
+        "type": "Artist name",
+        "primary": null,
+        "begin-date": "2003",
+        "end-date": null
+       },
+       {
+        "sort-name": "\u5730\u7344\u5e95\u8fba",
+        "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc",
+        "name": "\u5730\u7344\u5e95\u8fba",
+        "locale": null,
+        "type": "Artist name",
+        "primary": null,
+        "begin-date": null,
+        "end-date": "2014-01-03"
+       },
+       {
+        "sort-name": "\u83ca\u5730\u6075\u4ecb",
+        "type-id": "d4dcd0c0-b341-3612-a332-c0ce797b25cf",
+        "name": "\u83ca\u5730\u6075\u4ecb",
+        "locale": null,
+        "type": "Legal name",
+        "primary": null,
+        "begin-date": null,
+        "end-date": null
+       },
+       {
+        "sort-name": "Kikou",
+        "type-id": "1937e404-b981-3cb7-8151-4c86ebfc8d8e",
+        "name": "Kikou",
+        "locale": null,
+        "type": "Search hint",
+        "primary": null,
+        "begin-date": null,
+        "end-date": null
+       },
+       {
+        "sort-name": "\u304d\u304f\u304a",
+        "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc",
+        "name": "\u304d\u304f\u304a",
+        "locale": "ja",
+        "type": "Artist name",
+        "primary": true,
+        "begin-date": null,
+        "end-date": null
+       },
+       {
+        "sort-name": "Kikuo",
+        "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc",
+        "name": "Kikuo",
+        "locale": "en",
+        "type": "Artist name",
+        "primary": true,
+        "begin-date": null,
+        "end-date": null
+       }
+      ]
+     }
+    }
+   ],
+   "first-release-date": "2019-11-06",
+   "releases": [
+    {
+     "id": "5fb07daa-8162-4b11-8df5-59ec679a6f02",
+     "status-id": "41121bb9-3413-3818-8a9a-9742318349aa",
+     "artist-credit-id": "79d059d2-b4f8-3e5f-9845-9066d44a0726",
+     "count": 1,
+     "title": "Kikuo Miku 6",
+     "status": "Pseudo-Release",
+     "artist-credit": [
+      {
+       "name": "Kikuo",
+       "artist": {
+        "id": "23987750-a64d-4241-a147-2213890464a2",
+        "name": "\u304d\u304f\u304a",
+        "sort-name": "Kikuo",
+        "disambiguation": "Vocaloid producer"
+       }
+      }
+     ],
+     "release-group": {
+      "id": "12005718-c46b-4e06-b802-04de9b0dd45a",
+      "type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+      "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+      "title": "\u304d\u304f\u304a\u30df\u30af6",
+      "primary-type": "Album"
+     },
+     "track-count": 12,
+     "media": [
+      {
+       "id": "38238d53-72d3-4aa6-8b79-9fb3a0fdb0be",
+       "position": 1,
+       "track": [
+        {
+         "id": "a2060cab-e16c-49f0-a3e9-feccb4f1ca66",
+         "number": "11",
+         "title": "Histrionic (Vocaloid ver.)",
+         "length": 301139
+        }
+       ],
+       "track-count": 12,
+       "track-offset": 10
+      }
+     ]
+    },
+    {
+     "id": "65540698-a077-4e46-8e09-585268da1d39",
+     "status-id": "4e304316-386d-3409-af2e-78857eec5cfe",
+     "artist-credit-id": "72ff3b16-a8cb-39ed-99f9-e3210dc8a38d",
+     "count": 1,
+     "title": "\u304d\u304f\u304a\u30df\u30af6",
+     "status": "Official",
+     "disambiguation": "Sony Music reissue",
+     "artist-credit": [
+      {
+       "name": "\u304d\u304f\u304a",
+       "artist": {
+        "id": "23987750-a64d-4241-a147-2213890464a2",
+        "name": "\u304d\u304f\u304a",
+        "sort-name": "Kikuo",
+        "disambiguation": "Vocaloid producer"
+       }
+      }
+     ],
+     "release-group": {
+      "id": "12005718-c46b-4e06-b802-04de9b0dd45a",
+      "type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+      "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+      "title": "\u304d\u304f\u304a\u30df\u30af6",
+      "primary-type": "Album"
+     },
+     "date": "2026-02-21",
+     "country": "JP",
+     "release-events": [
+      {
+       "date": "2026-02-21",
+       "area": {
+        "id": "2db42837-c832-3c27-b4a3-08198f75693c",
+        "name": "Japan",
+        "sort-name": "Japan",
+        "iso-3166-1-codes": [
+         "JP"
+        ]
+       }
+      }
+     ],
+     "track-count": 12,
+     "media": [
+      {
+       "id": "66c80128-b0cc-4bfc-b2f6-6fa8ca19cb33",
+       "position": 1,
+       "format": "CD",
+       "track": [
+        {
+         "id": "9dd1cf13-6802-4694-9781-ab5ab314ae94",
+         "number": "11",
+         "title": "\u821e\u53f0\u6027\u30ca\u30cb\u30ab (Vocaloid ver.)",
+         "length": 301973
+        }
+       ],
+       "track-count": 12,
+       "track-offset": 10
+      }
+     ]
+    },
+    {
+     "id": "cd2e3adb-5ec0-4602-98cb-98b8debb5a13",
+     "status-id": "4e304316-386d-3409-af2e-78857eec5cfe",
+     "artist-credit-id": "72ff3b16-a8cb-39ed-99f9-e3210dc8a38d",
+     "count": 1,
+     "title": "\u304d\u304f\u304a\u30df\u30af6",
+     "status": "Official",
+     "artist-credit": [
+      {
+       "name": "\u304d\u304f\u304a",
+       "artist": {
+        "id": "23987750-a64d-4241-a147-2213890464a2",
+        "name": "\u304d\u304f\u304a",
+        "sort-name": "Kikuo",
+        "disambiguation": "Vocaloid producer"
+       }
+      }
+     ],
+     "release-group": {
+      "id": "12005718-c46b-4e06-b802-04de9b0dd45a",
+      "type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+      "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+      "title": "\u304d\u304f\u304a\u30df\u30af6",
+      "primary-type": "Album"
+     },
+     "date": "2019-11-06",
+     "country": "XW",
+     "release-events": [
+      {
+       "date": "2019-11-06",
+       "area": {
+        "id": "525d4e18-3d00-31b9-a58b-a146a916de8f",
+        "name": "[Worldwide]",
+        "sort-name": "[Worldwide]",
+        "iso-3166-1-codes": [
+         "XW"
+        ]
+       }
+      }
+     ],
+     "track-count": 12,
+     "media": [
+      {
+       "id": "525e7ec6-fce3-3559-b394-9ab750502777",
+       "position": 1,
+       "format": "Digital Media",
+       "track": [
+        {
+         "id": "c65b5f98-c59d-4255-9d71-f7ed30d3461a",
+         "number": "11",
+         "title": "\u821e\u53f0\u6027\u30ca\u30cb\u30ab (Vocaloid ver.)",
+         "length": 301000
+        }
+       ],
+       "track-count": 12,
+       "track-offset": 10
+      }
+     ]
+    },
+    {
+     "id": "1080e517-3e96-42b2-ac6c-0ec1b59fb9e9",
+     "status-id": "4e304316-386d-3409-af2e-78857eec5cfe",
+     "artist-credit-id": "72ff3b16-a8cb-39ed-99f9-e3210dc8a38d",
+     "count": 1,
+     "title": "\u304d\u304f\u304a\u30df\u30af6",
+     "status": "Official",
+     "artist-credit": [
+      {
+       "name": "\u304d\u304f\u304a",
+       "artist": {
+        "id": "23987750-a64d-4241-a147-2213890464a2",
+        "name": "\u304d\u304f\u304a",
+        "sort-name": "Kikuo",
+        "disambiguation": "Vocaloid producer"
+       }
+      }
+     ],
+     "release-group": {
+      "id": "12005718-c46b-4e06-b802-04de9b0dd45a",
+      "type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+      "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+      "title": "\u304d\u304f\u304a\u30df\u30af6",
+      "primary-type": "Album"
+     },
+     "date": "2019-11-06",
+     "country": "JP",
+     "release-events": [
+      {
+       "date": "2019-11-06",
+       "area": {
+        "id": "2db42837-c832-3c27-b4a3-08198f75693c",
+        "name": "Japan",
+        "sort-name": "Japan",
+        "iso-3166-1-codes": [
+         "JP"
+        ]
+       }
+      }
+     ],
+     "track-count": 12,
+     "media": [
+      {
+       "id": "41b6b6f1-3235-3915-84b0-e20017818cb6",
+       "position": 1,
+       "format": "CD",
+       "track": [
+        {
+         "id": "64bd0349-4ef4-48dd-89b8-777ae04e76a1",
+         "number": "11",
+         "title": "\u821e\u53f0\u6027\u30ca\u30cb\u30ab (Vocaloid ver.)",
+         "length": 301000
+        }
+       ],
+       "track-count": 12,
+       "track-offset": 10
+      }
+     ]
+    },
+    {
+     "id": "5b8ed56b-3109-4a9d-9988-3ae3cfd49e01",
+     "status-id": "4e304316-386d-3409-af2e-78857eec5cfe",
+     "artist-credit-id": "72ff3b16-a8cb-39ed-99f9-e3210dc8a38d",
+     "count": 1,
+     "title": "\u304d\u304f\u304a\u30df\u30af6",
+     "status": "Official",
+     "artist-credit": [
+      {
+       "name": "\u304d\u304f\u304a",
+       "artist": {
+        "id": "23987750-a64d-4241-a147-2213890464a2",
+        "name": "\u304d\u304f\u304a",
+        "sort-name": "Kikuo",
+        "disambiguation": "Vocaloid producer"
+       }
+      }
+     ],
+     "release-group": {
+      "id": "12005718-c46b-4e06-b802-04de9b0dd45a",
+      "type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+      "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+      "title": "\u304d\u304f\u304a\u30df\u30af6",
+      "primary-type": "Album"
+     },
+     "date": "2019-11-06",
+     "country": "XW",
+     "release-events": [
+      {
+       "date": "2019-11-06",
+       "area": {
+        "id": "525d4e18-3d00-31b9-a58b-a146a916de8f",
+        "name": "[Worldwide]",
+        "sort-name": "[Worldwide]",
+        "iso-3166-1-codes": [
+         "XW"
+        ]
+       }
+      }
+     ],
+     "track-count": 12,
+     "media": [
+      {
+       "id": "3534db06-e3a1-3726-ad57-a75e06379017",
+       "position": 1,
+       "format": "Digital Media",
+       "track": [
+        {
+         "id": "d2037625-e6bd-42e2-9ba6-4fc3a9a0aa60",
+         "number": "11",
+         "title": "\u821e\u53f0\u6027\u30ca\u30cb\u30ab (Vocaloid ver.)",
+         "length": 301139
+        }
+       ],
+       "track-count": 12,
+       "track-offset": 10
+      }
+     ]
+    },
+    {
+     "id": "ba1cef5d-94e6-47b9-b7bf-35076e01ed75",
+     "status-id": "41121bb9-3413-3818-8a9a-9742318349aa",
+     "artist-credit-id": "79d059d2-b4f8-3e5f-9845-9066d44a0726",
+     "count": 1,
+     "title": "Kikuo Miku 6",
+     "status": "Pseudo-Release",
+     "artist-credit": [
+      {
+       "name": "Kikuo",
+       "artist": {
+        "id": "23987750-a64d-4241-a147-2213890464a2",
+        "name": "\u304d\u304f\u304a",
+        "sort-name": "Kikuo",
+        "disambiguation": "Vocaloid producer"
+       }
+      }
+     ],
+     "release-group": {
+      "id": "12005718-c46b-4e06-b802-04de9b0dd45a",
+      "type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+      "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+      "title": "\u304d\u304f\u304a\u30df\u30af6",
+      "primary-type": "Album"
+     },
+     "track-count": 12,
+     "media": [
+      {
+       "id": "aef3156b-9dad-3012-b0b8-e6713252e1eb",
+       "position": 1,
+       "format": "Digital Media",
+       "track": [
+        {
+         "id": "f2364172-86f7-4d05-b654-0fd4202ace8e",
+         "number": "11",
+         "title": "Butaisei Nanika (Vocaloid ver.)",
+         "length": 301139
+        }
+       ],
+       "track-count": 12,
+       "track-offset": 10
+      }
+     ]
+    },
+    {
+     "id": "c6a7ad9a-5ac0-42ce-ba5a-87aa42ff346e",
+     "status-id": "4e304316-386d-3409-af2e-78857eec5cfe",
+     "artist-credit-id": "79d059d2-b4f8-3e5f-9845-9066d44a0726",
+     "count": 1,
+     "title": "Kikuo Miku 6",
+     "status": "Official",
+     "disambiguation": "Bandcamp release",
+     "artist-credit": [
+      {
+       "name": "Kikuo",
+       "artist": {
+        "id": "23987750-a64d-4241-a147-2213890464a2",
+        "name": "\u304d\u304f\u304a",
+        "sort-name": "Kikuo",
+        "disambiguation": "Vocaloid producer"
+       }
+      }
+     ],
+     "release-group": {
+      "id": "12005718-c46b-4e06-b802-04de9b0dd45a",
+      "type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+      "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+      "title": "\u304d\u304f\u304a\u30df\u30af6",
+      "primary-type": "Album"
+     },
+     "date": "2019-11-06",
+     "country": "XW",
+     "release-events": [
+      {
+       "date": "2019-11-06",
+       "area": {
+        "id": "525d4e18-3d00-31b9-a58b-a146a916de8f",
+        "name": "[Worldwide]",
+        "sort-name": "[Worldwide]",
+        "iso-3166-1-codes": [
+         "XW"
+        ]
+       }
+      }
+     ],
+     "track-count": 12,
+     "media": [
+      {
+       "id": "49e85ac6-54db-303c-880c-b4c0a45c445f",
+       "position": 1,
+       "format": "Digital Media",
+       "track": [
+        {
+         "id": "c9911b3b-6f3f-4145-8048-332c3d850b88",
+         "number": "11",
+         "title": "\u821e\u53f0\u6027\u30ca\u30cb\u30ab (Vocaloid ver.) / Histrionic",
+         "length": 301000
+        }
+       ],
+       "track-count": 12,
+       "track-offset": 10
+      }
+     ]
+    }
+   ],
+   "isrcs": [
+    "JPE561905977"
+   ]
+  }
+ ]
+}

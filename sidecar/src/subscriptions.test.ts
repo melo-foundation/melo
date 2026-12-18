@@ -1,15 +1,15 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { setEnv } from "./env";
 import * as subs from "./subscriptions";
+import { tempDir } from "./test-temp";
 
 const ch = (n: number) => "UC" + String(n).padStart(22, "x");
 let dir = "";
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "melo-subs-"));
+  dir = tempDir("melo-subs-");
   setEnv({ dataDir: dir, musicDir: dir, ytdlpPath: "", osPrefersDark: false, appVersion: "test" });
   subs.forgetListsForTest();
 });

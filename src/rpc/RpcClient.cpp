@@ -30,7 +30,7 @@ RpcCall* RpcClient::call(const QString& method, const QJsonObject& params, int t
     timer->setSingleShot(true);
     connect(timer, &QTimer::timeout, rpcCall, [this, id, rpcCall] {
         if (pending_.remove(id)) {
-            emit rpcCall->failed(-32001, "timeout");
+            emit rpcCall->failed(-32001, "timeout", QJsonValue());
             rpcCall->deleteLater();
         }
     });
@@ -47,7 +47,6 @@ RpcCall* RpcClient::callPrepared(const QString& method, const QJsonObject& param
     return c;
 }
 
-// the id of a reply line as the sidecar writes it ({"jsonrpc":"2.0","id":N,...}), or -1
 static qint64 replyId(const QByteArray& line) {
     static const QByteArray head = QByteArrayLiteral("{\"jsonrpc\":\"2.0\",\"id\":");
     if (!line.startsWith(head)) return -1;
@@ -64,7 +63,7 @@ void RpcClient::onLine(const QByteArray& line) {
         if (id >= 0 && prepare_.contains(id)) {
             Prepare prepare = prepare_.take(id);
             RpcCall* c = pending_.take(id);
-            if (!c) return;   // already timed out
+            if (!c) return;
             QThreadPool::globalInstance()->start([line, prepare = std::move(prepare), c] {
                 QJsonParseError err;
                 const QJsonObject msg = QJsonDocument::fromJson(line, &err).object();
@@ -72,7 +71,8 @@ void RpcClient::onLine(const QByteArray& line) {
                     const QJsonObject e = msg["error"].toObject();
                     const int code = err.error != QJsonParseError::NoError ? -32700 : e["code"].toInt();
                     const QString m = err.error != QJsonParseError::NoError ? err.errorString() : e["message"].toString();
-                    QMetaObject::invokeMethod(c, [c, code, m] { emit c->failed(code, m); c->deleteLater(); },
+                    const QJsonValue data = e["data"];
+                    QMetaObject::invokeMethod(c, [c, code, m, data] { emit c->failed(code, m, data); c->deleteLater(); },
                                               Qt::QueuedConnection);
                     return;
                 }
@@ -88,17 +88,16 @@ void RpcClient::onLine(const QByteArray& line) {
     if (err.error != QJsonParseError::NoError || !doc.isObject()) return;
     const QJsonObject msg = doc.object();
 
-    if (!msg.contains("id")) {   // notification
+    if (!msg.contains("id")) {
         emit notification(msg["method"].toString(), msg["params"].toObject());
         return;
     }
-    // ids are the integers call() sent; anything else (1.5, 1e300, a string) answers none
     const qint64 id = msg["id"].toInteger(-1);
     RpcCall* rpcCall = pending_.take(id);
-    if (!rpcCall) return;   // already timed out
+    if (!rpcCall) return;
     if (msg.contains("error")) {
         const QJsonObject e = msg["error"].toObject();
-        emit rpcCall->failed(e["code"].toInt(), e["message"].toString());
+        emit rpcCall->failed(e["code"].toInt(), e["message"].toString(), e["data"]);
     } else {
         emit rpcCall->finished(msg["result"]);
     }
@@ -109,7 +108,7 @@ void RpcClient::failAll(const QString& reason) {
     const auto calls = pending_;
     pending_.clear();
     for (RpcCall* c : calls) {
-        emit c->failed(-32002, "SidecarDied: " + reason);
+        emit c->failed(-32002, "SidecarDied: " + reason, QJsonValue());
         c->deleteLater();
     }
 }

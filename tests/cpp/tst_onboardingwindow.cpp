@@ -9,29 +9,26 @@
 #include <cstdio>
 #include <functional>
 
-// First run and Appearance over a stand-in theme store: the Player row follows a
-// theme pick, and a colour or theme pick keeps the swatch rows while the theme
-// still has both kinds.
-
 class FakeSettings : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString cookieSource MEMBER cookieSource NOTIFY changed)
     Q_PROPERTY(QString metadataAutoEnrich MEMBER metadataAutoEnrich NOTIFY changed)
-    Q_PROPERTY(bool tagLastfm MEMBER off NOTIFY changed)
-    Q_PROPERTY(QString lastfmApiKey MEMBER lastfmApiKey NOTIFY changed)
     Q_PROPERTY(bool sendPlayback MEMBER on NOTIFY changed)
     Q_PROPERTY(QVariantMap ui MEMBER ui NOTIFY changed)
+    Q_PROPERTY(QString namesReach MEMBER namesReach NOTIFY changed)
 public:
-    QString cookieSource = "guest", metadataAutoEnrich = "new", lastfmApiKey;
+    QString cookieSource = "guest", metadataAutoEnrich = "new", namesReach = "library";
     bool on = true, off = false;
     QVariantMap ui;
+    QStringList nameOrder{"original", "app", "latin"};
+    Q_INVOKABLE QVariant names() const { return nameOrder; }
+    Q_INVOKABLE void setNames(const QStringList& list) { nameOrder = list; emit changed(); }
     Q_INVOKABLE QVariant uiGet(const QString& k, const QVariant& fallback = {}) const { return ui.value(k, fallback); }
     Q_INVOKABLE void uiSet(const QString& k, const QVariant& v) { ui[k] = v; }
 signals:
     void changed();
 };
 
-// a whole-theme switch takes the theme's player part, as ThemeStore's does
 class FakeThemes : public QObject {
     Q_OBJECT
     Q_PROPERTY(QVariantMap settings READ settings NOTIFY settingsChanged)
@@ -50,9 +47,9 @@ class FakeThemes : public QObject {
 public:
     QString activeId = "modern", colourMode = "dark", lightPick = "light", darkPick = "dark", glass = "solid";
     bool off = false, glassCustom = false;
-    QStringList glassIds{"solid", "frosted", "clear"};   // the transparency presets
-    QString desktop = "#606060";   // the desktop colour the swatches show
-    QSet<QString> edited;   // the parts edited since the theme was picked
+    QStringList glassIds{"solid", "frosted", "clear"};
+    QString desktop = "#606060";
+    QSet<QString> edited;
     const QMap<QString, QString> playerOf{{"modern", "rows"}, {"gel", "gel-player"}, {"hifi", "hifi-deck"}};
     QVariantMap settings() const { return {{"player", playerOf.value(activeId)}}; }
     QVariantList themes() const {
@@ -63,7 +60,6 @@ public:
     QVariantMap preset(const char* id, const char* name, const char* mode) const {
         return {{"id", id}, {"name", name}, {"mode", mode}, {"swatch", QVariantList{"#202020", "#404040", desktop}}};
     }
-    // a fresh list on every read, as ThemeStore's
     QVariantList colourPresets() const {
         if (activeId == "gel") return {preset("aqua", "Aqua", "light"), preset("aqua-dark", "Aqua Dark", "dark")};
         return {preset("light", "Light", "light"), preset("dark", "Dark", "dark"), preset("midnight", "Midnight", "dark")};
@@ -75,7 +71,6 @@ public:
     }
     void setGlass(const QStringList& ids, const QString& worn) { glassIds = ids; glass = worn; emit presetsChanged(); }
     QString wornColour() const { return colourMode == "light" ? lightPick : darkPick; }
-    // Hi-Fi's own player is no preset
     Q_INVOKABLE QString matchingPreset(const QString& kind) const {
         return kind == "player" && activeId != "hifi" ? playerOf.value(activeId) : QString();
     }
@@ -132,7 +127,6 @@ class TstOnboardingWindow : public QObject {
         QQmlComponent c(engine_.get());
         c.setData(qml, QUrl::fromLocalFile(QStringLiteral(MELO_SOURCE_DIR "/src/qml/tst_inline.qml")));
         QObject* o = c.create();
-        // the handler drops warnings, so a load failure prints here
         if (!o) for (const QQmlError& e : c.errors()) std::fprintf(stderr, "%s\n", qPrintable(e.toString()));
         return o;
     }
@@ -149,7 +143,6 @@ class TstOnboardingWindow : public QObject {
     }
 
 private slots:
-    // the windows load against stand-ins; what they lack only warns
     void initTestCase() {
         prev_ = qInstallMessageHandler([](QtMsgType t, const QMessageLogContext&, const QString& m) {
             if (t != QtWarningMsg) std::fprintf(stderr, "%s\n", qPrintable(m));
@@ -163,6 +156,7 @@ private slots:
         themes_.glassIds = {"solid", "frosted", "clear"}; themes_.glass = "solid";
         themes_.glassCustom = false; themes_.glassPicks.clear();
         settings_.ui.clear();
+        settings_.nameOrder = {"original", "app", "latin"};
         engine_ = std::make_unique<QQmlEngine>();
         engine_->rootContext()->setContextProperty("Settings", &settings_);
         engine_->rootContext()->setContextProperty("ThemeBackend", &themes_);
@@ -170,7 +164,19 @@ private slots:
     }
     void cleanup() { engine_.reset(); }
 
-    // unedited: Theme's own; edited: the preset it matches, else Custom
+    void namesChipsFollowSettings() {
+        std::unique_ptr<QObject> o(make("import QtQuick\nimport \"components\"\nOnboardingWindow { }"));
+        QVERIFY(o);
+        o->setProperty("step", 1);
+        QMetaObject::invokeMethod(o.get(), "open");
+        QTest::qWait(50);
+        QQuickItem* chips = findIn(o.get(), "onboardingNames");
+        QVERIFY(chips);
+        QCOMPARE(chips->property("ids").toStringList(), (QStringList{"original", "app", "latin"}));
+        settings_.setNames({"latin", "original", "app"});
+        QCOMPARE(chips->property("ids").toStringList(), (QStringList{"latin", "original", "app"}));
+    }
+
     void playerRowFollowsAThemePick() {
         std::unique_ptr<QObject> o(make("import QtQuick\nimport \"components\"\nOnboardingWindow { }"));
         QVERIFY(o);
@@ -194,7 +200,6 @@ private slots:
         QCOMPARE(player->property("label").toString(), QString("Custom"));
     }
 
-    // the Player menu is Appearance's: the theme's own first, with pictures, and it puts the theme's player back
     void playerMenuOffersTheThemesOwn() {
         std::unique_ptr<QObject> o(make("import QtQuick\nimport \"components\"\nOnboardingWindow { }"));
         QVERIFY(o);
@@ -220,7 +225,6 @@ private slots:
         QCOMPARE(player->property("label").toString(), QString("Theme's own"));
     }
 
-    // only the step shown is visible: a hidden page at opacity 0 over it steals hover
     void onlyTheShownStepIsVisible() {
         std::unique_ptr<QObject> o(make("import QtQuick\nimport \"components\"\nOnboardingWindow { }"));
         QVERIFY(o);
@@ -239,7 +243,6 @@ private slots:
         }
     }
 
-    // Appearance's Player row reads the same three states
     void appearancePlayerRowReadsTheSame() {
         std::unique_ptr<QObject> o(make("import QtQuick\nimport \"components\"\nSettingsWindow { }"));
         QVERIFY(o);
@@ -256,7 +259,6 @@ private slots:
         QCOMPARE(row->property("current").toString(), QString("Custom"));
     }
 
-    // the rows of `window` live through `act`, and the dark row reads `value` after
     void keepsRows(QObject* window, const std::function<void()>& act, const char* valueProp, const QString& value) {
         QPointer<QQuickItem> light = findIn(window, "presetRow:light"), dark = findIn(window, "presetRow:dark");
         QVERIFY(light && dark);
@@ -313,8 +315,6 @@ private slots:
         QCOMPARE(dark->property("desc").toString(), QString("Midnight"));
     }
 
-    // the swatches of the dark row and their colour chips live through a colour
-    // pick, a Mode change and the desktop's colours moving
     void keepsSwatches(QObject* window) {
         themes_.colourMode = "dark";
         QQuickItem* row = findIn(window, "presetRow:dark");
@@ -325,7 +325,7 @@ private slots:
             for (QQuickItem* c : it->childItems()) walk(c);
         };
         walk(row);
-        QCOMPARE(kept.size(), 8);   // dark and midnight, a chip and two foot colours each
+        QCOMPARE(kept.size(), 8);
         QPointer<QQuickItem> midnight = findItem(row, "swatch:midnight");
         themes_.pickColour("dark", "midnight");
         themes_.setProperty("colourMode", QString("light"));
@@ -351,9 +351,6 @@ private slots:
         QTest::qWait(50);
         keepsSwatches(o.get());
     }
-    // Transparency: a segment per preset, a pick goes to the store and keeps the
-    // segments, Custom keeps the worn one marked, and past four presets it is a list.
-    // Settings lays out no width over the stand-ins, so its pick is the control's signal.
     void transparencySegments(QObject* window, const char* customProp, bool click) {
         QQuickItem* seg = findIn(window, "transparencySegment");
         QQuickItem* list = findIn(window, "transparencyPick");

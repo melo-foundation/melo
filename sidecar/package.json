@@ -1,6 +1,6 @@
 {
   "name": "melo-sidecar",
-  "version": "0.5.2",
+  "version": "0.5.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,13 +9,22 @@
     "watch": "node build.mjs --dev --watch",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:drift": "vitest run --config vitest.drift.config.ts"
+    "test:drift": "vitest run --config vitest.drift.config.ts",
+    "perf": "vitest run --config vitest.perf.config.ts",
+    "test:perf": "vitest run --config vitest.perf.config.ts"
   },
   "dependencies": {
+    "@romanize/korean": "0.1.3",
+    "any-ascii": "0.3.3",
     "bgutils-js": "^4.0.3",
+    "css-select": "7.0.0",
+    "domhandler": "6.0.1",
+    "htmlparser2": "12.0.0",
     "jsdom": "^30.0.1",
     "openpgp": "^6.3.2",
+    "pinyin-pro": "3.29.5",
     "tldts": "7.4.10",
+    "wanakana": "5.3.1",
     "youtubei.js": "^18.3.0"
   },
   "devDependencies": {

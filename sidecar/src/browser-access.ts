@@ -1,19 +1,15 @@
-// Which browsers melo may read (cookies, storage), per browser, from
-// settings.browserAccess. Every read of a browser's files or a yt-dlp
-// --cookies-from-browser run checks here first.
+import { envSet } from "./env";
 import { loadSettings } from "./settings";
 
 export class BrowserNotAllowedError extends Error {
   constructor(readonly browser: string) { super(`reading ${browser} is not allowed`); }
 }
 
-/** The browser yt-dlp names in BROWSER[+KEYRING][:PROFILE][::CONTAINER]. */
 export function browserKey(spec: string): string {
   return String(spec ?? "").split(/[+:]/)[0].trim().toLowerCase();
 }
 
 let override: ((browser: string) => boolean) | null = null;
-/** @internal test seam; null restores the settings check. */
 export function setBrowserAccessForTest(f: ((browser: string) => boolean) | null): void { override = f; }
 
 export function browserAllowed(browser: string): boolean {
@@ -23,20 +19,25 @@ export function browserAllowed(browser: string): boolean {
   return loadSettings().browserAccess?.[b] === true;
 }
 
+function legacyOff(): boolean {
+  if (override && !envSet()) return false;
+  return loadSettings().legacyLogin === "off";
+}
+
+export function browserCookiesAllowed(browser: string): boolean {
+  return !legacyOff() && browserAllowed(browser);
+}
+
 export function assertBrowserAllowed(browser: string): void {
-  if (!browserAllowed(browser)) throw new BrowserNotAllowedError(browserKey(browser));
+  if (!browserCookiesAllowed(browser)) throw new BrowserNotAllowedError(browserKey(browser));
 }
 
 const FROM_BROWSER = "--cookies-from-browser";
 
-// yt-dlp's optparse takes any unique prefix of a long option: past "--cookies"
-// (its own option) every prefix of --cookies-from-browser is that option.
 function readsBrowser(opt: string): boolean {
   return opt.length > "--cookies".length && FROM_BROWSER.startsWith(opt);
 }
 
-/** The browsers a yt-dlp argv reads through --cookies-from-browser, spelled
- *  whole or as any prefix yt-dlp expands to it, spaced or with "=". */
 export function cookieBrowsersIn(args: string[]): string[] {
   const out: string[] = [];
   for (let i = 0; i < args.length; i++) {
@@ -48,14 +49,11 @@ export function cookieBrowsersIn(args: string[]): string[] {
   return out;
 }
 
-/** The browsers whose access a patch turns off. */
 export function revokedBy(before: Record<string, boolean> | undefined,
                           after: Record<string, boolean> | undefined): string[] {
   return Object.keys(before ?? {}).filter((b) => before![b] === true && after?.[b] !== true);
 }
 
-/** What an identity on a browser turned off goes back to: the account to
- *  Guest, streams to the account's own cookies. */
 export function fallbackAfterRevoke(s: { browser: string; cookieSource: string; streamCookieSource: string },
                                     revoked: string[]): { cookieSource?: "guest"; streamCookieSource?: "same" } {
   if (!revoked.includes(browserKey(s.browser))) return {};
@@ -63,4 +61,15 @@ export function fallbackAfterRevoke(s: { browser: string; cookieSource: string; 
   if (s.cookieSource === "browser") out.cookieSource = "guest";
   if (s.streamCookieSource === "browser") out.streamCookieSource = "same";
   return out;
+}
+
+export function legacyEvidence(s: { browserAccess?: Record<string, boolean>; cookieSource: string; streamCookieSource: string },
+                               signedInJars: boolean): boolean {
+  return Object.keys(s.browserAccess ?? {}).length > 0 || s.cookieSource === "browser"
+    || s.streamCookieSource === "browser" || signedInJars;
+}
+
+export function fallbackAfterLegacyOff(s: { browser: string; cookieSource: string; streamCookieSource: string }):
+    { cookieSource?: "guest"; streamCookieSource?: "same" } {
+  return fallbackAfterRevoke(s, [browserKey(s.browser)]);
 }

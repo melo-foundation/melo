@@ -4,8 +4,6 @@ import "../../src/qml"
 import "../../src/qml/components"
 import "../../src/qml/components/attach.js" as Attach
 
-// A list row's resting face: `row` under hover and selected, `rowAlt` on every
-// second row, `row::edge` on the sides `rowEdge` names; nothing built unless set.
 Item {
     id: root
     width: 400; height: 200
@@ -45,7 +43,6 @@ Item {
         function ground(r) { return findChild(face(r), "rowFaceGround") }
         function line(r, side) { return findChild(face(r), "rowEdge_" + side) }
 
-        // selectedWeight: the playing row's title; unset, every row keeps its own
         function test_the_playing_row_takes_its_weight() {
             const playing = createTemporaryObject(songComp, root, { current: true })
             const other = createTemporaryObject(songComp, root, { y: 50 })
@@ -59,7 +56,6 @@ Item {
             }
             playing.current = false; Theme.ts.selectedWeight = "bold"; Theme.tsChanged(); wait(10)
             compare(t1.font.weight, Theme.weightMedium)
-            // a row with no weight of its own (the queue's) keeps it unset
             delete Theme.ts.selectedWeight; Theme.tsChanged()
             compare(Theme.rowWeight(true, Font.Normal), Font.Normal)
             Theme.ts.selectedWeight = "bold"; Theme.tsChanged()
@@ -100,7 +96,6 @@ Item {
             delete Theme.p.row; delete Theme.p.rowAlt; Theme.pChanged()
             tryVerify(() => face(r) === null, 1000, "unset: the face goes")
         }
-        // a channel's song rests on the row face, as a Library row does, and costs nothing unset
         function test_a_channel_song_rests_on_the_row() {
             const unset = createTemporaryObject(songComp, root)
             compare(face(unset), null)
@@ -113,7 +108,6 @@ Item {
             compare(r.children.length, n + 1, "one part, only while the theme sets it")
             tryVerify(() => face(unset) !== null, 1000, "a row built before the theme set it takes it too")
         }
-        // every object under an item, itself included
         function tally(it) { let n = 1; for (const c of it.children) n += tally(c); return n }
         function findKind(it, name) {
             if (String(it).indexOf(name) === 0) return it
@@ -121,12 +115,10 @@ Item {
             return null
         }
         function hover(r, on) { if (on) mouseMove(r, 20, 10); else mouseMove(root, 390, 190); wait(50) }
-        // a surface's ring: its SurfaceBorder part, holding the fill ring's Loader and the plain ring
         function ringOf(r) {
             for (const c of r.children) if (c.objectName === "surfaceRings") return c
             return null
         }
-        // Hi-Fi rings its hovered card in the card scope only: rows stay as they are
         function test_a_card_scope_edge_rings_no_row() {
             const bare = createTemporaryObject(songComp, root)
             hover(bare, true)
@@ -223,7 +215,6 @@ Item {
             compare(ground(r).borderWidth, 2)
             compare(ground(r).borderColor, Qt.color("#ff0000"))
         }
-        // a plain-colour line is a bare Rectangle; a fill line the full Surface
         function test_a_plain_line_is_bare() {
             Theme.p["@parts"] = true
             set("row::edge", "#ff0000")
@@ -240,7 +231,6 @@ Item {
             tryVerify(() => line(r, "bottom") !== null && line(r, "bottom").role === undefined, 1000)
             compare(line(r, "bottom").color, Qt.color("#00ff00"))
         }
-        // the entry's own width beats rowEdgeWidth, on every side
         function test_the_edge_entry_sets_its_width() {
             Theme.p["@parts"] = true
             Theme.ts.rowEdgeWidth = 2; Theme.tsChanged()

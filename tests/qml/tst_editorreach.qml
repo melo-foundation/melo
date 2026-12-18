@@ -7,9 +7,6 @@ import "../../src/qml/components/appearance/elements.js" as E
 import "../../src/qml/components/locales.js" as Locales
 import "../../src/qml/style/roles.js" as Roles
 
-// The editor's reaches for a picked thing and the writes each makes, against
-// a backend that records the calls. tst_themetree checks what ThemeStore does
-// with them.
 Item {
     id: scene
     QtObject {
@@ -34,7 +31,6 @@ Item {
                     ["Titles everywhere", "Titles in Cards", "Titles in Pages", "Everything in Cards", "Everything in Pages"])
             compare(Reach.crumbs("Ink.Text", titleScopes), ["Window", "Page", "Card", "Title"])
         }
-        // each trail entry, as shown (kind first), names the container its click picks
         function test_trail_entries_pick_their_own_container() {
             for (const scopes of [titleScopes, ["toast", "window"], ["bar.scrub", "player", "window"]]) {
                 const shown = Reach.crumbs("Ink.Text", scopes).reverse()
@@ -42,7 +38,6 @@ Item {
                     compare(Reach.scopeWords(scopes[Reach.crumbDepth(i, scopes)])[0], shown[i], scopes.join(",") + " entry " + i)
             }
         }
-        // one button alone: the minimise button's own reach, written at its own scope
         function test_one_title_button_alone() {
             const scopes = ["title.minimize", "title", "window"], labels = { "title.minimize": "Minimise" }
             const opts = Reach.options("Surface.Control.Button.TitleButton", scopes, labels)
@@ -53,8 +48,6 @@ Item {
             compare(fake.calls[0], ["colour", "Surface.Control.Button.TitleButton+Surface.Control.Button.Close", "title.minimize", "", "#c02040", false])
             compare(Reach.crumbs("Surface.Control.Button.TitleButton", scopes, labels), ["Window", "Title bar", "Minimise", "Title bar button"])
         }
-        // the close is one of the title bar's buttons: a pick of either reaches both,
-        // at the states each has
         function test_close_is_a_title_bar_button() {
             compare(Reach.options("Surface.Control.Button.Close", ["title.close", "title", "window"], { "title.close": "Close" }).map(r => r.label).slice(0, 2),
                     ["Title bar buttons everywhere", "Close only"])
@@ -64,7 +57,6 @@ Item {
             compare(Reach.selectorFor("Ink.Dim.TitleGlyph", { everything: false }, "ink"), "Ink.Dim.TitleGlyph+Ink.Dim.Close")
             compare(Reach.selectorFor("Ink.Text", { everything: false }, "ink"), "Ink.Text")
         }
-        // one tab alone, named by the words on it: its own crumb and "<it> only"
         function test_one_tab_alone() {
             const scopes = ["tab.library", "tabs", "window"], labels = { "tab.library": "Library tab" }
             const opts = Reach.options("Ink.Dim", scopes, labels)
@@ -129,7 +121,6 @@ Item {
             compare(Reach.fromLabel("card::edge", names), "Surface.Card::edge")
             compare(Reach.fromLabel("", names), "default")
         }
-        // the State row: a state, then a state on a state (active:hover), each in words
         function test_states_include_the_states_on_a_state() {
             const parents = { "Surface.Card": "Surface", "Surface.Card:hover": "Surface.Card", "Surface.Card:press": "Surface.Card",
                               "Surface.Card:playing": "Surface.Card", "Surface.Card:playing:hover": "Surface.Card:playing",
@@ -138,7 +129,6 @@ Item {
             compare(Reach.stateWords(""), "Rest")
             compare(Reach.stateWords("active:hover"), "Active hover")
         }
-        // an edge's width is a field of its entry; a colour without one stays a colour
         function test_edge_width_is_a_field() {
             compare(Reach.edgeWithWidth("#3060ff", 3), ({ colour: "#3060ff", width: 3 }))
             compare(Reach.edgeWithWidth({ colour: "#3060ff", width: 3 }, undefined), "#3060ff")
@@ -148,7 +138,6 @@ Item {
             compare(Reach.edgeWithWidth(stack, 4).width, 4)
             compare(Reach.edgeWithWidth(stack, 4).layers.length, 2)
         }
-        // ---- Find: every themeable thing has an entry, by its label and the words it answers to ----
         readonly property var tree: Roles.build()
         readonly property var nodes: ({ card: "Surface.Card", menu: "Surface.Menu", checkBox: "Surface.Control.Button.Input.CheckBox" })
         readonly property var fm: FindIdx.model(tree, (r) => nodes[r] !== undefined ? nodes[r] : r, ["play", "close", "layoutList"])
@@ -171,7 +160,6 @@ Item {
             for (const r of E.EDGED) verify(t["edge:" + r], r)
             verify(t["shadow:card"]); verify(t["effect:text"]); verify(t["bar:play"])
         }
-        // "border" lists an Edge per on-screen element drawing one, and the Border and Strong border colours
         function test_border_lists_the_edges() {
             const kinds = [{ key: "card@home", role: "card", label: "Card", where: "Home", count: 3, element: "card", edge: true },
                            { key: "button@player", role: "button", label: "Button", where: "Player", count: 2, element: "button", edge: false },
@@ -185,7 +173,6 @@ Item {
             verify(!found.some(o => o.value === "button@player::edge"))
             verify(found.some(o => o.target === "role:border" && o.label.indexOf("Border") === 0))
             verify(found.some(o => o.target === "role:borderStrong" && o.label.indexOf("Strong border") === 0))
-            // an edge not on screen picks its role, Edge first
             const hover = found.find(o => o.target === "edge:hover")
             compare(hover.go.kind, "role"); compare(hover.go.part, "edge"); compare(hover.go.element, "listRow")
             for (const w of ["edge", "outline"]) verify(Locales.filter(find(kinds), w).some(o => o.value === "card@home::edge"), w)
@@ -208,7 +195,6 @@ Item {
             compare(corners.go.element, "card"); compare(corners.go.reveal, "key:radii:card")
         }
 
-        // what is on screen stands in for the same thing by name; its states' edges come with its edge
         function test_on_screen_kinds_replace_their_names() {
             const kinds = [{ key: "checkBox@settings", role: "checkBox", label: "Checkbox", where: "Settings", count: 4, element: "toggle", edge: true },
                            { key: "scrim@dialog", role: "scrim", label: "Scrim", where: "Dialog", count: 1, element: "dialog" }]
@@ -217,14 +203,12 @@ Item {
             const on = opts.find(o => o.target === "edge:checkBoxOnHover")
             compare(on.go.kind, "item"); compare(on.go.state, "on:hover"); compare(on.go.key, "checkBox@settings")
             verify(opts.some(o => o.target === "edge:checkBoxHover"))
-            // the names are built once; a screen merges onto them
             const stat = FindIdx.statics(fm)
             compare(FindIdx.merge(stat, []).length, stat.length + 1)
             compare(FindIdx.parts(fm, "card", false).shadow, true)
             compare(FindIdx.parts(fm, "text", true).edge, false)
             compare(FindIdx.elementOfRole("scrim"), "dialog")
         }
-        // a Find choice's row: the first of its names that is shown
         function test_reveal_takes_the_first_shown() {
             const f = Qt.createQmlObject('import QtQuick; Flickable { width: 100; height: 50; contentHeight: 400; Column { Item { objectName: "a"; width: 10; height: 300; visible: false } Item { objectName: "b"; width: 10; height: 30 } Item { objectName: "c"; width: 10; height: 30 } } }', scene)
             compare(W.reveal(f, "a|c").objectName, "c")

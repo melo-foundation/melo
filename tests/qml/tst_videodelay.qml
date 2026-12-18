@@ -2,7 +2,6 @@ import QtQuick
 import QtTest
 import "../../src/qml/components/videodelay.js" as VideoDelay
 
-// The audio delay as it is shown and typed.
 TestCase {
     name: "VideoDelay"
 

@@ -10,9 +10,6 @@
 #include "SidecarService.h"
 #include "ThemeStore.h"
 
-// The bundled fonts: the default loads at start, the others when a theme's
-// `font` resolves to them; a list and `monospace` resolve as Theme.fontFamily
-// and Theme.fontMissing read them.
 class TestThemeFonts : public QObject {
     Q_OBJECT
     QTemporaryDir dir_;
@@ -37,7 +34,6 @@ private slots:
             QVERIFY2(loadedLike(QString::fromLatin1(f)).isEmpty(), f);
     }
 
-    // the pickers list the bundled families before they load
     void thePickerListsTheBundledFamilies() {
         SidecarService sidecar;
         SettingsStore settings(&sidecar);
@@ -56,7 +52,6 @@ private slots:
         SidecarService sidecar;
         SettingsStore settings(&sidecar);
         ThemeStore store(&settings);
-        // bundled counts as here before it loads
         for (const char* f : {"Selawik", "Noto Sans", "Inter", "Inter Display"})
             QVERIFY2(store.hasFont(QString::fromLatin1(f)), f);
         QVERIFY(loadedLike("Selawik").isEmpty());
@@ -66,7 +61,6 @@ private slots:
         QVERIFY(loadedLike("Inter").isEmpty());
     }
 
-    // a tile key names the family without loading it
     void aTileKeyLoadsNothing() {
         SidecarService sidecar;
         SettingsStore settings(&sidecar);
@@ -85,7 +79,6 @@ private slots:
         if (!bundled) store.deleteTheme(swissId);
     }
 
-    // the worn theme's bundled family loads at start, and nothing reloads after
     void theWornThemesFontLoadsAtStart() {
         SidecarService sidecar;
         SettingsStore settings(&sidecar);
@@ -108,7 +101,6 @@ private slots:
         if (!bundled) store.deleteTheme(swissId);
     }
 
-    // pointing at a theme loads its bundled font, and only that
     void pointingAtAThemeLoadsItsFont() {
         SidecarService sidecar;
         SettingsStore settings(&sidecar);
@@ -124,7 +116,6 @@ private slots:
         QVERIFY(loadedLike("Noto").isEmpty());
     }
 
-    // a family the system has is never loaded from the bundle
     void aSystemFamilyStaysTheSystems() {
         const int id = QFontDatabase::addApplicationFont(
             QStringLiteral(MELO_SOURCE_DIR "/assets/fonts/NotoSans-Regular.ttf"));
@@ -152,16 +143,13 @@ private slots:
         SidecarService sidecar;
         SettingsStore settings(&sidecar);
         ThemeStore store(&settings);
-        // a plain string as before
         QCOMPARE(store.resolveFont("Red Hat Display"), QStringLiteral("Red Hat Display"));
         QVERIFY(!store.hasFont("No Such Family 7f3a"));
         QCOMPARE(store.resolveFont("No Such Family 7f3a"), QStringLiteral("Red Hat Display"));
-        // a list: the first available
         QVERIFY(store.hasFont("No Such Family 7f3a, Selawik, Inter"));
         QCOMPARE(store.resolveFont("No Such Family 7f3a, Selawik, Inter"), QStringLiteral("Selawik"));
         QVERIFY(!store.hasFont("No Such Family 7f3a, Nor This 7f3a"));
         QCOMPARE(store.resolveFont("No Such Family 7f3a, Nor This 7f3a"), QStringLiteral("Red Hat Display"));
-        // monospace: the system fixed font
         const QString fixed = QFontDatabase::systemFont(QFontDatabase::FixedFont).family();
         QVERIFY(!fixed.isEmpty());
         QVERIFY(store.hasFont("monospace"));

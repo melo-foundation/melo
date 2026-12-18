@@ -1,9 +1,6 @@
 import QtQuick
 import ".."
 
-// The window's background drawn over a structural surface's fill and under
-// what sits on it: Theme.bgOver's layer, sampled at the window point under
-// each pixel (bgover.vert), so it lines up with the background on the ground.
 ShaderEffect {
     id: over
     property var host: null

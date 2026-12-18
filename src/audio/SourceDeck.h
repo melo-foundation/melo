@@ -1,81 +1,103 @@
 #pragma once
 #include <gst/gst.h>
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
+#include <vector>
+#include "DeckSpec.h"
+#include "LoudnessMeter.h"
 #include "VideoDeck.h"
 
-// One audio source as a self-contained GstBin:
-//   uridecodebin -> audioconvert -> audioresample -> capsfilter(F32LE/48000/2ch) -> volume
-// exposed via a ghost src pad, linked into a shared audiomixer.
+inline constexpr int kResampleQuality = 10;
+inline constexpr int kTrailRate = 4000;
+struct DeckTrail { double start = -1; std::vector<float> s; };
+class PcmHead;
+
 class SourceDeck {
 public:
-    // deferLink=true: don't link into the mixer yet — block the output pad,
-    // preroll detached, and link on the first ready buffer (offset computed
-    // then). Prevents the mixer stalling ALL audio while this deck buffers.
-    SourceDeck(GstElement* pipeline, GstElement* mixer, const std::string& uri,
+    SourceDeck(GstElement* pipeline, GstElement* mixer, const std::string& uri, int rate,
                bool deferLink = false);
     ~SourceDeck();
 
-    void setVolume(double v);
-    // Shift this deck's timeline so PTS 0 lands at `runningTime` in the mixer's
-    // timeline — required when starting a deck on an already-running pipeline.
+    void setVolume(double v) { endFade(v); }
+    void setGain(double linear);
+    void rampGain(double linear, double seconds);
+    double gain() const;
+    bool gainSettled() const;
+    void startFade(bool fadeIn, double seconds, double from = 0, bool linear = false);
+    void startFadeAt(bool fadeIn, double seconds, double streamSeconds, bool linear = false);
+    void endFade(double level);
+    void holdFade();
+    double fadeProgress() const;
+    bool fadeDone() const;
+    int resampleQuality() const;
     void setStartOffset(GstClockTime runningTime);
-    // Fires (on a GStreamer thread!) when this deck's stream hits EOS.
+    void setEndAt(double streamSeconds);
+    double expectedEnd() const;
+    void setKnownDuration(double seconds) { knownDuration_.store(seconds); }
+    double lastStreamEnd() const { return out_->streamEnd.load(); }
+    void waitForJoin(double startAt);
+    bool ready() const;
+    void holdForSeek(double from = -1);
+    double heldSeconds() const { return heldSt_.load(); }
+    void setRate(int rate);
+    DeckTrail trail() const;
+    double trailEnd() const;
+    int64_t streamToMixerNs() const { return out_->streamToMixer.load(); }
+    void joinAt(GstClockTime mixerNs);
+    bool drained() const;
     void onEos(std::function<void()> cb);
-    // Fires ONCE (on a GStreamer thread!) when the first audio buffer leaves
-    // this deck — i.e. it can actually be heard now.
     void onFirstBuffer(std::function<void()> cb);
-    // A scrub received while a network seek is still detached is coalesced;
-    // this callback asks the owner to resume it on the main thread.
+    void onFormat(std::function<void(bool format)> cb) { formatCb_ = std::move(cb); }
     void onReseekNeeded(std::function<void()> cb);
+    void listen(std::shared_ptr<PcmHead> head, std::function<void(bool ok, double from)> done);
+    void listenFrom(double seconds);
+    void finishListening();
     bool continuePendingSeek();
     void syncState();
 
-    double positionSeconds() const;   // -1 if unknown
-    // The latest buffer out of the deck: its start in stream time (-1 if none) and on the mixer's timeline (ns, -1)
+    double positionSeconds() const;
     double outputSeconds() const { return out_->stream.load(std::memory_order_relaxed); }
     int64_t outputMixerNs() const { return out_->mixer.load(std::memory_order_relaxed); }
-    double durationSeconds() const;   // -1 if unknown
-    bool seekTo(double seconds);      // flushing seek on this deck only
-    bool seekPending() const;         // a seek is waiting for its first buffer
-    double requestedSeek() const;     // the newest target asked for; -1 if none
-    double seekWaitedMs() const;      // how long the in-flight seek has waited; -1 if none
+    int64_t outputEndMixerNs() const { return out_->mixerEnd.load(); }
+    double durationSeconds() const;
+    bool seekTo(double seconds, bool start = false);
+    bool seekPending() const;
+    double requestedSeek() const;
+    double seekWaitedMs() const;
     const std::string& uri() const { return uri_; }
+    SourceFormat sourceFormat() const;
+    SourceFormat decodedFormat() const;
 
     GstElement* bin() const { return bin_; }
+    int serial() const { return serial_; }
 
-    // A stream with its picture in it (a plugin's video: true): this deck's own
-    // pipeline feeds the picture too, so the url is fetched once. Before syncState.
+    void setOwner(std::string trackId, std::string copy) { owner_ = std::move(trackId); copy_ = std::move(copy); }
+    const std::string& owner() const { return owner_; }
+    const std::string& copy() const { return copy_; }
+    struct Loudness { double lufs = NAN, peak = NAN, seconds = 0, duration = -1; bool whole = false; };
+    std::optional<Loudness> takeLoudness();
+    std::optional<Loudness> endLoudness() { finishMeter(); return takeLoudness(); }
+    std::optional<Loudness> runningLoudness() const;
+    void skipMeter() { meter_->off = true; }
+    static void setEstimate(double seconds, double reach);
+
     void enableMuxedVideo(VideoDeck::Output out, bool shown);
     VideoDeck* muxedVideo() const { return video_.get(); }
-    // shown: decoded and drawn, HLS on its top variant; hidden: not decoded, and
-    // HLS on its lowest variant when every variant carries the same audio
     void setMuxedVideoShown(bool on);
     bool ownsVideoElement(GstObject* o) const;
 
-    // The engine's master timeline (mixer output position; clock fallback).
     GstClockTime mixerTimelineNow() const;
 
-    // Wait (bounded) for the detached teardown workers ~SourceDeck spawns —
-    // call once before Qt teardown begins (see main), else they race
-    // ~QGuiApplication's heap ops and the exit aborts in malloc.
     static void joinAllTeardowns();
 
 private:
     static void onPadAdded(GstElement* decode, GstPad* pad, gpointer user);
-    // Why the probes do not get `this`: every callback below runs on a
-    // GStreamer streaming thread and dereferences the deck, and
-    // gst_pad_remove_probe() does not wait for a running callback
-    // (cleanup_hook() defers the free, no join). The pad-added signal is the
-    // same, since the element outlives the deck. A callback holds this mutex
-    // for its whole body; the destructor takes it and nulls `self` before
-    // touching a probe, so a running callback finishes first and a later one
-    // does nothing. Safe across eosCb_/firstBufCb_: both marshal to the GUI
-    // thread and cannot re-enter ~SourceDeck.
     struct Liveness {
         std::mutex m;
         SourceDeck* self = nullptr;
@@ -90,26 +112,88 @@ private:
     };
     std::shared_ptr<Liveness> live_ = std::make_shared<Liveness>();
 
-    // Each registration owns a heap shared_ptr copy, freed by GStreamer via
-    // releaseLiveRef, so the control block outlives any in-flight callback.
     gpointer newLiveRef();
     static void releaseLiveRef(gpointer p);
 
     static GstPadProbeReturn eosProbe(GstPad* pad, GstPadProbeInfo* info, gpointer user);
     static GstPadProbeReturn firstBufProbe(GstPad* pad, GstPadProbeInfo* info, gpointer user);
     static GstPadProbeReturn readyProbe(GstPad* pad, GstPadProbeInfo* info, gpointer user);
+    static GstPadProbeReturn formatProbe(GstPad* pad, GstPadProbeInfo* info, gpointer user);
     static GstPadProbeReturn seekSegmentProbe(GstPad* pad, GstPadProbeInfo* info, gpointer user);
     static GstPadProbeReturn seekOffsetProbe(GstPad* pad, GstPadProbeInfo* info, gpointer user);
     void linkToMixer(bool withOffset);
     void logLinkFailure(const char* what, GstPadLinkReturn r, GstPad* src, GstPad* sink) const;
     void unlinkFromMixer();
     bool sendSeek(double seconds);
-    // False when no seek was in flight.
     bool restoreAfterFailedSeek(bool withOffset);
 
+    static GstPadProbeReturn meterProbe(GstPad* pad, GstPadProbeInfo* info, gpointer user);
+    void finishMeter();
+    struct Clip;
+    struct Meter {
+        std::mutex m;
+        std::unique_ptr<LoudnessMeter> meter;
+        std::atomic<bool> stopped{false};
+        std::atomic<bool> restart{false};
+        std::shared_ptr<Clip> clip;
+        std::optional<Loudness> result;
+        bool taken = false;
+        double from = 0;
+        std::atomic<bool> off{false};
+    };
+    std::shared_ptr<Meter> meter_ = std::make_shared<Meter>();
+    static std::atomic<double> estimateSeconds_, estimateReach_;
+    bool estimates() const;
+    std::string owner_, copy_;
+    static GstPadProbeReturn listenProbe(GstPad* pad, GstPadProbeInfo* info, gpointer user);
+    GstElement* capsf_ = nullptr;
+    gulong listenProbeId_ = 0;
+    std::shared_ptr<PcmHead> listenHead_;
+    std::function<void(bool, double)> listenDone_;
+    int listenRate_ = 0, listenChannels_ = 0;
+    bool listenCapsRead_ = false;
+
     static GstPadProbeReturn outputProbe(GstPad* pad, GstPadProbeInfo* info, gpointer user);
-    struct OutTimes { std::atomic<double> stream{-1}; std::atomic<int64_t> mixer{-1}; };
+    struct OutTimes {
+        int rate = 48000;
+        guint64 alignNs = 40 * GST_MSECOND, waitNs = GST_SECOND;
+        std::atomic<int64_t> padNext{-1};
+        std::atomic<guint64> jumpedAt{GST_CLOCK_TIME_NONE};
+        std::atomic<double> stream{-1}, streamEnd{-1};
+        std::atomic<int64_t> mixer{-1}, mixerEnd{-1}, streamToMixer{INT64_MIN}, nextSample{-1};
+        std::atomic<bool> ended{false};
+        std::atomic<int> flushes{0};
+    };
     std::shared_ptr<OutTimes> out_ = std::make_shared<OutTimes>();
+    static GstPadProbeReturn clipProbe(GstPad* pad, GstPadProbeInfo* info, gpointer user);
+    struct Clip {
+        int rate = 48000;
+        std::atomic<int64_t> endNs{-1};
+        std::atomic<bool> ended{false};
+        bool sending = false;
+        int64_t next = -1;
+        guint64 jumpedAt = GST_CLOCK_TIME_NONE;
+        guint64 alignNs = 40 * GST_MSECOND, waitNs = GST_SECOND;
+    };
+    std::shared_ptr<Clip> clip_ = std::make_shared<Clip>();
+    std::atomic<double> knownDuration_{-1};
+    int rate_ = 48000;
+    std::atomic<bool> joinHold_{false}, held_{false}, startPending_{false}, startSeekSent_{false}, joined_{false};
+    std::atomic<int> startSeekFlushes_{0}, heldFlushes_{0};
+    GstClockTime heldRt_ = GST_CLOCK_TIME_NONE;
+    std::atomic<double> heldSt_{-1};
+    std::atomic<int64_t> holdFromNs_{-1};
+    struct TrailState {
+        std::mutex m;
+        int rate = 0;
+        double next = -1;
+        double phase = 0, sum = 0;
+        int n = 0;
+        DeckTrail t;
+    };
+    std::shared_ptr<TrailState> trail_ = std::make_shared<TrailState>();
+    static GstPadProbeReturn trailProbe(GstPad* pad, GstPadProbeInfo* info, gpointer user);
+    gint64 sampleAligned(gint64 ns) const;
     static GstPadProbeReturn audioProgressProbe(GstPad* pad, GstPadProbeInfo* info, gpointer user);
     static gboolean autoplugContinue(GstElement* bin, GstPad* pad, GstCaps* caps, gpointer user);
     static void deepElementAdded(GstBin* bin, GstBin* sub, GstElement* el, gpointer user);
@@ -117,17 +201,49 @@ private:
     void applyVariant();
     std::unique_ptr<VideoDeck> video_;
     GstElement* decode_ = nullptr;
-    GstElement* hlsdemux_ = nullptr;   // weak; set when the decodebin plugs one
-    std::atomic<int> audioSame_{-1};   // -1 unknown, 0 variants differ in audio, 1 they do not
+    GstElement* hlsdemux_ = nullptr;
+    std::atomic<int> audioSame_{-1};
     std::string manifest_;
 
     std::string uri_;
-    std::string name_;   // the bin's name, "deckN", tags every log line
+    mutable std::mutex formatMutex_;
+    SourceFormat format_;
+    std::string name_;
+    int serial_ = 0;
     GstElement* pipeline_ = nullptr;
     GstElement* mixer_    = nullptr;
     GstElement* bin_      = nullptr;
     GstElement* convert_  = nullptr;
     GstElement* volume_   = nullptr;
+    GstElement* gain_     = nullptr;
+    GstElement* resample_ = nullptr;
+
+    static GstPadProbeReturn levelProbe(GstPad* pad, GstPadProbeInfo* info, gpointer user);
+    void applyPendingLevels();
+    void installFadeCurve(gint64 at);
+    void startFadeLocked(bool fadeIn, double seconds, double from, bool linear);
+    void unbindRamp(double level);
+    void endFadeLocked(double level);
+    double fadeValue(double progress) const;
+    mutable std::mutex levelMutex_;
+    struct Fade {
+        bool active = false, in = false, anchorPending = false;
+        gint64 length = 0;
+        gint64 anchor = 0;
+        gint64 fixed = -1;
+        bool linear = false;
+        double reached = 0;
+    } fade_;
+    bool fadeBound_ = false;
+    bool fadeLevelPending_ = false;
+    double fadeLevel_ = 1.0;
+    struct Ramp {
+        bool pending = false, active = false, setPending = false;
+        double target = 1.0, seconds = 0, setLevel = 1.0;
+        gint64 end = 0;
+        gint64 reachedAt = -1;
+        GstControlSource* curve = nullptr;
+    } ramp_;
     GstPad*     ghostSrc_ = nullptr;
     GstPad*     mixerPad_ = nullptr;
     gulong      eosProbeId_ = 0;
@@ -139,12 +255,28 @@ private:
     mutable std::mutex seekMutex_;
     double requestedSeek_ = -1;
     double inFlightSeek_ = -1;
-    double seekStartedMs_ = 0;   // meloLogMs() when the in-flight request was sent
+    double seekStartedMs_ = 0;
     bool seekInFlight_ = false;
     bool reseekPosted_ = false;
     struct DetachWait;
-    std::shared_ptr<DetachWait> detachWait_;   // non-null while seekTo() waits to unlink cleanly
+    std::shared_ptr<DetachWait> detachWait_;
     std::function<void()> eosCb_;
     std::function<void()> firstBufCb_;
+    std::function<void(bool)> formatCb_;
+    int codecDepth_ = 0;
+    guint tagBitrate_ = 0, tagNominal_ = 0, tagMinimum_ = 0, tagMaximum_ = 0;
+    guint tagFirst_ = 0;
+    std::atomic<bool> tagMoved_{false};
+    guint64 tagFirstNs_ = 0;
+    bool tagsConstant() const;
+    int kbpsFromTags() const;
+    mutable std::atomic<int> wholeKbps_{0};
+    int wholeKbps(bool flowing) const;
+    mutable int kbpsRunning_ = 0;
+    struct BytesIn {
+        std::atomic<guint64> bytes{0}, ns{0};
+        guint64 closedNs = 0, first = GST_CLOCK_TIME_NONE, end = GST_CLOCK_TIME_NONE;
+    };
+    std::shared_ptr<BytesIn> bytesIn_ = std::make_shared<BytesIn>();
     std::function<void()> reseekCb_;
 };

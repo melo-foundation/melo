@@ -2,19 +2,13 @@ import QtQuick
 import Qt5Compat.GraphicalEffects
 import ".."
 
-// A strip of chips that drags sideways with momentum, its overflow edges in Theme.overflowEdge.
-// The page places it and gives the chips: `chip` over `model`, each a SelectTab in
-// Theme.chips as high as the bar; `row` is the strip they sit in. The masks and the cut
-// rules ride in the content, the rules held to the bar's edges by contentX.
 Flickable {
     id: chipBar
     property alias model: chipRep.model
     property alias chip: chipRep.delegate
     readonly property alias row: chipRow
     readonly property alias count: chipRep.count
-    // the page's grid: its cut is the neighbouring cell's rule
     property bool ruled: false
-    // theme scopes of the chips and of their track
     property string chipScope: ""
     property string trackScope: ""
     contentWidth: chipRow.width
@@ -23,10 +17,7 @@ Flickable {
 
     readonly property bool fadeLeft: contentX > 2
     readonly property bool fadeRight: contentX < contentWidth - width - 2
-    // Theme.overflowEdge: "cut" clips hard with a rule, the others mask the edge
     layer.enabled: (fadeLeft || fadeRight) && !Theme.overflowCut
-    // OpacityMask, not MultiEffect: MultiEffect's mask is an alpha threshold (at
-    // maskThresholdMin 0 nothing is cut), while OpacityMask multiplies by alpha.
     layer.effect: OpacityMask { maskSource: Theme.overflowDither ? chipDither : chipMask }
     SegmentTrack { strip: chipRow; style: Theme.chips; separator: Theme.chipSeparator
                    readonly property string themeScope: chipBar.trackScope
@@ -39,18 +30,11 @@ Flickable {
         Repeater { id: chipRep }
     }
 
-    // The chips fade their own alpha; a translucent Theme.window over them would
-    // tint, not hide. A plain Rectangle: MultiEffect makes the texture itself, and a
-    // layer of its own leaves nothing to sample. Stops bind through the id because
-    // `parent` inside a Gradient is the Gradient (NaN).
     Rectangle {
         id: chipMask
         width: chipBar.width
         height: chipBar.height
         visible: false
-        // A long linear ramp dims a wide band of chips instead of ending
-        // them: short, and weighted so most of the alpha is gone in the
-        // first few pixels.
         readonly property real edge: Math.min(0.09, 12 / Math.max(1, width))
         gradient: Gradient {
             orientation: Gradient.Horizontal
@@ -67,8 +51,6 @@ Flickable {
         }
     }
 
-    // `overflowEdge` "dither": the same band as the fade, its alpha an ordered (Bayer 4x4)
-    // pattern of whole pixels, so the chips break up into the ground with no soft alpha
     Canvas {
         id: chipDither
         width: chipBar.width
@@ -89,7 +71,6 @@ Flickable {
             ctx.fillRect(b, 0, Math.max(0, w - 2 * b), h)
             const bayer = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
             for (let x = 0; x < b; x++) {
-                // how much of the column stays, 0 at the very edge to 1 at the band's end
                 const keep = (x + 0.5) / b
                 for (let y = 0; y < h; y++) {
                     const t = (bayer[(y % 4) * 4 + (x % 4)] + 0.5) / 16
@@ -99,8 +80,6 @@ Flickable {
             }
         }
     }
-    // `overflowEdge` "cut": a hard edge, a 1 px rule where the chips are clipped
-    // in the grid the neighbouring cell's rule is that cut
     Rectangle { visible: Theme.overflowCut && !chipBar.ruled && chipBar.fadeLeft; x: chipBar.contentX
                 width: 1; height: chipBar.height; color: Theme.border }
     Rectangle { visible: Theme.overflowCut && !chipBar.ruled && chipBar.fadeRight; x: chipBar.contentX + chipBar.width - 1

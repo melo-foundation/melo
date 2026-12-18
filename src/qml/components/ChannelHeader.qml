@@ -2,8 +2,6 @@ import QtQuick
 import ".."
 import "creatorpage.js" as CP
 
-// The channel page's header: banner, avatar, name with its badge, what the
-// creator is and its counts, its links, and Subscribe / Play / Shuffle / Radio.
 Column {
     id: head
     property var hdr: CP.header(null)
@@ -17,18 +15,15 @@ Column {
     signal play()
     signal shuffle()
     signal radio()
-    signal more(real sceneX, real sceneY)   // the ⋯ menu: Copy link, Open in browser
+    signal more(real sceneX, real sceneY)
 
     readonly property string statsLine: CP.stats(hdr, about)
     readonly property var links: about && about.links ? about.links : []
     readonly property string descText: CP.description(hdr, about)
     property bool descOpen: false
     onHdrChanged: descOpen = false
-    // an artist's picture is 2.4:1 and cropped from the top, where the faces are
     readonly property bool artist: CP.isArtist(hdr.kind)
-    // no banner: the avatar, decoded small so it reads as a soft wash
     readonly property bool washed: !loading && hdr.banner.length === 0 && hdr.avatar.length > 0
-    // one gap between the banner, the avatar and its column, and the column's text and buttons
     readonly property real air: Theme.gap(14)
 
     spacing: air
@@ -38,13 +33,8 @@ Column {
     Skeleton {
         id: banner
         objectName: "channelBanner"
-        // the page's own inset the banner runs past, to the frame (headerGrid)
         x: -head.bleedL
         width: parent.width + head.bleedL + head.bleedR
-        // YouTube channel art is 2560×1440 with its 1546×423 safe area in the middle: at
-        // width/5 (never under width/6.05) the safe area is always whole, and more shows above
-        // and below it as the window widens. One height for every kind: the kind is known
-        // only once the page loads, and the shelves under it hold their places.
         height: Math.round(Math.max(Theme.sp(110), Math.min(Theme.sp(440), width / 5)))
         radius: Theme.radii.large
         shimmer: head.loading
@@ -53,24 +43,20 @@ Column {
         Image {
             id: bannerImg
             anchors.fill: parent
-            // not through the thumbnail cache: one picture this large is decoded per visit
             source: head.washed ? GridUi.channel(head.hdr.avatar, visible, parent) : GridUi.channel(head.hdr.banner || "", visible, parent); retainWhileLoading: GridUi.retain; smooth: !GridUi.cellPictures
             fillMode: Image.PreserveAspectCrop
             verticalAlignment: head.artist ? Image.AlignTop : Image.AlignVCenter
             asynchronous: true
-            // a constant: bound to the width it would re-decode on every resize step
             sourceSize.width: head.washed ? 48 : 3840
             opacity: status === Image.Ready || GridUi.held(status, implicitWidth) ? 1 : 0
             Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } }
         }
-        // `channelEdge`: a rule round the banner
         Rectangle {
             visible: Theme.channelEdge > 0
             anchors.fill: parent; radius: banner.radius
             color: "transparent"; border.width: Theme.channelEdge; border.color: Theme.border
         }
     }
-    // the avatar's top on the name's cap height, as YouTube sets them
     FontMetrics { id: nameFm; font: nameText.font }
     Row {
         width: parent.width
@@ -95,7 +81,6 @@ Column {
                 opacity: status === Image.Ready || GridUi.held(status, implicitWidth) ? 1 : 0
                 Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } }
             }
-            // no picture: the name's first letter
             InkText {
                 objectName: "avatarLetter"
                 readonly property string themeScope: "channel.avatarLetter"
@@ -112,7 +97,6 @@ Column {
                 color: "transparent"; border.width: Theme.channelEdge; border.color: Theme.border
             }
         }
-        // hung from the top, so a short column and a long one start alike
         Column {
             id: info
             width: parent.width - avatar.width - parent.spacing
@@ -169,18 +153,14 @@ Column {
                 placeholderWidth: Theme.sp(260); barHeight: 12
                 font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
             }
-            // the description: one line, More opens it in place
             Item {
                 id: aboutBox
                 objectName: "channelAbout"
-                // held to a reading width
                 width: Math.min(parent.width, Theme.sp(960))
                 visible: head.loading || head.descText.length > 0
                 height: head.descOpen ? descFull.implicitHeight + Theme.gap(4) + moreBtn.height : descLine.height
-                // the description on one line, and whether that line is cut
                 readonly property string oneLine: head.descText.replace(/\s+/g, " ").trim()
                 readonly property bool cut: Math.ceil(descMeasure.advanceWidth) > width
-                // the whole line's width, for whether it is cut
                 TextMetrics { id: descMeasure; text: aboutBox.oneLine; font.pixelSize: Theme.fs(12); font.family: Theme.fontFamily
                               font.capitalization: Theme.contentCaps }
                 SkeletonText {
@@ -189,7 +169,6 @@ Column {
                     readonly property string themeScope: "channel.description"
                     readonly property string themeLabel: "Description"
                     visible: !head.descOpen
-                    // cut, it ends where More begins; whole, it is as long as its words
                     width: aboutBox.cut ? Math.max(0, parent.width - moreBtn.implicitWidth - Theme.gap(8))
                                         : Math.min(parent.width, Math.ceil(descMeasure.advanceWidth))
                     text: aboutBox.oneLine
@@ -211,7 +190,6 @@ Column {
                     lineHeight: 1.15
                     font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
                 }
-                // More right after the cut line; Less under the opened text's left edge
                 WordPlate { word: moreBtn; on: moreMa.containsMouse }
                 InkText {
                     id: moreBtn
@@ -232,7 +210,6 @@ Column {
                 objectName: "channelLinks"
                 width: parent.width
                 visible: head.links.length > 0 || head.aboutLoading || head.loading
-                // wrapped, a line's air as the text's above; across, the rest as padding
                 spacing: info.spacing
                 Skeleton {
                     visible: head.links.length === 0
@@ -257,9 +234,7 @@ Column {
             Flow {
                 objectName: "channelButtons"
                 width: parent.width
-                // the header's air under the text
                 topPadding: Math.max(0, head.air - info.spacing)
-                // link words have no frame to part them: more air between them
                 spacing: Theme.linkButtons ? Theme.gap(14) : Theme.gap(8)
                 PushButton {
                     objectName: "subscribeBtn"

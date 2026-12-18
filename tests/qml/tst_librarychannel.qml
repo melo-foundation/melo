@@ -3,8 +3,6 @@ import QtTest
 import "../../src/qml/views"
 import "../../src/qml/components/creatormenu.js" as CM
 
-// A library entry's menu: Go to channel and Subscribe name the uploader, not
-// the tag artist the row shows; with no channel id, Go to channel finds it.
 Item {
     width: 500; height: 300
     readonly property string a: "UCKotlEYb1J_68hjk6bWCoTQ"
@@ -28,7 +26,6 @@ Item {
         when: windowShown
 
         function test_a_library_playlist_row_names_the_uploader() {
-            // what Library.playlistTracks hands the playlist view
             pv.open("lib-1", "Mine", [{ id: "xJzFUi4PGZs", title: "Paper Life", channel: "Namitape (tag)",
                                          channelName: "namitape", channelId: a, duration: 222, thumbnail: "" }])
             const t = pv.allTracks()[0]
@@ -39,7 +36,6 @@ Item {
             compare(store.calls, [a + " namitape"])
         }
 
-        // no channel id yet: Go to channel alone, which finds it from the video
         function test_b_a_row_without_a_channel_id_finds_it() {
             pv.open("lib-2", "Mine", [{ id: "aaaaaaaaaaa", title: "T", channel: "C", duration: 1, thumbnail: "" }])
             const acts = CM.creatorActs(pv.allTracks()[0], store, nav)

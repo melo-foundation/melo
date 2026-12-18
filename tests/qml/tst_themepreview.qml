@@ -2,9 +2,6 @@ import QtQuick
 import QtTest
 import "../../src/qml/components/appearance"
 
-// A tile with no bake shows the sketch at once, in the theme it names and not
-// the one worn: its window, card and accent are the theme's colours, a stack
-// by its bottom layer.
 Item {
     id: scene
     width: 600; height: 400
@@ -23,7 +20,6 @@ Item {
         name: "Nowhere"
     }
 
-    // a bake drawn at the settled size in pixels, whatever size it was baked at
     ThemeTile {
         id: shown
         x: 10; y: 200
@@ -59,8 +55,6 @@ Item {
             compare(img.implicitWidth, 432)
             compare(findChild(shown, "tileSketch").active, false)
         }
-        // a new size not baked yet (the interface size moving) keeps the theme's
-        // last picture; another theme's miss is still the sketch
         function test_a_miss_at_a_new_size_keeps_the_last_picture() {
             const t = heldC.createObject(scene, { url: Qt.resolvedUrl("../fixtures/tile-960x600.png") })
             const img = findChild(t, "tileImage")
@@ -75,7 +69,6 @@ Item {
             t.destroy()
         }
         function test_a_miss_shows_the_sketch_at_once() {
-            // no PreviewStore here, so nothing is baked: the sketch is the tile
             verify(!tile.baked)
             const sk = findChild(tile, "tileSketch")
             verify(sk !== null)

@@ -1,7 +1,6 @@
 import QtQuick
 import ".."
 
-// A Rule's stack, when its role draws one
 StyledFill {
     id: rf
     objectName: "ruleFill"

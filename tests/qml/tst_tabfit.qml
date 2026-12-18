@@ -3,16 +3,11 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// Word tabs short of room: at the window's least width every view tab is shown whole inside the
-// bar, its words inside the tab (elided only once the padding is gone); with room, no tab is
-// squeezed. The bar's implicit width stays the natural one.
-// Run: QML_XHR_ALLOW_FILE_READ=1 QML_IMPORT_PATH=tests/qml/stubs QT_QPA_PLATFORM=offscreen qmltestrunner -input tests/qml/tst_tabfit.qml
 // ctest: file reads
 Item {
     id: root
     width: 1000; height: 120
     AppTabBar { id: bar; width: 382; ground: false }
-    // a tool row as Library's: sort words, then keys held to the right, in a 382 px window
     Item {
         id: tools
         y: 60; width: 366; height: 30
@@ -53,7 +48,7 @@ Item {
             Theme.ts.viewTabs = style; Theme.ts.tabSeparator = sep; Theme.ts.tabPad = { left: 6, right: 6 }
             Theme.ts.font = "Liberation Mono"; delete Theme.ts.headerGrid
             Theme.tsChanged()
-            for (const t of tabs()) t.available = true   // with a track: all five
+            for (const t of tabs()) t.available = true
             wait(50)
         }
         function check(least) {
@@ -69,7 +64,6 @@ Item {
                 if (!least) { compare(t.squeeze, 0); compare(t.textRoom, -1) }
             }
         }
-        // the sort words end before the keys, their words inside them; with room none is squeezed
         function test_tool_row_stops_before_its_keys() {
             setUp("bracket", "|")
             const ts = sortRow.children.filter(c => c.label !== undefined)
@@ -80,12 +74,10 @@ Item {
                     const w = words(t)
                     verify(w !== null && w.x >= -0.5 && w.x + w.width <= t.width + 0.5, t.label + " words inside")
                 }
-                // the chosen one keeps its words whole
                 compare(ts[0].textRoom, -1)
             }
             tools.width = 366; wait(50)
             fits()
-            // room short of the words alone, in whatever face the font falls back to: the others elide
             tools.width = 900; wait(50)
             let bare = sortRow.spacing * (ts.length - 1)
             for (const t of ts) bare += words(t).implicitWidth
@@ -95,7 +87,6 @@ Item {
             tools.width = 900; wait(50)
             for (const t of ts) { compare(t.squeeze, 0); compare(t.textRoom, -1) }
         }
-        // the drawn words' left and right in the bar: the laid-out (elided) text, where its alignment puts it
         function inkSpan(t) {
             const off = t.horizontalAlignment === Text.AlignHCenter ? (t.width - t.contentWidth) / 2 : 0
             const p = t.mapToItem(bar, off, 0)
@@ -113,7 +104,6 @@ Item {
                 for (const w of [382, 450, 900]) out.push({ tag: s.style + " " + s.sep + " " + w, style: s.style, sep: s.sep, w: w })
             return out
         }
-        // every separator has as much air left of it as right, from its glyph to its neighbours' words, at every width
         function test_separators_sit_centred(data) {
             setUp(data.style, data.sep)
             bar.width = data.w; wait(50)
@@ -127,8 +117,6 @@ Item {
                 verify(left > 0, ts[i].label + " clear of its separator: " + left.toFixed(1))
             }
         }
-        // every built-in, and the shipped theme files with faced tabs, at the least window: no tab
-        // past the bar's end, every label inside its tab
         function test_every_theme_at_least_width_data() {
             return ["modern", "gel", "hifi", "raw", "swiss", "brutalissimo", "concrete-raw", "signal"]
                 .map(t => ({ tag: t, url: "../../src/qml/themes/" + t + "/theme.json" }))
@@ -138,7 +126,6 @@ Item {
             const r = new XMLHttpRequest()
             r.open("GET", Qt.resolvedUrl(data.url), false)
             r.send()
-            // themes that do not ship are absent from a shipped tree
             if (!r.responseText && (data.url.indexOf("/resources/themes/") >= 0 || ["raw", "signal", "concrete-raw", "swiss"].indexOf(data.tag) >= 0))
                 skip(data.tag + " is not in this tree")
             verify(r.responseText.length > 0, "cannot read " + Qt.resolvedUrl(data.url) + " (QML_XHR_ALLOW_FILE_READ=1?)")
@@ -151,7 +138,6 @@ Item {
                 bar.width = w; wait(80)
                 const ts = tabs().filter(t => t.visible)
                 compare(ts.length, 5)
-                // the grid's last cell runs on under the frame's rule
                 const end = bar.width + (bar.grid ? bar.rule : -Theme.inset("tabs", "right"))
                 for (const t of ts) {
                     const p = t.mapToItem(bar, 0, 0), wd = words(t)
@@ -160,7 +146,6 @@ Item {
                            data.tag + " at " + w + ": " + t.label + " words " + (wd ? wd.x + " + " + wd.width : "none") + " in " + t.width)
                     if (w === 900) { compare(t.squeeze, 0, data.tag + " squeezed with room"); compare(t.textRoom, -1, data.tag + " elided with room") }
                 }
-                // squeezed, the grid's last cell takes what is left: it ends on the frame's rule, no box of nothing after it
                 if (bar.grid && w === 382) {
                     const last = ts[ts.length - 1], q = last.mapToItem(bar, 0, 0)
                     fuzzyCompare(q.x + last.width, end, 1)
@@ -183,7 +168,6 @@ Item {
             bar.width = 900; wait(50)
             check(false)
             bar.width = 382; wait(50)
-            // the natural width does not follow the squeeze
             verify(bar.implicitWidth > bar.width)
         }
     }

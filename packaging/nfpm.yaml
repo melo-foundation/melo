@@ -1,7 +1,3 @@
-# nfpm manifest — .rpm / .deb / arch from the same definition.
-# Layout mirrors the AppDir so the binary's exe-relative resource
-# resolution (melo-qml, presets, ../share/melo) works unchanged:
-# real binary under /usr/lib/melo/bin, symlink in /usr/bin.
 name: melo
 arch: amd64
 platform: linux
@@ -19,20 +15,16 @@ contents:
     type: symlink
   - src: ./resources/melo.desktop
     dst: /usr/share/applications/melo.desktop
+  - src: ./resources/melo-mime.xml
+    dst: /usr/share/mime/packages/melo.xml
   - src: ./resources/melo.png
     dst: /usr/share/icons/hicolor/512x512/apps/melo.png
   - src: ./resources/io.github.melo_foundation.melo.metainfo.xml
     dst: /usr/share/metainfo/io.github.melo_foundation.melo.metainfo.xml
-  # GPL-3.0 s4/s5: the licence is conveyed with the work. Debian expects it at
-  # this path and rpmlint looks for a %license file; one path satisfies both
-  # since the packages share this definition.
   - src: ./pkgroot/share/melo/LICENSE
     dst: /usr/share/doc/melo/copyright
   - src: ./pkgroot/share/melo/THIRD-PARTY.md
     dst: /usr/share/doc/melo/THIRD-PARTY.md
-  # Node 22 (official build): Debian and Ubuntu ship an older Node than the
-  # sidecar needs, and this keeps deb and rpm on the one tested build. Arch
-  # depends on its own, which is always newer.
   - src: ./pkgnode/node
     dst: /usr/lib/melo/bin/node
     packager: deb
@@ -45,9 +37,6 @@ contents:
   - src: ./pkgnode/share/
     dst: /usr/lib/melo/share/melo/
     packager: rpm
-  # The package repository, written by the release workflow (pkgrepo/): each
-  # release carries the address, so a later move reaches everyone who updates.
-  # The maintainer scripts copy the one the system reads into /etc.
   - src: ./pkgrepo/melo.sources
     dst: /usr/lib/melo/share/melo/repo/melo.sources
     packager: deb
@@ -64,7 +53,6 @@ contents:
     dst: /etc/pki/rpm-gpg/RPM-GPG-KEY-melo
     packager: rpm
 
-# shared libraries the binary needs, per distro
 overrides:
   deb:
     scripts:
@@ -74,7 +62,6 @@ overrides:
       - libgstreamer1.0-0
       - gstreamer1.0-plugins-base
       - gstreamer1.0-plugins-good
-      # an AAC decoder: faad (bad) or avdec_aac (libav)
       - gstreamer1.0-plugins-bad | gstreamer1.0-libav
       - libxkbcommon0
       - libxkbcommon-x11-0
@@ -100,18 +87,17 @@ overrides:
       - libxcb-xkb1
       - libsm6
       - libice6
+      - libgssapi-krb5-2
+      - libkrb5-3
     recommends:
-      - gstreamer1.0-libav   # avdec_opus decodes Opus to float, so loud songs do not clip
+      - gstreamer1.0-libav
   rpm:
     scripts:
       postremove: ./packaging/rpm/postun
-    # Libraries by soname, which every rpm distribution's packages provide whatever
-    # they are named; GStreamer plugins are listed by Fedora's or openSUSE's package name.
-    # From the NEEDED entries of melo, node and ffmpeg.
     depends:
       - (gstreamer1-plugins-base or gstreamer-plugins-base)
       - (gstreamer1-plugins-good or gstreamer-plugins-good)
-      - (gstreamer1-plugins-bad-free or gstreamer-plugins-bad)   # fdkaacdec, the AAC decoder
+      - (gstreamer1-plugins-bad-free or gstreamer-plugins-bad)
       - ld-linux-x86-64.so.2()(64bit)
       - libc.so.6()(64bit)
       - libdl.so.2()(64bit)
@@ -125,7 +111,10 @@ overrides:
       - libglib-2.0.so.0()(64bit)
       - libGLX.so.0()(64bit)
       - libgobject-2.0.so.0()(64bit)
+      - libgssapi_krb5.so.2()(64bit)
+      - libkrb5.so.3()(64bit)
       - libgstapp-1.0.so.0()(64bit)
+      - libgstcontroller-1.0.so.0()(64bit)
       - libgstreamer-1.0.so.0()(64bit)
       - libICE.so.6()(64bit)
       - libm.so.6()(64bit)
@@ -158,14 +147,14 @@ overrides:
       - libxkbcommon-x11.so.0()(64bit)
       - libz.so.1()(64bit)
     recommends:
-      - (gstreamer1-plugin-libav or gstreamer-plugins-libav)   # avdec_opus decodes Opus to float, so loud songs do not clip
+      - (gstreamer1-plugin-libav or gstreamer-plugins-libav)
   archlinux:
     depends:
       - gstreamer
       - gst-plugins-base
       - gst-plugins-good
-      - gst-plugins-bad   # faad, the AAC decoder
-      - nodejs>=22.22.2   # the sidecar; jsdom 30's floor
+      - gst-plugins-bad
+      - nodejs>=22.22.2
       - libxkbcommon
       - libxkbcommon-x11
       - fontconfig
@@ -176,17 +165,15 @@ overrides:
       - xcb-util-renderutil
       - libsm
       - libice
-    # nfpm 2.48+ writes these as optdepends
+      - krb5
     recommends:
-      - gst-libav   # avdec_opus decodes Opus to float, so loud songs do not clip
+      - "gst-libav: ALAC"
 
-# xz: the bundled Node is ~100 MB; gzip would leave the deb/rpm ~15 MB bigger
 deb:
   compression: xz
 rpm:
   compression: xz
   scripts:
     posttrans: ./packaging/rpm/posttrans
-  # signed when the release workflow provides the key; unsigned otherwise
   signature:
     key_file: ${MELO_SIGNING_KEY_FILE}

@@ -6,6 +6,7 @@
 #include <QRegularExpression>
 #include <QUrl>
 #include <algorithm>
+#include <utility>
 
 #include "../rpc/SidecarService.h"
 #include "../rpc/RpcClient.h"
@@ -16,18 +17,18 @@
 static const QStringList kTrackRoles = {
     "trackId", "title", "channel", "duration", "thumbnail",
     "downloaded", "downloading", "album", "addedAt",
-    "channelId", "channelName", "artists", "artistIds"
+    "channelId", "channelName", "artists", "artistIds",
+    "source", "pageUrl", "songId", "songSources", "songVideoId", "copyCount", "privateLink", "live"
 };
 enum TrackRole { RId, RTitle, RChannel, RDuration, RThumbnail, RDownloaded, RDownloading, RAlbum,
-                 RAddedAt, RChannelId, RChannelName, RArtists, RArtistIds };
+                 RAddedAt, RChannelId, RChannelName, RArtists, RArtistIds, RSource, RPageUrl, RSongId,
+                 RSongSources, RSongVideoId, RCopyCount, RPrivateLink, RLive };
 static const QStringList kPlaylistRoles = {
-    "playlistId", "title", "thumbnail", "trackCount"
+    "playlistId", "title", "thumbnail", "trackCount", "artSource"
 };
 static const QStringList kAlbumRoles = {
-    "album", "artist", "trackCount", "art"
+    "album", "artist", "trackCount", "art", "artSource", "label"
 };
-
-// ---- the tracks model ----
 
 LibraryTrackModel::LibraryTrackModel(LibraryStore* store) : QAbstractListModel(store), store_(store) {}
 
@@ -46,9 +47,9 @@ void LibraryTrackModel::setOrder(const QStringList& ids) {
         const int maxP = qMin(oldN, newN);
         while (p < maxP && order_[p] == ids[p]) ++p;
         int s = 0;
-        const int maxS = maxP - p;   // the suffix never overlaps the prefix
+        const int maxS = maxP - p;
         while (s < maxS && order_[oldN - 1 - s] == ids[newN - 1 - s]) ++s;
-        if (p + s == oldN || p + s == newN) {   // one splice
+        if (p + s == oldN || p + s == newN) {
             if (newN > oldN) {
                 beginInsertRows({}, p, p + (newN - oldN) - 1);
                 order_ = ids;
@@ -126,10 +127,7 @@ QHash<int, QByteArray> LibraryTrackModel::roleNames() const {
     return h;
 }
 
-// ---- rows ----
-
 namespace {
-// one shared QString per distinct name
 struct Names {
     QHash<QString, QString>& pool;
     QString operator()(const QString& s) {
@@ -152,18 +150,36 @@ TrackRow rowOf(const QJsonObject& t, Names& n) {
     TrackRow r;
     r.id = t["id"].toString();
     r.title = t["title"].toString();
-    const QString clean = md["cleanTitle"].toString();
-    r.displayTitle = clean.isEmpty() ? r.title : clean;
+    const QString shownTitle = t["shownTitle"].toString(), clean = md["cleanTitle"].toString();
+    r.ownTitle = clean.isEmpty() ? r.title : clean;
+    r.displayTitle = !shownTitle.isEmpty() ? shownTitle : r.ownTitle;
     r.channel = n(t["channel"].toString());
-    const QString artist = md["artist"].toString();
-    r.displayArtist = artist.isEmpty() ? r.channel : n(artist);
+    const QString shownArtist = t["shownArtist"].toString(), artist = md["artist"].toString();
+    r.ownArtist = artist.isEmpty() ? r.channel : n(artist);
+    r.displayArtist = !shownArtist.isEmpty() ? n(shownArtist) : r.ownArtist;
     r.album = n(md["album"].toString());
+    r.shownAlbum = n(t["shownAlbum"].toString());
+    r.albumArtist = n(md["albumArtist"].toString());
+    r.discNumber = md["discNumber"].toInt();
+    r.trackNumber = md["trackNumber"].toInt();
     r.channelId = n(t["channelId"].toString());
     r.youtubeId = t["youtubeId"].toString();
+    r.source = n(t["source"].toString());
+    r.pageUrl = t["pageUrl"].toString();
+    r.privateLink = t["privateLink"].toBool(false);
+    r.live = t["live"].toBool(false);
+    r.songId = t["songId"].toString();
     r.artists = n.list(t["artists"].toArray());
     r.artistIds = n.list(t["artistIds"].toArray());
+    r.songSources = n.list(t["songSources"].toArray());
+    r.songStreams = n.list(t["songStreams"].toArray());
+    r.songFile = t["songFile"].toBool(false);
+    r.songVideoId = t["songVideoId"].toString();
+    r.copyCount = t["copyCount"].isDouble() ? t["copyCount"].toInt() : -1;
     r.thumbnail = t["thumbnail"].toString();
     r.thumbnailFile = t["thumbnailFile"].toString();
+    r.songThumbnail = t["songThumbnail"].toString();
+    r.art = t["art"].toString();
     r.albumArt = n(md["albumArt"].toString());
     r.albumArtFile = n(md["albumArtFile"].toString());
     r.customArtFile = md["customArtFile"].toString();
@@ -188,7 +204,7 @@ LibraryStore::Loaded LibraryStore::load(const QJsonObject& o) {
     l.stored.reserve(ts.size());
     for (const auto& v : ts) {
         TrackRow r = rowOf(v.toObject(), n);
-        if (l.rows.contains(r.id)) continue;   // a repeated id: the first answers
+        if (l.rows.contains(r.id)) continue;
         l.stored << r.id;
         l.rows.insert(r.id, std::move(r));
     }
@@ -207,14 +223,11 @@ const TrackRow* LibraryStore::row(const QString& id) const {
     return it == rows_.cend() ? nullptr : &it.value();
 }
 
-// ---- the store ----
-
 LibraryStore::LibraryStore(SidecarService* sidecar, SettingsStore* settings, QObject* parent)
     : QObject(parent), sidecar_(sidecar), settings_(settings),
       tracks_(new LibraryTrackModel(this)),
       playlists_(new JsonRowModel(kPlaylistRoles, this)),
       albums_(new JsonRowModel(kAlbumRoles, this)) {
-    // a sort reorders the album cards; moving them keeps every card built
     albums_->setKeepRowsOnReorder(true);
     query_ = [this](const QString& sort, bool asc, const QString& filter, std::function<void(const QStringList&)> done) {
         auto* c = sidecar_->call("library/query", {{"sort", sort}, {"asc", asc}, {"filter", filter}});
@@ -226,6 +239,7 @@ LibraryStore::LibraryStore(SidecarService* sidecar, SettingsStore* settings, QOb
     connect(sidecar_, &SidecarService::readyChanged, this, [this] { refresh(); });
     connect(sidecar_, &SidecarService::libraryChanged, this, [this] { refresh(); });
     connect(sidecar_, &SidecarService::libraryDelta, this, &LibraryStore::applyDelta);
+    connect(sidecar_, &SidecarService::libraryShown, this, [this](const QJsonObject& p) { applyShown(p["rows"].toArray()); });
     connect(sidecar_, &SidecarService::jobDone, this,
             [this](const QString& job, bool ok, const QJsonObject& result) {
         const QString id = result["videoId"].toString();
@@ -235,13 +249,10 @@ LibraryStore::LibraryStore(SidecarService* sidecar, SettingsStore* settings, QOb
         if (!ok && job.startsWith(QLatin1String("dlv")) && !id.isEmpty())
             emit videoDownloadFailed(id, result["error"].toString());
         else if (!ok && job.startsWith(QLatin1String("dl")) && !id.isEmpty())
-            emit downloadFailed(id, result["error"].toString());
+            emit downloadFailed(id, result["error"].toString(), result["copy"].toString());
     });
-    // Art urls follow the download folder; SettingsStore::changed fires for every
-    // setting write (window moves, sliders), so only that setting is watched.
     connect(settings_, &SettingsStore::changed, this, [this] {
-        const QString sig = settings_->downloadPath() + QLatin1Char('|')
-                            + settings_->uiGet("artPriority", "album").toString();
+        const QString sig = settings_->downloadPath();
         if (sig == settingsSig_) return;
         settingsSig_ = sig;
         fileThere_.clear();
@@ -251,7 +262,6 @@ LibraryStore::LibraryStore(SidecarService* sidecar, SettingsStore* settings, QOb
 
     filterDebounce_.setSingleShot(true);
     filterDebounce_.setInterval(120);
-    // the playlist cards filter by title here; the tracks ask the database
     connect(&filterDebounce_, &QTimer::timeout, this, [this] { albumsStale_ = true; rebuildPlaylists(); requery(); });
 }
 
@@ -269,10 +279,18 @@ void LibraryStore::setSort(const QString& k, bool asc) {
 }
 void LibraryStore::setFilter(const QString& f) {
     if (f == filter_) return;
-    // viewChanged now (the text field shows what was typed); the list follows
-    // when the typing pauses. A sort is one click, so it asks at once.
     filter_ = f; emit viewChanged();
     filterDebounce_.start();
+}
+
+void LibraryStore::setOneRowPerSong(bool on) {
+    const bool first = !mergeKnown_;
+    mergeKnown_ = true;
+    if (on == oneRowPerSong_) return;
+    oneRowPerSong_ = on;
+    emit oneRowPerSongChanged();
+    rebuildPlaylists();
+    if (!first && rev_ >= 0) refresh();
 }
 
 QString LibraryStore::viewKey() const {
@@ -286,7 +304,7 @@ void LibraryStore::requery() {
     const QString key = viewKey();
     queryPending_ = true;
     query_(sortKey_, sortAsc_, filter_, [this, seq, key](const QStringList& ids) {
-        if (seq != querySeq_) return;   // a newer question is on its way
+        if (seq != querySeq_) return;
         queryPending_ = false;
         orderKey_ = key;
         setOrder(ids);
@@ -294,7 +312,6 @@ void LibraryStore::requery() {
 }
 
 void LibraryStore::setOrder(const QStringList& ids) {
-    // ids the store does not hold yet (a delta still on its way) wait for the next answer
     QStringList known;
     known.reserve(ids.size());
     for (const QString& id : ids) if (rows_.contains(id)) known << id;
@@ -303,7 +320,6 @@ void LibraryStore::setOrder(const QStringList& ids) {
 }
 
 void LibraryStore::refresh() {
-    // deltas that arrive before the reply are in it
     refreshing_ = true;
     const int seq = ++querySeq_;
     const QString key = viewKey();
@@ -315,12 +331,10 @@ void LibraryStore::refresh() {
         if (seq == querySeq_) { queryPending_ = false; orderKey_ = key; }
         {
             Loaded l = std::move(*std::static_pointer_cast<Loaded>(p));
-            // the order answered a question since replaced (a sort click, a keystroke)
             if (seq != querySeq_) l.hasOrder = false;
             swapIn(std::move(l));
         }
         p.reset();
-        // the parse's garbage sits in the pool thread's arena, which nothing else trims: 78 MB at 20,000 tracks
         meloTrimHeap();
     });
     connect(c, &RpcCall::failed, this, [this](int, const QString&) { refreshing_ = false; queryPending_ = false; });
@@ -339,19 +353,41 @@ void LibraryStore::swapIn(Loaded&& l) {
     if (l.hasOrder) { querySeq_++; setOrder(l.order); }
     else requery();
     checkVideo({}, true);
+    const QList<QJsonArray> waiting = std::exchange(shownWaiting_, {});
+    for (const QJsonArray& rows : waiting) applyShownNow(rows);
+}
+
+void LibraryStore::applyShown(const QJsonArray& rows) {
+    if (refreshing_) shownWaiting_.append(rows);
+    else applyShownNow(rows);
+}
+
+void LibraryStore::applyShownNow(const QJsonArray& rows) {
+    Names n{names_};
+    for (const auto& v : rows) {
+        const QJsonObject o = v.toObject();
+        const QString id = o["id"].toString();
+        const auto it = rows_.find(id);
+        if (it == rows_.end()) continue;
+        if (const QString s = o["shownTitle"].toString(); !s.isEmpty()) it->displayTitle = s;
+        if (const QString s = o["shownArtist"].toString(); !s.isEmpty()) it->displayArtist = n(s);
+        const QString album = n(o["shownAlbum"].toString());
+        if (album != it->shownAlbum && !it->album.isEmpty()) albumsStale_ = true;
+        it->shownAlbum = album;
+        tracks_->rowChanged(id);
+    }
+    if (albumsStale_) rebuildAlbums();
 }
 
 void LibraryStore::applyDelta(const QJsonObject& d) {
     const qint64 rev = d["rev"].toInteger(-1);
-    if (refreshing_ || (rev_ >= 0 && rev <= rev_)) return;   // in the read on its way, or already held
-    if (rev_ < 0 || rev != rev_ + 1) { refresh(); return; }  // one was missed
+    if (refreshing_ || (rev_ >= 0 && rev <= rev_)) return;
+    if (rev_ < 0 || rev != rev_ + 1) { refresh(); return; }
     rev_ = rev;
     const QJsonObject tracks = d["tracks"].toObject(), lists = d["playlists"].toObject();
     QStringList touched;
     bool reorder = false;
-    // the rows whose place on the page may change: gone, new, or changed in a field the order or search reads
     QSet<QString> drop, placed;
-    // removed tracks leave; known ones change in place; new ones go to the end of the stored order
     const QJsonArray gone = tracks["remove"].toArray();
     if (!gone.isEmpty()) {
         for (const auto& v : gone) {
@@ -367,6 +403,15 @@ void LibraryStore::applyDelta(const QJsonObject& d) {
             reorder = true;
         }
     }
+    const QJsonObject ord = d["order"].toObject();
+    const bool placesHold = !queryPending_ && !orderKey_.isEmpty() && ord["view"].toString() == orderKey_;
+    QHash<QString, int> places;
+    if (placesHold)
+        for (const auto& v : ord["at"].toArray()) {
+            const QJsonArray pair = v.toArray();
+            places.insert(pair[0].toString(), pair[1].toInt(-1));
+        }
+    bool songsMoved = false;
     Names n{names_};
     for (const auto& v : tracks["upsert"].toArray()) {
         TrackRow t = rowOf(v.toObject(), n);
@@ -375,12 +420,23 @@ void LibraryStore::applyDelta(const QJsonObject& d) {
         if (!t.album.isEmpty()) albumsStale_ = true;
         if (const TrackRow* was = row(id)) {
             if (!was->album.isEmpty()) albumsStale_ = true;
-            // a change the page's order or search reads asks for the order again
-            if (was->displayTitle != t.displayTitle || was->displayArtist != t.displayArtist
-                || was->album != t.album || was->addedAt != t.addedAt || was->duration != t.duration) {
+            const bool title = was->displayTitle != t.displayTitle, artist = was->displayArtist != t.displayArtist;
+            const bool album = was->album != t.album || was->shownAlbum != t.shownAlbum;
+            const bool added = was->addedAt != t.addedAt, duration = was->duration != t.duration;
+            const bool sortReads = (sortKey_ == QLatin1String("title") && title)
+                || (sortKey_ == QLatin1String("channel") && artist)
+                || (sortKey_ == QLatin1String("addedAt") && added) || (sortKey_ == QLatin1String("duration") && duration);
+            const bool searchReads = !filter_.isEmpty() && (title || artist || album);
+            const auto it = places.constFind(id);
+            const int now = tracks_->rowOf(id);
+            const bool onPage = it != places.cend() && (*it >= 0) != (now >= 0);
+            const bool elsewhere = (title || artist || album || added || duration) && it != places.cend() && *it >= 0 && *it != now;
+            const bool unplaced = it == places.cend() && (sortReads || searchReads);
+            if (onPage || elsewhere || unplaced) {
                 reorder = true;
                 placed.insert(id);
             }
+            if (was->songId != t.songId) { songsMoved = true; reorder = true; }
             forgetArt(*was);
             rows_.insert(id, std::move(t));
             tracks_->rowChanged(id);
@@ -391,7 +447,6 @@ void LibraryStore::applyDelta(const QJsonObject& d) {
             placed.insert(id);
         }
     }
-    // playlists, by playlistId
     QSet<QString> dropLists;
     for (const auto& v : lists["remove"].toArray()) dropLists.insert(v.toString());
     const QJsonArray upLists = lists["upsert"].toArray();
@@ -408,21 +463,15 @@ void LibraryStore::applyDelta(const QJsonObject& d) {
             if (rawPlaylists_[i].toObject()["playlistId"].toString() == pid) { at = i; break; }
         if (at >= 0) rawPlaylists_[at] = v; else rawPlaylists_.append(v);
     }
-    if (!dropLists.isEmpty() || !upLists.isEmpty()) rebuildPlaylists();
+    if (!dropLists.isEmpty() || !upLists.isEmpty() || (oneRowPerSong_ && (songsMoved || !drop.isEmpty()))) rebuildPlaylists();
     emit countsChanged();
-    // the delta says where its tracks now stand in the page's order: those rows move, the rest stay.
-    // Asking for the whole order again costs 5-15 ms of GUI time a like at 20,000 tracks.
-    const QJsonObject ord = d["order"].toObject();
-    if (reorder && !queryPending_ && !orderKey_.isEmpty() && ord["view"].toString() == orderKey_) {
+    if (reorder && placesHold && placed.size() <= 200) {
         QList<QPair<int, QString>> in;
         QSet<QString> out = drop;
-        for (const auto& v : ord["at"].toArray()) {
-            const QJsonArray pair = v.toArray();
-            const QString id = pair[0].toString();
-            const int at = pair[1].toInt(-1);
-            if (!placed.contains(id)) continue;
-            out.insert(id);
-            if (at >= 0) in.append({at, id});
+        for (auto it = places.cbegin(); it != places.cend(); ++it) {
+            if (!placed.contains(it.key())) continue;
+            out.insert(it.key());
+            if (it.value() >= 0) in.append({it.value(), it.key()});
         }
         tracks_->removeIds(out);
         std::sort(in.begin(), in.end());
@@ -460,8 +509,6 @@ void LibraryStore::checkVideo(const QStringList& ids, bool all) {
     for (const QString& id : moved) emit videoSourceChanged(id);
 }
 
-// ---- the page's rows ----
-
 QVariant LibraryStore::roleValue(const QString& id, int role) const {
     const TrackRow* t = row(id);
     if (!t) return {};
@@ -473,33 +520,146 @@ QVariant LibraryStore::roleValue(const QString& id, int role) const {
     case RThumbnail: return artUrl(*t);
     case RDownloaded: return t->downloaded;
     case RDownloading: return downloading_.contains(t->id);
-    case RAlbum: return t->album;
+    case RAlbum: return t->shownAlbum.isEmpty() ? t->album : t->shownAlbum;
     case RAddedAt: return t->addedAt;
     case RChannelId: return t->channelId;
     case RChannelName: return t->channel;
     case RArtists: return QVariant(t->artists);
     case RArtistIds: return QVariant(t->artistIds);
+    case RSource: return t->source;
+    case RPageUrl: return t->pageUrl;
+    case RSongId: return t->songId;
+    case RSongSources: return QVariant(t->songSources);
+    case RSongVideoId: return t->songVideoId;
+    case RCopyCount: return t->copyCount >= 0 ? QVariant(t->copyCount) : QVariant();
+    case RPrivateLink: return t->privateLink;
+    case RLive: return t->live;
     default: return {};
     }
 }
 
+QJsonArray LibraryStore::shownEntries(const QJsonArray& ids) const {
+    if (!oneRowPerSong_) return ids;
+    QHash<QString, QString> shownBy;
+    QJsonArray out;
+    for (const auto& v : ids) {
+        const TrackRow* t = row(v.toString());
+        if (t) {
+            const auto it = shownBy.constFind(songOf(*t));
+            if (it == shownBy.cend()) shownBy.insert(songOf(*t), t->id);
+            else if (*it != t->id) continue;
+        }
+        out.append(v);
+    }
+    return out;
+}
+
+int LibraryStore::entryCount(const QJsonArray& ids) const {
+    return int(shownEntries(ids).size());
+}
+
+namespace {
+bool isFoldedMark(char16_t c) {
+    return (c >= 0x0300 && c <= 0x036f) || (c >= 0x0483 && c <= 0x0489) || (c >= 0x0591 && c <= 0x05c7 && c != 0x05be
+            && c != 0x05c0 && c != 0x05c3 && c != 0x05c6) || (c >= 0x0610 && c <= 0x061a) || (c >= 0x064b && c <= 0x065f)
+        || c == 0x0670;
+}
+bool isWordish(QChar c) { return !c.isSpace() && c != u'\'' && c != u'#'; }
+
+QString foldName(const QString& text) {
+    QString s;
+    if (std::all_of(text.begin(), text.end(), [](QChar c) { return c.unicode() < 0x80; })) s = text.toLower();
+    else {
+        const QString d = text.normalized(QString::NormalizationForm_KC).toLower().normalized(QString::NormalizationForm_D);
+        s.reserve(d.size());
+        for (QChar c : d) if (!isFoldedMark(c.unicode())) s += c;
+        s = s.normalized(QString::NormalizationForm_C);
+        static const QHash<QChar, QString> letters{
+            {u'ø', QStringLiteral("o")}, {u'ł', QStringLiteral("l")}, {u'đ', QStringLiteral("d")},
+            {u'ß', QStringLiteral("ss")}, {u'æ', QStringLiteral("ae")}, {u'œ', QStringLiteral("oe")},
+            {u'ς', QStringLiteral("σ")}, {u'\u2018', QStringLiteral("'")}, {u'\u2019', QStringLiteral("'")},
+            {u'\u02bc', QStringLiteral("'")}};
+        static const QHash<QChar, QChar> smallKana{{u'ぁ', u'あ'}, {u'ぃ', u'い'}, {u'ぅ', u'う'}, {u'ぇ', u'え'},
+                                                   {u'ぉ', u'お'}, {u'ゎ', u'わ'}, {u'ァ', u'ア'}, {u'ィ', u'イ'},
+                                                   {u'ゥ', u'ウ'}, {u'ェ', u'エ'}, {u'ォ', u'オ'}, {u'ヮ', u'ワ'},
+                                                   {u'ヵ', u'カ'}, {u'ヶ', u'ケ'}};
+        static const QHash<QChar, QChar> vu{{u'ァ', u'バ'}, {u'ィ', u'ビ'}, {u'ゥ', u'ブ'}, {u'ェ', u'ベ'}, {u'ォ', u'ボ'}};
+        QString t;
+        t.reserve(s.size());
+        for (qsizetype i = 0; i < s.size(); ++i) {
+            QChar c = s[i];
+            if (auto l = letters.constFind(c); l != letters.cend()) { t += *l; continue; }
+            if (c == u'ゔ' || c == u'ヴ') {
+                const QChar v = i + 1 < s.size() && c == u'ヴ' ? vu.value(s[i + 1]) : QChar();
+                if (!v.isNull()) ++i;
+                c = v.isNull() ? QChar(u'ブ') : v;
+            }
+            c = smallKana.value(c, c);
+            if (c.unicode() >= 0x30a1 && c.unicode() <= 0x30f6) c = QChar(c.unicode() - 0x60);
+            t += c;
+        }
+        s = std::move(t);
+    }
+    for (QChar& c : s)
+        if (c.isSpace() || (c.isPunct() && c != u'#' && c != u'\'')) c = u' ';
+    QString out;
+    out.reserve(s.size());
+    for (qsizetype i = 0; i < s.size(); ++i) {
+        const QChar c = s[i];
+        bool space = c == u' ';
+        if (c == u'#' || c == u'\'') {
+            qsizetype a = i, b = i;
+            while (a > 0 && (s[a - 1] == u'#' || s[a - 1] == u'\'')) --a;
+            while (b + 1 < s.size() && (s[b + 1] == u'#' || s[b + 1] == u'\'')) ++b;
+            space = !(a > 0 && isWordish(s[a - 1])) && !(b + 1 < s.size() && isWordish(s[b + 1]));
+        }
+        if (!space) out += c;
+        else if (!out.isEmpty() && !out.endsWith(u' ')) out += u' ';
+    }
+    if (out.endsWith(u' ')) out.chop(1);
+    return out;
+}
+
+bool looseHas(const QString& title, const QString& needle, const QString& joinedNeedle) {
+    const QString hay = foldName(title);
+    return hay.contains(needle) || QString(hay).remove(u' ').contains(joinedNeedle);
+}
+}
+
+QString LibraryStore::playlistCover(const QJsonObject& p) const {
+    const QString thumb = p["thumbnail"].toString();
+    if (!thumb.startsWith(QLatin1String("file:")) || fileThere(QUrl(thumb).toLocalFile())) return thumb;
+    for (const auto& id : p["trackIds"].toArray())
+        if (const TrackRow* t = row(id.toString())) return artUrl(*t);
+    return QString();
+}
+
 void LibraryStore::rebuildPlaylists() {
-    const QString needle = filter_.toLower();
+    const QString needle = foldName(filter_);
+    const QString joinedNeedle = QString(needle).remove(u' ');
     QVariantList plRows;
     for (const auto& v : rawPlaylists_) {
         const QJsonObject p = v.toObject();
-        if (!needle.isEmpty() && !p["title"].toString().toLower().contains(needle)) continue;
+        if (!needle.isEmpty() && !looseHas(p["title"].toString(), needle, joinedNeedle)) continue;
+        const QString thumb = playlistCover(p);
+        QString artSource;
+        for (const auto& id : thumb.isEmpty() ? QJsonArray{} : p["trackIds"].toArray()) {
+            const TrackRow* t = row(id.toString());
+            if (!t || (t->thumbnail != thumb && artUrl(*t) != thumb)) continue;
+            if (t->source != QLatin1String("youtube")) artSource = t->source;
+            break;
+        }
         plRows.append(QVariantMap{
             { "playlistId", p["playlistId"].toString() },
             { "title", p["title"].toString() },
-            { "thumbnail", p["thumbnail"].toString() },
-            { "trackCount", p["trackIds"].toArray().size() },
+            { "thumbnail", thumb },
+            { "trackCount", entryCount(p["trackIds"].toArray()) },
+            { "artSource", artSource },
         });
     }
     playlists_->reset(plRows);
 }
 
-// the album cards: the page's tracks grouped by album, in the page's order
 void LibraryStore::rebuildAlbums() {
     albumsStale_ = false;
     QStringList order;
@@ -517,15 +677,15 @@ void LibraryStore::rebuildAlbums() {
         const auto& g = groups[album];
         albumRows.append(QVariantMap{
             { "album", album },
+            { "label", g.first->shownAlbum.isEmpty() ? album : g.first->shownAlbum },
             { "artist", g.first->displayArtist },
             { "trackCount", g.second },
             { "art", artUrl(*g.first) },
+            { "artSource", g.first->source },
         });
     }
     albums_->reset(albumRows);
 }
-
-// ---- art ----
 
 bool LibraryStore::fileThere(const QString& path) const {
     const auto it = fileThere_.constFind(path);
@@ -535,17 +695,18 @@ bool LibraryStore::fileThere(const QString& path) const {
     return there;
 }
 
-// a changed row is checked on disk again: its art may have just been written or deleted
 void LibraryStore::forgetArt(const TrackRow& t) {
     const QString dl = settings_->downloadPath();
     if (dl.isEmpty()) return;
     for (const QString& f : {t.customArtFile, t.albumArtFile})
         if (!f.isEmpty()) fileThere_.remove(dl + QStringLiteral("/albumart/") + f);
     if (!t.thumbnailFile.isEmpty()) fileThere_.remove(dl + QStringLiteral("/thumbs/") + t.thumbnailFile);
+    if (t.art.startsWith(QLatin1String("file:"))) fileThere_.remove(QUrl(t.art).toLocalFile());
 }
 
-// art priority: custom > album > thumbnail; a local file that is gone falls to the next
 QString LibraryStore::artUrl(const TrackRow& t) const {
+    if (!t.art.isEmpty() && (!t.art.startsWith(QLatin1String("file:")) || fileThere(QUrl(t.art).toLocalFile())))
+        return t.art;
     const QString dl = settings_->downloadPath();
     auto local = [this, &dl](const QString& sub, const QString& f) {
         if (dl.isEmpty() || f.isEmpty()) return QString();
@@ -556,7 +717,13 @@ QString LibraryStore::artUrl(const TrackRow& t) const {
     if (url.isEmpty()) url = local(QStringLiteral("albumart"), t.albumArtFile);
     if (url.isEmpty()) url = t.albumArt;
     if (url.isEmpty()) url = local(QStringLiteral("thumbs"), t.thumbnailFile);
-    return url.isEmpty() ? t.thumbnail : url;
+    if (url.isEmpty()) url = t.thumbnail;
+    return url.isEmpty() ? t.songThumbnail : url;
+}
+
+QString LibraryStore::artOf(const QString& id) const {
+    const TrackRow* t = id.isEmpty() ? nullptr : row(id);
+    return t ? artUrl(*t) : QString();
 }
 
 QStringList LibraryStore::artUrls() const {
@@ -570,20 +737,30 @@ QStringList LibraryStore::artUrls() const {
     return out;
 }
 
-// ---- lookups ----
-
 QVariantMap LibraryStore::toPlayable(const TrackRow& t) const {
-    return { { "id", t.id },
-             { "title", t.displayTitle },
-             { "channel", t.displayArtist },
-             { "duration", t.duration },
-             { "thumbnail", artUrl(t) },
-             { "youtubeId", t.youtubeId },
-             { "channelId", t.channelId },
-             { "channelName", t.channel },   // the uploader, where channel is the tag artist
-             { "artists", QVariant(t.artists).toList() },
-             { "artistIds", QVariant(t.artistIds).toList() },
-             { "downloaded", t.downloaded } };   // extra key; ignored by playQueue
+    QVariantMap m{ { "id", t.id },
+                  { "title", t.ownTitle },
+                  { "channel", t.ownArtist },
+                  { "duration", t.duration },
+                  { "thumbnail", artUrl(t) },
+                  { "source", t.source },
+                  { "pageUrl", t.pageUrl },
+                  { "songId", t.songId },
+                  { "youtubeId", t.youtubeId },
+                  { "channelId", t.channelId },
+                  { "channelName", t.channel },
+                  { "artists", QVariant(t.artists).toList() },
+                  { "artistIds", QVariant(t.artistIds).toList() },
+                  { "downloaded", t.downloaded } };
+    if (!t.songSources.isEmpty()) m.insert(QStringLiteral("songSources"), QVariant(t.songSources).toList());
+    if (!t.songVideoId.isEmpty()) m.insert(QStringLiteral("songVideoId"), t.songVideoId);
+    if (t.copyCount >= 0) m.insert(QStringLiteral("copyCount"), t.copyCount);
+    if (t.privateLink) m.insert(QStringLiteral("privateLink"), true);
+    if (t.live) m.insert(QStringLiteral("live"), true);
+    if (t.songFile) m.insert(QStringLiteral("songFile"), true);
+    if (t.displayTitle != t.ownTitle) m.insert(QStringLiteral("shownTitle"), t.displayTitle);
+    if (t.displayArtist != t.ownArtist) m.insert(QStringLiteral("shownArtist"), t.displayArtist);
+    return m;
 }
 
 QVariantMap LibraryStore::albumOf(const QString& id) const {
@@ -602,9 +779,25 @@ QVariantMap LibraryStore::playable(const QString& id) const {
 
 bool LibraryStore::isInLibrary(const QString& id) const { return rows_.contains(id); }
 
+QString LibraryStore::songIdOf(const QString& id) const {
+    const TrackRow* r = row(id);
+    return r ? r->songId : QString();
+}
+
 bool LibraryStore::isDownloaded(const QString& id) const {
     const TrackRow* t = row(id);
     return t && t->downloaded;
+}
+
+QString LibraryStore::sourceOf(const QString& id) const {
+    const TrackRow* t = row(id);
+    return t ? t->source : QString();
+}
+
+QStringList LibraryStore::songStreams(const QString& id) const {
+    const TrackRow* t = row(id);
+    if (!t) return {};
+    return t->songStreams.isEmpty() ? t->songSources : t->songStreams;
 }
 
 bool LibraryStore::hasLargeArt(const QString& id) const {
@@ -625,7 +818,7 @@ QVariantMap LibraryStore::playlistMeta(const QString& playlistId) const {
         const QJsonObject p = v.toObject();
         if (p["playlistId"].toString() == playlistId)
             return { { "title", p["title"].toString() },
-                     { "thumbnail", p["thumbnail"].toString() } };
+                     { "thumbnail", playlistCover(p) } };
     }
     return {};
 }
@@ -638,14 +831,13 @@ QVariantList LibraryStore::allPlaylists() const {
         out.append(QVariantMap{
             { "playlistId", p["playlistId"].toString() },
             { "title", p["title"].toString() },
-            { "trackCount", p["trackIds"].toArray().size() },
+            { "trackCount", entryCount(p["trackIds"].toArray()) },
         });
     }
     return out;
 }
 
 QVariantList LibraryStore::playAllTracks(bool shuffle) const {
-    // the tracks as the page lists them: the database's order, and its filter
     QVariantList out;
     out.reserve(tracks_->count());
     for (const QString& id : tracks_->order())
@@ -670,7 +862,7 @@ QVariantList LibraryStore::playlistTracks(const QString& playlistId) const {
     for (const auto& pv : rawPlaylists_) {
         const QJsonObject p = pv.toObject();
         if (p["playlistId"].toString() != playlistId) continue;
-        const QJsonArray ids = p["trackIds"].toArray();
+        const QJsonArray ids = shownEntries(p["trackIds"].toArray());
         out.reserve(ids.size());
         for (const auto& idv : ids)
             if (const TrackRow* t = row(idv.toString())) out.append(toPlayable(*t));
@@ -680,13 +872,90 @@ QVariantList LibraryStore::playlistTracks(const QString& playlistId) const {
 }
 
 QVariantList LibraryStore::albumTracks(const QString& album) const {
+    std::vector<const TrackRow*> card;
+    QSet<QString> songs;
+    for (const QString& id : stored_) {
+        const TrackRow* t = row(id);
+        if (!t || t->album != album) continue;
+        if (oneRowPerSong_) {
+            if (songs.contains(songOf(*t))) continue;
+            songs.insert(songOf(*t));
+        }
+        card.push_back(t);
+    }
     QVariantList out;
-    for (const QString& id : stored_)
-        if (const TrackRow* t = row(id); t && t->album == album) out.append(toPlayable(*t));
+    QHash<QString, QStringList> songTracks;
+    if (oneRowPerSong_)
+        for (const QString& id : stored_)
+            if (const TrackRow* t = row(id)) songTracks[songOf(*t)] << t->id;
+    const auto placeIn = [&](const TrackRow* t, const QStringList& ids) {
+        int at = -1;
+        for (const QString& id : oneRowPerSong_ ? songTracks.value(songOf(*t)) : QStringList{t->id})
+            if (const int i = int(ids.indexOf(id)); i >= 0 && (at < 0 || i < at)) at = i;
+        return at;
+    };
+    const auto savedAlbum = [this, &placeIn](const std::vector<const TrackRow*>& rows, QHash<const TrackRow*, int>* order) {
+        for (const auto& pv : rawPlaylists_) {
+            const QJsonObject p = pv.toObject();
+            const QString pid = p["playlistId"].toString();
+            if (!pid.startsWith(QLatin1String("OLAK5uy_"))) continue;
+            QStringList ids;
+            for (const auto& v : p["trackIds"].toArray()) ids << v.toString();
+            QHash<const TrackRow*, int> at;
+            for (const TrackRow* t : rows) at[t] = placeIn(t, ids);
+            if (std::all_of(rows.cbegin(), rows.cend(), [&at](const TrackRow* t) { return at[t] >= 0; })) {
+                *order = std::move(at);
+                return pid;
+            }
+        }
+        return QString();
+    };
+    const auto append = [&out, this](const TrackRow* t, const QString& key, int index) {
+        QVariantMap m = toPlayable(*t);
+        if (!key.isEmpty()) {
+            m["albumKey"] = key;
+            m["albumIndex"] = index;
+        }
+        out.append(m);
+    };
+    QHash<const TrackRow*, int> order;
+    if (const QString pid = card.empty() ? QString() : savedAlbum(card, &order); !pid.isEmpty()) {
+        std::stable_sort(card.begin(), card.end(), [&order](const TrackRow* a, const TrackRow* b) { return order[a] < order[b]; });
+        for (const TrackRow* t : card) append(t, QStringLiteral("ytm:") + pid, order[t]);
+        return out;
+    }
+    QStringList artists;
+    QHash<QString, std::vector<const TrackRow*>> groups;
+    for (const TrackRow* t : card) {
+        const QString artist = !t->albumArtist.isEmpty() ? t->albumArtist
+                             : !t->artists.isEmpty() ? t->artists.first() : t->displayArtist;
+        auto it = groups.find(artist);
+        if (it == groups.end()) { artists << artist; it = groups.insert(artist, {}); }
+        it->push_back(t);
+    }
+    for (const QString& artist : artists) {
+        std::vector<const TrackRow*>& g = groups[artist];
+        const auto disc = [](const TrackRow* t) { return std::max(t->discNumber, 1); };
+        const auto before = [&disc](const TrackRow* a, const TrackRow* b) {
+            return disc(a) != disc(b) ? disc(a) < disc(b) : a->trackNumber < b->trackNumber;
+        };
+        bool run = std::all_of(g.cbegin(), g.cend(), [](const TrackRow* t) { return t->trackNumber > 0; });
+        if (run) std::stable_sort(g.begin(), g.end(), before);
+        for (size_t i = 1; run && i < g.size(); ++i)
+            run = before(g[i - 1], g[i]);
+        int index = 0;
+        for (size_t i = 0; i < g.size(); ++i) {
+            if (run && i > 0) {
+                const TrackRow *a = g[i - 1], *b = g[i];
+                const bool next = disc(a) == disc(b) ? b->trackNumber == a->trackNumber + 1
+                                                     : disc(b) == disc(a) + 1 && b->trackNumber == 1;
+                index += next ? 1 : 2;
+            }
+            append(g[i], run ? QStringLiteral("album:") + album + QLatin1Char('\n') + artist : QString(), index);
+        }
+    }
     return out;
 }
-
-// ---- a track's video ----
 
 LibraryStore::Video LibraryStore::videoFor(const QString& id) const {
     const TrackRow* t = row(id);
@@ -754,21 +1023,17 @@ void LibraryStore::clearLocalVideo(const QString& id) {
     sidecar_->call("library/clearLocalVideo", {{"videoId", id}});
 }
 
-// The copy here changes at once (the picture moves while the sidecar saves);
-// no library/changed comes back, so the lists are never rebuilt for a nudge.
 void LibraryStore::setVideoOffset(const QString& id, int ms) {
     if (meloRefuseFromPlugin("Library.setVideoOffset")) return;
     auto it = rows_.find(id);
     if (it == rows_.end() || it->localVideo.isEmpty()) return;
     const int v = std::clamp(ms, -600000, 600000);
-    if (it->videoOffsetMs == v) return;   // a field losing focus commits what it shows
-    it->videoOffsetMs = v;
+    if (it->videoOffsetMs == v) return;
+    const int previous = std::exchange(it->videoOffsetMs, v);
     sidecar_->call("library/setVideoOffset", {{"videoId", id}, {"ms", v}});
-    emit videoOffsetChanged(id, v);
+    emit videoOffsetChanged(id, v, previous);
     bumpVideo();
 }
-
-// ---- changes, sent to the sidecar; they come back as deltas ----
 
 void LibraryStore::addTrack(const QVariantMap& track, bool download) {
     if (meloRefuseFromPlugin("Library.addTrack")) return;
@@ -786,13 +1051,36 @@ void LibraryStore::removeTrack(const QString& id, bool deleteFile) {
     sidecar_->call("library/removeTrack", {{"videoId", id}, {"deleteFile", deleteFile}});
 }
 
-void LibraryStore::download(const QString& id) {
+void LibraryStore::removeSong(const QString& id, bool deleteFile) {
+    if (meloRefuseFromPlugin("Library.removeSong")) return;
+    sidecar_->call("library/removeTrack", {{"videoId", id}, {"deleteFile", deleteFile}, {"song", true}});
+}
+
+QVariantMap LibraryStore::filesOf(const QString& id) const {
+    const TrackRow* me = row(id);
+    int audio = 0, video = 0;
+    const QString dl = settings_->downloadPath();
+    const auto count = [&](const TrackRow& t) {
+        if (!audioUrlFor(t.id).isEmpty()) ++audio;
+        if (!dl.isEmpty() && !t.videoFile.isEmpty() && QFileInfo::exists(dl + QStringLiteral("/video/") + t.videoFile)) ++video;
+    };
+    if (me && !oneRowPerSong_) count(*me);
+    else if (me)
+        for (const auto& t : rows_) if (songOf(t) == songOf(*me)) count(t);
+    return {{"audio", audio}, {"video", video}};
+}
+
+void LibraryStore::download(const QString& id, const QString& copy) {
     if (meloRefuseFromPlugin("Library.download")) return;
+    const bool underWay = downloading_.contains(id);
     downloading_.insert(id);
     tracks_->rowChanged(id);
-    auto* c = sidecar_->call("library/downloadTrack", {{"videoId", id}});
-    connect(c, &RpcCall::failed, this, [this, id](int, const QString&) {
-        downloading_.remove(id); tracks_->rowChanged(id);
+    QJsonObject p{{"videoId", id}};
+    if (!copy.isEmpty()) p["copy"] = copy;
+    auto* c = sidecar_->call("library/downloadTrack", p);
+    connect(c, &RpcCall::failed, this, [this, id, copy, underWay](int, const QString& m) {
+        if (!underWay && downloading_.remove(id)) tracks_->rowChanged(id);
+        emit downloadFailed(id, m, copy);
     });
 }
 
@@ -809,7 +1097,10 @@ void LibraryStore::createPlaylist(const QString& title, const QString& trackId) 
     if (meloRefuseFromPlugin("Library.createPlaylist")) return;
     QJsonObject p{{"title", title}};
     if (!trackId.isEmpty()) p["trackId"] = trackId;
-    sidecar_->call("library/createPlaylist", p);
+    auto* c = sidecar_->call("library/createPlaylist", p);
+    connect(c, &RpcCall::failed, this, [this, title, trackId](int, const QString& m) {
+        emit playlistFailed(QStringLiteral("create"), {{"title", title}, {"trackId", trackId}}, m);
+    });
 }
 
 void LibraryStore::removePlaylist(const QString& playlistId) {
@@ -824,12 +1115,25 @@ void LibraryStore::renamePlaylist(const QString& playlistId, const QString& titl
 
 void LibraryStore::addTrackToPlaylist(const QString& playlistId, const QVariantMap& track) {
     if (meloRefuseFromPlugin("Library.addTrackToPlaylist")) return;
-    sidecar_->call("library/addTrackToPlaylist",
+    auto* c = sidecar_->call("library/addTrackToPlaylist",
         {{"playlistId", playlistId}, {"track", QJsonObject::fromVariantMap(track)}});
+    connect(c, &RpcCall::failed, this, [this, playlistId, track](int, const QString& m) {
+        emit playlistFailed(QStringLiteral("add"), {{"playlistId", playlistId}, {"track", track}}, m);
+    });
 }
 
 void LibraryStore::removeTrackFromPlaylist(const QString& playlistId, const QString& trackId) {
     if (meloRefuseFromPlugin("Library.removeTrackFromPlaylist")) return;
-    sidecar_->call("library/removeTrackFromPlaylist",
-        {{"playlistId", playlistId}, {"trackId", trackId}});
+    const TrackRow* me = row(trackId);
+    QStringList ids{trackId};
+    if (oneRowPerSong_ && me)
+        for (const auto& pv : rawPlaylists_) {
+            const QJsonObject p = pv.toObject();
+            if (p["playlistId"].toString() != playlistId) continue;
+            for (const auto& v : p["trackIds"].toArray())
+                if (const TrackRow* t = row(v.toString()); t && t->id != trackId && songOf(*t) == songOf(*me)) ids << t->id;
+            break;
+        }
+    for (const QString& id : ids)
+        sidecar_->call("library/removeTrackFromPlaylist", {{"playlistId", playlistId}, {"trackId", id}});
 }

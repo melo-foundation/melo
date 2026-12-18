@@ -3,8 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// A group's hairline sits in a gap between rows: the row after it draws its
-// highlight at a plain row's size, below the hairline, and the gap hovers nothing.
 Item {
     id: root
     width: 400; height: 300
@@ -31,7 +29,6 @@ Item {
                 if (col.children[i].width > 0 && col.children[i].height > 0) out.push(col.children[i])
             return out
         }
-        // the row itself or a descendant
         function find(item, pred) {
             if (pred(item)) return item
             for (let i = 0; i < item.children.length; ++i) {
@@ -51,12 +48,10 @@ Item {
             const rs = rowsOf(col)
             compare(rs.length, root.rows.length)
             const rowH = Theme.sp(28)
-            // a plain row
             mouseMove(rs[1], rs[1].width / 2, rs[1].height / 2)
             const plain = hovered(rs[1])
             verify(plain, "a plain row hovers")
             compare(plain.height, rowH)
-            // the row after the hairline
             const after = rs[2]
             mouseMove(after, after.width / 2, after.height - rowH / 2)
             const hl = hovered(after)
@@ -66,7 +61,6 @@ Item {
             verify(rule, "the hairline is drawn")
             verify(topIn(hl, col) >= topIn(rule, col) + 1, "the highlight clears the hairline: "
                    + topIn(hl, col) + " vs " + topIn(rule, col))
-            // the hairline is centred in its gap
             const gapTop = topIn(rs[1], col) + rs[1].height
             const gapH = topIn(hl, col) - gapTop
             verify(gapH > 1, "there is a gap")
@@ -79,7 +73,6 @@ Item {
             const col = findChild(cm, "menuColumn")
             tryVerify(() => rowsOf(col).length === root.rows.length, 1000, "the rows are laid out")
             const rs = checkFrames(col)
-            // into the gap from a plain row: nothing hovers
             mouseMove(rs[1], rs[1].width / 2, rs[1].height / 2)
             mouseMove(rs[2], rs[2].width / 2, 1)
             for (const r of rs) verify(!hovered(r), "the gap hovers nothing")

@@ -3,8 +3,6 @@ import QtTest
 import "../../src/qml/components"
 import "../../src/qml/components/discography.js" as D
 
-// The Channel view's rows: what each kind of creator lists, how releases sort
-// and filter, uploads by month, and a release opening to its tracks.
 Item {
     id: rootItem
     width: 700; height: 800
@@ -38,7 +36,6 @@ Item {
 
         function init() { rootItem.calls = [] }
 
-        // ---- what each kind lists ----
         function test_modes_per_kind() {
             const keys = (ms) => ms.map((m) => m.key).join(",")
             compare(keys(D.modesFor("artist", ["topSongs", "albums", "singles", "videos"], ["videos", "shorts", "live", "releases"])),
@@ -57,7 +54,6 @@ Item {
             compare(D.kindLabel("podcast"), "Podcast")
         }
 
-        // ---- releases ----
         function test_release_types() {
             compare(D.releaseType("Album"), "Album")
             compare(D.releaseType("Single"), "Single")
@@ -92,7 +88,6 @@ Item {
             compare(titles(D.releaseList(rs, "newest", "singles")), "Wonderwall|Whatever|Supersonic|Untitled")
         }
 
-        // ---- uploads ----
         function test_uploads_by_month() {
             const now = new Date(2026, 9, 21, 12).getTime()
             compare(D.monthOf("3 days ago", now), "October 2026")
@@ -111,7 +106,6 @@ Item {
             const l = D.withMonths(rs, now, "")
             compare(l.map((r) => r.rk === "head" ? "[" + r.label + "]" : r.vid).join(""),
                     "[October 2026]ab[September 2026]cum")
-            // a next page under the same month continues it
             compare(D.withMonths([rs[2]], now, "September 2026")[0].rk, "video")
         }
         function test_playlists_and_releases_tabs() {
@@ -140,7 +134,6 @@ Item {
             compare(D.fmtDur(3725), "1:02:05")
         }
 
-        // ---- the view ----
         function rowsOf() {
             const out = []
             for (let i = 0; i < cv.children.length; i++) {
@@ -192,7 +185,6 @@ Item {
             const rs = rowsOf()
             compare(rs.filter((r) => r.owner === "MPREa2").length, 2)
             compare(rs[at + 1].title, "One")
-            // a sort keeps it open, without asking again
             cv.sort = "type"
             compare(rowsOf().filter((r) => r.owner === "MPREa2").length, 2)
             cv.sort = "newest"
@@ -201,6 +193,51 @@ Item {
             cv.toggle(rowsOf().findIndex((r) => r.key === "MPREa2"))
             compare(rowsOf().filter((r) => r.owner === "MPREa2").length, 2, "reopened from the cache")
             compare(rootItem.asked("yt/getAlbum").length, 1)
+        }
+        function test_an_album_plays_as_an_album_run() {
+            cv.clear()
+            const rep = sectionsReply("artist")
+            cv.show(rep.creator, rep.sections)
+            rootItem.answer("creator/discography", { releases: rootItem.albums })
+            rootItem.answer("creator/discography", { releases: rootItem.singles })
+            const played = []
+            cv.playQueue = (ts, at) => played.push({ ts: ts, at: at })
+            const at = rowsOf().findIndex((r) => r.key === "MPREa2")
+            cv.playRelease(rowsOf()[at], false)
+            rootItem.answer("yt/getAlbum", { ok: true, tracks: [{ id: "t1", title: "One", duration: 60 }, { id: "t2", title: "Two", duration: 60 }] })
+            compare(played.length, 1)
+            compare(played[0].ts.map((t) => t.albumKey).join(","), "ytm:MPREa2,ytm:MPREa2")
+            cv.playRelease(rowsOf()[at], true)
+            compare(played.length, 2)
+            verify(played[1].ts.every((t) => t.albumKey === undefined), "shuffled: no run")
+            cv.toggle(at)
+            const two = rowsOf().find((r) => r.owner === "MPREa2" && r.title === "Two")
+            cv.playTrack(two)
+            compare(played.length, 3)
+            compare(played[2].at, 1)
+            compare(played[2].ts.map((t) => t.albumKey).join(","), "ytm:MPREa2,ytm:MPREa2")
+            cv.playQueue = (...args) => Player.playQueue(...args)
+        }
+        function test_a_track_plays_with_its_shown_names() {
+            cv.clear()
+            const rep = sectionsReply("artist")
+            cv.show(rep.creator, rep.sections)
+            rootItem.answer("creator/discography", { releases: rootItem.albums })
+            rootItem.answer("creator/discography", { releases: rootItem.singles })
+            const played = []
+            cv.playQueue = (ts, at) => played.push({ ts: ts, at: at })
+            cv.toggle(rowsOf().findIndex((r) => r.key === "MPREa1"))
+            rootItem.answer("yt/getAlbum", { ok: true, tracks: [{ id: "t5", title: "Histrionic", channel: "Kikuo", duration: 60,
+                                                               shownTitle: "舞台性ナニカ", shownArtist: "きくお" }] })
+            const row = rowsOf().find((r) => r.owner === "MPREa1" && r.vid === "t5")
+            compare(row.shownTitle, "舞台性ナニカ")
+            cv.playTrack(row)
+            compare(played.length, 1)
+            compare(played[0].ts[0].title, "Histrionic")
+            compare(played[0].ts[0].channel, "Kikuo")
+            compare(played[0].ts[0].shownTitle, "舞台性ナニカ")
+            compare(played[0].ts[0].shownArtist, "きくお")
+            cv.playQueue = (...args) => Player.playQueue(...args)
         }
         function test_topic_without_more_uses_the_shelves() {
             const rep = sectionsReply("topic", { id: rootItem.topic, tabs: [], ids: { channel: rootItem.topic, topic: rootItem.topic } })
@@ -220,7 +257,6 @@ Item {
             const rs = rowsOf()
             compare(rs.filter((r) => r.rk === "head").length, 2)
             compare(rs.filter((r) => r.rk === "video").length, 2)
-            // a short page asks for the next
             tryVerify(() => rootItem.asked("creator/tabMore").length === 1, 1000)
             rootItem.answer("creator/tabMore", { items: [v("c", "2 months ago")], continuation: "", sorts: [] })
             compare(rowsOf().filter((r) => r.rk === "video").length, 3)

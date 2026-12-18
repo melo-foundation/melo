@@ -20,10 +20,6 @@
 #include "ThemePresets.h"
 #include "ThemeStore.h"
 
-// Modern worn with each old built-in's colours, transparency and mode draws
-// that built-in exactly: every palette key to the 8-bit #aarrggbb, every
-// opacity, the font weight and the text effect. A real ThemeStore over a temp
-// MELO_CONFIG_DIR, under a fixed desktop palette.
 class TestThemeModern : public QObject {
     Q_OBJECT
 
@@ -37,7 +33,6 @@ class TestThemeModern : public QObject {
             if (t["id"].toString() == id) return t;
         return {};
     }
-    // every role at the opacity each store draws it: a map names what the other leaves to the chain
     static QString opacityDiffers(const QVariantMap& wantPal, const QVariantMap& wantSet, const QVariantMap& gotPal, const QVariantMap& gotSet) {
         const QJsonObject wp = QJsonObject::fromVariantMap(wantPal), gp = QJsonObject::fromVariantMap(gotPal);
         const QJsonObject wo = QJsonObject::fromVariantMap(wantSet.value("opacity").toMap()), go = QJsonObject::fromVariantMap(gotSet.value("opacity").toMap());
@@ -51,7 +46,6 @@ class TestThemeModern : public QObject {
         const QJsonObject raw = ThemeFormat::flattenScopes(theme["palette"].toObject(), theme["scopes"].toObject());
         return ThemeStore::drawnPalette(raw, theme["tints"].toArray());
     }
-    // an entry's colour as Qt reads it: a string, or an object's `colour`
     static QString hexOf(const QVariant& v) {
         const QString s = v.typeId() == QMetaType::QVariantMap ? v.toMap().value("colour").toString() : v.toString();
         const QColor c(s);
@@ -61,14 +55,12 @@ class TestThemeModern : public QObject {
         QFile f(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes/%1/theme.json").arg(id));
         return f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject{};
     }
-    // a drawn value with its tint refs dropped: what reaches the screen
     static QVariant bare(const QVariant& v) {
         if (v.typeId() == QMetaType::QVariantMap) {
             QVariantMap m = v.toMap();
             m.remove(QStringLiteral("tint"));
             m.remove(QStringLiteral("tints"));
             for (auto it = m.begin(); it != m.end(); ++it) it.value() = bare(it.value());
-            // a plain colour that followed a tint draws as that colour
             if (m.size() == 1 && m.contains(QStringLiteral("colour"))) return m.value(QStringLiteral("colour"));
             return m;
         }
@@ -83,14 +75,12 @@ class TestThemeModern : public QObject {
         }
         return v;
     }
-    // a Gel look's frame bands 1-3 as drawn, worn through a real store
     QStringList gelBands(const QString& id, const QString& mode) {
         store_->setActive(QStringLiteral("gel"));
         store_->setColourMode(mode);
         store_->pickColour(mode, id);
         return shownBands();
     }
-    // the worn frame's three middle bands; a band naming a role draws the palette's
     QStringList shownBands() const {
         const QVariantList bs = store_->drawnSetting(QStringLiteral("windowFrame")).toMap().value("bands").toList();
         QStringList out;
@@ -100,8 +90,6 @@ class TestThemeModern : public QObject {
         }
         return out;
     }
-    // an entry with its pictures as drawn: a picture above the bottom layer draws no colour,
-    // and one following a colour it has not moved from draws as it is
     static QVariant unmoved(const QVariant& v) {
         if (v.typeId() != QMetaType::QVariantMap) return v;
         QVariantMap m = v.toMap();
@@ -121,7 +109,6 @@ class TestThemeModern : public QObject {
         if (!ls.isEmpty()) m[QStringLiteral("layers")] = ls;
         return m;
     }
-    // every string with a theme's folder written as "@": two copies of one picture compare equal
     static QVariant rooted(const QVariant& v, const QString& dir) {
         if (v.typeId() == QMetaType::QVariantMap) {
             QVariantMap m = v.toMap();
@@ -154,7 +141,6 @@ class TestThemeModern : public QObject {
         QFETCH(QString, mode);
         QJsonObject old = legacy(QString::fromLatin1(QTest::currentDataTag()));
         QVERIFY(!old.isEmpty());
-        // only System follows the desktop: a legacy look's desktop accent is reproduced at its fallback
         QJsonArray oldTints = old["tints"].toArray();
         for (qsizetype i = 0; i < oldTints.size(); ++i) {
             QJsonObject t = oldTints[i].toObject();
@@ -167,17 +153,13 @@ class TestThemeModern : public QObject {
         const QJsonObject worn = ThemePresets::wear(modern, colours, transparency, mode);
 
         const QVariantMap want = drawn(old), got = drawn(worn);
-        // a light look's knob gained its ring
         if (mode == QLatin1String("light")) QVERIFY(!want.contains("sliderKnob") && got.contains("sliderKnob"));
-        // every role as each draws it: the legacy look by the chain of its day
         const QJsonObject wj = QJsonObject::fromVariantMap(want), gj = QJsonObject::fromVariantMap(got);
         QStringList moved;
         for (const QString& k : ThemeFormat::legacyRoles()) {
             if (taken.contains(k)) continue;
-            // the ring reaches the volume knob and the scroll thumb, which follow the slider knob
             if (mode == QLatin1String("light") && (k == QLatin1String("sliderKnob") || k == QLatin1String("volumeKnob")
                                                  || k == QLatin1String("scrollbarThumb"))) continue;
-            // a light look's words over art are the dark looks' light ink: modernLightWordsOverArtAreLight
             if (mode == QLatin1String("light") && k == QLatin1String("textOverArt")) continue;
             const QVariant w = ThemeFormat::drawnEntry(wj, k, true).toVariant(), g = ThemeFormat::drawnEntry(gj, k).toVariant();
             if (hexOf(w) != hexOf(g)) moved << QStringLiteral("%1: %2, worn %3").arg(k, hexOf(w), hexOf(g));
@@ -192,12 +174,10 @@ class TestThemeModern : public QObject {
                             : transparency == QLatin1String("clear")   ? (1 - level) / (1 - 0.75)
                                                                        : 1.0;
         QJsonObject wantOp = os["opacity"].toObject();
-        // Solid draws every surface the old looks left at 0.65 whole: modernSolidIsWhole
         if (transparency == QLatin1String("solid"))
             for (auto it = wantOp.begin(); it != wantOp.end(); ++it)
                 if (std::abs(it.value().toDouble() - 0.65) < 1e-9) it.value() = 1.0;
         const QJsonObject gotOp = ThemePresets::drawnTransparency(ws, amount, true).opacity;
-        // every role at the opacity each draws it: the legacy look by the chain of its day
         const QJsonObject wantRaw = ThemeFormat::flattenScopes(old["palette"].toObject(), old["scopes"].toObject());
         const QJsonObject gotRaw = ThemeFormat::flattenScopes(worn["palette"].toObject(), worn["scopes"].toObject());
         for (const QString& k : wantOp.keys())
@@ -215,12 +195,10 @@ private slots:
     void initTestCase() {
         QVERIFY(dir_.isValid());
         qputenv("MELO_CONFIG_DIR", dir_.path().toLocal8Bit());
-        // Optional source theme fixture and its bar layout, when present in the tree
         if (haveGelSource()) {
             copyInto(QStringLiteral(MELO_SOURCE_DIR "/tests/cpp/data/gel/custom-translucent-aqua.json"), dir_.path() + "/themes");
             copyInto(QStringLiteral(MELO_SOURCE_DIR "/tests/cpp/data/gel/layout-1789920221837.json"), dir_.path() + "/presets/layout");
         }
-        // Hi-Fi as it was before its presets, a user theme with its pictures beside it
         QDir().mkpath(dir_.path() + "/themes");
         QFile::copy(QStringLiteral(MELO_SOURCE_DIR "/tests/cpp/data/hifi-today/theme.json"), dir_.path() + "/themes/hifi-today.json");
         const QDir pics(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes/hifi/pictures"));
@@ -259,14 +237,12 @@ private slots:
         QTest::newRow("light-blue-glass") << "light-blue" << "frosted" << "light";
         QTest::newRow("light-transparent") << "light" << "clear" << "light";
     }
-    // Modern Classic, today's Modern kept as a theme file: every legacy look exactly
     void classicReproducesEveryLegacyLook_data() { everyLegacyLookIsReproduced_data(); }
     void classicReproducesEveryLegacyLook() {
         QFile f(QStringLiteral(MELO_SOURCE_DIR "/extras/themes/modern-classic/theme.json"));
         QVERIFY(f.open(QIODevice::ReadOnly));
         legacyLook(QJsonDocument::fromJson(f.readAll()).object(), {});
     }
-    // the next Modern: every preset keeps its colours on every role its picks leave alone
     void everyLegacyLookIsReproduced() {
         QVariantMap listed;
         for (const QVariant& v : store_->themes())
@@ -277,8 +253,6 @@ private slots:
         QVERIFY(f.open(QIODevice::ReadOnly));
         legacyLook(QJsonDocument::fromJson(f.readAll()).object(), kNextModernTaken);
     }
-    // the picks as drawn: a hover is the rest face with its ink over it; Settings and the player bar
-    // draw today's Modern (Modern Classic) in every look
     void modernStatesAndTodaysSettingsAndBar() {
         const QJsonObject modern = bundled(QStringLiteral("modern"));
         QFile f(QStringLiteral(MELO_SOURCE_DIR "/extras/themes/modern-classic/theme.json"));
@@ -308,7 +282,6 @@ private slots:
         QVERIFY(!modern["scopes"].toObject().contains("player") || !modern["scopes"].toObject()["player"].toObject().contains("button"));
     }
 
-    // every look's slider knob is Fluent's thumb: the accent in a 4 px ring of the look's ground
     void modernKnobsAreTheRingedAccent() {
         const QJsonObject modern = bundled(QStringLiteral("modern"));
         int looks = 0;
@@ -331,8 +304,6 @@ private slots:
         QCOMPARE(looks, 19);
     }
 
-    // a light look's words over art are Dark's light text with the adaptive outline; a dark look's follow its text;
-    // every look's outline over art is 0.85
     void modernLightWordsOverArtAreLight() {
         const QJsonObject modern = bundled(QStringLiteral("modern"));
         const QString darkText = hexOf(drawn(legacy(QStringLiteral("dark-solid"))).value("text"));
@@ -344,10 +315,7 @@ private slots:
                     const QVariantMap pal = drawn(ThemePresets::wear(modern, id, tr, worn));
                     const QString at = id + QLatin1Char(' ') + worn + QLatin1Char(' ') + tr;
                     if (worn == QLatin1String("dark")) {
-                        // Clear's text outline stays off the words over art: they keep their own at 0.85
-                        const bool outlined = pal.value("text").toMap().contains("effect");
-                        QVERIFY2(pal.contains("textOverArt") == outlined, qPrintable(at));
-                        if (!outlined) continue;
+                        QVERIFY2(pal.contains("textOverArt"), qPrintable(at));
                         QVERIFY2(hexOf(pal.value("textOverArt")) == hexOf(pal.value("text")),
                                  qPrintable(QStringLiteral("%1: %2, text %3").arg(at, hexOf(pal.value("textOverArt")), hexOf(pal.value("text")))));
                     } else {
@@ -359,13 +327,15 @@ private slots:
                     QCOMPARE(e.value("kind").toString(), QStringLiteral("outline"));
                     QCOMPARE(e.value("colour").toMap().value("source").toString(), QStringLiteral("adaptive"));
                     QCOMPARE(e.value("opacity").toDouble(), 0.85);
+                    const QVariantMap a = e.value("colour").toMap().value("amounts").toMap();
+                    QCOMPARE(a.value("lum").toDouble(), -0.5);
+                    QCOMPARE(a.value("hue").toDouble(), 0.15);
                 }
             }
         }
         QCOMPARE(lit, 18);
     }
 
-    // Solid draws every surface whole but the toast
     void modernSolidIsWhole() {
         const QJsonObject modern = bundled(QStringLiteral("modern"));
         const QJsonObject op = ThemePresets::findPreset(ThemePresets::transparencyPresets(modern), QStringLiteral("solid"))["opacity"].toObject();
@@ -375,8 +345,6 @@ private slots:
         QCOMPARE(modern["settings"].toObject()["opacity"].toObject(), op);
     }
 
-    // every Modern look has its pair of the other kind, and each added one reads on Solid:
-    // words 4.5:1, edges and glyphs 3:1; High Contrast's words 7:1, edges 4.5:1
     void modernAddedLooksPairAndRead() {
         const QJsonObject modern = bundled(QStringLiteral("modern"));
         const QJsonArray cps = ThemePresets::colourPresets(modern);
@@ -408,11 +376,9 @@ private slots:
             QVERIFY2(!p.isEmpty(), id);
             const bool hc = QLatin1String(id).startsWith(QLatin1String("high-contrast"));
             const QVariantMap pal = drawn(ThemePresets::wear(modern, QLatin1String(id), QStringLiteral("solid"), p["mode"].toString()));
-            // an unset slot as Theme.qml follows it
             const QHash<QString, QString> follows{{"textOnSelected", "text"}, {"textOnTitle", "textDim"}, {"title", "chrome"},
                                                   {"control", "textSoft"}, {"tabLine", "accent"}, {"sliderFill", "accent"},
                                                   {"sliderTrack", "button"}, {"highlight", "accent"}};
-            // the accent tint is the look's own colour
             QVERIFY2(!ThemeFormat::isDesktopColour(p["tints"].toObject()["desktop"].toString()), id);
             std::function<ThemeFormat::Rgb(const QString&)> at = [&](const QString& k) {
                 if (pal.contains(k)) return colourAt(pal, k);
@@ -427,7 +393,6 @@ private slots:
         }
     }
 
-    // Hi-Fi's default preset is the file as it was: Amber on the Display tint
     void hifiAmberIsToday() {
         const QJsonObject hifi = bundled(QStringLiteral("hifi"));
         QStringList ids;
@@ -450,7 +415,6 @@ private slots:
         QCOMPARE(hexOf(amber["accent"]), QStringLiteral("#ffffb444"));
         QCOMPARE(hexOf(amber["own.vfdInk"]), QStringLiteral("#ffffb444"));
 
-        // through a real store: bundled Hi-Fi at Amber draws what the file before it drew
         store_->setColourMode(QStringLiteral("dark"));
         store_->setActive(QStringLiteral("hifi-today"));
         QCOMPARE(store_->activeId(), QStringLiteral("hifi-today"));
@@ -462,12 +426,9 @@ private slots:
         QCOMPARE(store_->wornColour(), QStringLiteral("amber"));
         QVariantMap gotPal = store_->palette();
         const QVariantMap gotSet = store_->settings();
-        // Hi-Fi's own keys are own.<key>; the file before it named them bare
         for (const QString& k : gotPal.keys())
             if (k.startsWith(QLatin1String("own."))) gotPal[k.mid(4)] = gotPal.take(k);
         QVERIFY(wantPal.size() > 50);
-        // A key as each draws it: its own entry, else the nearest up its chain. The file before
-        // is pinned as it loads, so the two hold different keys and draw the same.
         const auto drawnKey = [](const QVariantMap& pal, const QString& k) {
             if (pal.contains(k) || ThemeFormat::nodeOf(k).isEmpty()) return pal.value(k);
             return ThemeFormat::drawnEntry(QJsonObject::fromVariantMap(pal), k).toVariant();
@@ -475,11 +436,12 @@ private slots:
         QStringList keys = wantPal.keys() + gotPal.keys();
         keys.removeDuplicates();
         for (const QString& k : keys) {
-            if (k == QLatin1String("vfdDim")) continue;  // gone with the display panel
-            if (k.contains(QLatin1Char('@')) || k.contains(QLatin1String("::"))) continue;   // by scope chain, below
+            if (k == QLatin1String("vfdDim")) continue;
+            if (k == QLatin1String("menuSkeleton")) continue;
+            if (k == QLatin1String("focusRing")) continue;
+            if (k.contains(QLatin1Char('@')) || k.contains(QLatin1String("::"))) continue;
             QVariant w = rooted(bare(unmoved(drawnKey(wantPal, k))), todayDir);
             const QVariant g = rooted(bare(unmoved(drawnKey(gotPal, k))), nowDir);
-            // re-cut to the display's height: the picture 80x96, its bottom slice 16
             if (k == QLatin1String("vfd")) {
                 const auto slice = [](const QVariant& v) { return v.toMap()["layers"].toList().value(1).toMap()["params"].toMap()["sliceBottom"]; };
                 QCOMPARE(slice(g).toInt(), 16);
@@ -492,7 +454,6 @@ private slots:
             }
             QVERIFY2(w == g, qPrintable(QStringLiteral("%1: %2, Hi-Fi %3").arg(k, json(w), json(g))));
         }
-        // every role in every scope chain an item reads it in (scripts/theme-tree/drawn-pairs.json), its states with it
         {
             QFile f(QStringLiteral(MELO_SOURCE_DIR "/scripts/theme-tree/drawn-pairs.json"));
             QVERIFY(f.open(QIODevice::ReadOnly));
@@ -507,9 +468,8 @@ private slots:
             for (const QJsonValue& v : pairs) {
                 const QString key = v.toArray()[0].toString();
                 const QStringList chain = v.toArray()[1].toString().split(QLatin1Char('<'));
-                // a card's own edge under the pointer came from the component; the scope's is compared
                 if (key == QLatin1String("cardHover::edge") && !chain.contains(QStringLiteral("card"))) continue;
-                if (ThemeFormat::nodeOf(key.section(QLatin1String("::"), 0, 0)).isEmpty()) continue;   // a theme's own key: above
+                if (ThemeFormat::nodeOf(key.section(QLatin1String("::"), 0, 0)).isEmpty()) continue;
                 const QVariant w = rooted(bare(unmoved(in(wantPal, key, chain))), todayDir);
                 const QVariant g = rooted(bare(unmoved(in(gotPal, key, chain))), nowDir);
                 QVERIFY2(w == g, qPrintable(QStringLiteral("%1 in %2: %3, Hi-Fi %4").arg(key, chain.join('<'), json(w), json(g))));
@@ -520,14 +480,18 @@ private slots:
         for (const QString& k : keys) {
             if (k == QLatin1String("barMain") || k == QLatin1String("barNp") || k == QLatin1String("barMini")) continue;
             if (k == QLatin1String("opacity")) { QVERIFY2(opacityDiffers(wantPal, wantSet, gotPal, gotSet).isEmpty(), qPrintable(opacityDiffers(wantPal, wantSet, gotPal, gotSet))); continue; }
-            // Hi-Fi's opacity follows the role tree
             if (k == QLatin1String("opacityInherit")) { QVERIFY(gotSet.value(k).toBool()); continue; }
-            const QVariant w = rooted(bare(wantSet.value(k)), todayDir), g = rooted(bare(gotSet.value(k)), nowDir);
+            QVariant g = rooted(bare(gotSet.value(k)), nowDir);
+            if (k == QLatin1String("insets")) {
+                QVariantMap m = g.toMap();
+                QVERIFY(m.remove(QStringLiteral("settingsTreeChild")));
+                g = m;
+            }
+            const QVariant w = rooted(bare(wantSet.value(k)), todayDir);
             QVERIFY2(w == g, qPrintable(QStringLiteral("setting %1: %2, Hi-Fi %3").arg(k, json(w), json(g))));
         }
         QVERIFY(!wantBar.isEmpty());
         const QVariantMap gotBar = store_->layoutDoc(gotSet["barMain"].toString());
-        // built from stacks: one edge panel the bar's height, the display only as tall as its three lines
         QCOMPARE(hifi["bars"].toObject()["hifi-deck"].toObject()["name"].toString(), QStringLiteral("Hi-Fi — Deck"));
         const QVariantMap deck = hifi["bars"].toObject()["hifi-deck"].toObject()["doc"].toObject().toVariantMap();
         QVERIFY(!deck.contains("rows"));
@@ -543,7 +507,6 @@ private slots:
         QCOMPARE(panel["items"].toList().size(), qsizetype(3));
         QCOMPARE(gotBar["items"], deck["items"]);
 
-        // the other two move every Display slot, the pictures following with them
         for (const char* id : {"blue-vfd", "green-vfd"}) {
             const QJsonObject p = ThemePresets::findPreset(ThemePresets::colourPresets(hifi), QLatin1String(id));
             const QString want = QColor(p["tints"].toObject()["amber"].toString()).name(QColor::HexArgb);
@@ -554,7 +517,6 @@ private slots:
         }
     }
 
-    // WCAG 2 contrast of two drawn colours
     static double contrast(const QVariant& a, const QVariant& b) {
         auto lum = [](const QVariant& v) {
             const QColor c(hexOf(v));
@@ -565,8 +527,6 @@ private slots:
         return (std::max(x, y) + 0.05) / (std::min(x, y) + 0.05);
     }
 
-    // Each Hi-Fi display colour comes light too: a silver chassis, the display
-    // still lit on its dark window, the words on the chassis dark
     void hifiLightIsSilverWithLitDisplays() {
         const QJsonObject hifi = bundled(QStringLiteral("hifi"));
         const QJsonArray cps = ThemePresets::colourPresets(hifi);
@@ -588,14 +548,11 @@ private slots:
             }
             for (const char* k : {"border", "tabLine", "newDot", "graph"})
                 QVERIFY2(contrast(pal[QLatin1String(k)], window) >= 3, qPrintable(QStringLiteral("%1 %2").arg(QLatin1String(id), QLatin1String(k))));
-            // the keys are silver (#d1d1d2): their words are dark
             QCOMPARE(hexOf(pal["textOnButton"]), QStringLiteral("#ff1a1c1f"));
             QVERIFY(contrast(pal["textOnButton"], QStringLiteral("#d1d1d2")) >= 4.5);
         }
     }
 
-    // Every key picture follows the Keys tint from its face: unmoved at each preset's own
-    // Keys, moved with the tint
     void hifiKeysFollowTheKeysTint() {
         const QJsonObject hifi = bundled(QStringLiteral("hifi"));
         QJsonObject keys;
@@ -633,7 +590,6 @@ private slots:
                 QVERIFY2(ThemeFormat::pictureMove(QJsonObject::fromVariantMap(l)).none(),
                          qPrintable(p["id"].toString() + " " + l.value(QStringLiteral("colour")).toString()));
             }
-            // a red Keys moves every key picture's face to red
             const QJsonObject red = ThemePresets::withColours(worn, QJsonObject{{"tints", QJsonObject{{"keys", "#b03030"}}}});
             for (const QVariantMap& l : keyLayers(drawn(red))) {
                 QCOMPARE(QColor(l.value(QStringLiteral("colour")).toString()).name(), QStringLiteral("#b03030"));
@@ -642,8 +598,6 @@ private slots:
         }
     }
 
-    // Opaque is the file; Frosted lets the chassis through and keeps the title bar,
-    // keys, card windows and lit rows nearly solid, the floating surfaces solid
     void hifiTransparency() {
         const QJsonObject hifi = bundled(QStringLiteral("hifi"));
         const QJsonArray tps = ThemePresets::transparencyPresets(hifi);
@@ -661,8 +615,6 @@ private slots:
         for (const char* k : {"card", "cardSelected", "button", "buttonActive", "hover", "selected", "scrubberTrack"})
             QVERIFY2(op[QLatin1String(k)].toDouble() >= 0.9, k);
         for (const char* k : {"panel", "dialog", "tooltip"}) QCOMPARE(op[QLatin1String(k)].toDouble(), 1.0);
-        // the words still read over the darkest ground a busy desktop gave the
-        // light chassis and the lightest it gave the dark one, at 3840x2160 blurred
         const QJsonArray cps = ThemePresets::colourPresets(hifi);
         for (const QJsonValue& v : cps) {
             const QString id = v.toObject()["id"].toString(), mode = v.toObject()["mode"].toString();
@@ -674,8 +626,6 @@ private slots:
         }
     }
 
-    // Gel worn with its defaults draws the Translucent Aqua it was made from:
-    // every palette slot, every setting, the bar layout, through a real store
     void gelOwnPresetIsTheFile() {
         const QJsonObject gel = bundled(QStringLiteral("gel"));
         QVERIFY(!gel.isEmpty());
@@ -692,7 +642,6 @@ private slots:
         QCOMPARE(ThemeFormat::tintsOf(gp["button"]), QStringList{"silver"});
         QCOMPARE(ThemeFormat::tintsOf(gp["scrubber"]), QStringList{"display"});
         QCOMPARE(ThemeFormat::tintsOf(gp["input"]), QStringList{"field"});
-        // every colour follows a tint but the red close button, danger, words over art and the clear borders
         const QStringList own{"close", "closeHover", "closeFace", "closeFaceHover", "closeFacePress", "danger",
                               "textOverArt", "titleButtonBorder", "titleButtonBorderHover"};
         for (auto it = gp.begin(); it != gp.end(); ++it) {
@@ -721,16 +670,13 @@ private slots:
 
         QStringList keys = wantPal.keys() + gotPal.keys();
         keys.removeDuplicates();
-        // the file as it is on disk: what the load pinned is drawn, not held
         QFile aquaFile(QStringLiteral(MELO_SOURCE_DIR "/tests/cpp/data/gel/custom-translucent-aqua.json"));
         QVERIFY(aquaFile.open(QIODevice::ReadOnly));
         const QJsonObject aquaPalette = QJsonDocument::fromJson(aquaFile.readAll()).object()["palette"].toObject();
-        // Gel sets the dim ink on selected faces that the file left to Theme.qml: the words above it
         QVariantMap wantFilled = wantPal;
         for (const QString& k : wantPal.keys())
             if (!ThemeFormat::nodeOf(k).isEmpty() && !aquaPalette.contains(k)) wantFilled.remove(k);
         if (!wantFilled.contains("textDimOnSelected")) wantFilled["textDimOnSelected"] = wantPal.value("textOnSelected");
-        // and lights its rails and knobs along their run, the scrollbar's from the slider's
         auto litAlong = [](QVariant e, double angle) {
             QVariantMap o = e.toMap();
             QVariantList ls = o.value("layers").toList();
@@ -745,7 +691,6 @@ private slots:
             o["layers"] = ls;
             return QVariant(o);
         };
-        // the scrollbar Aqua's: a raised gel thumb, its shine a gradient across it, in a white channel
         {
             QVariantMap o = litAlong(wantPal.value("buttonActive"), 45).toMap();
             QVariantList ls = o.value("layers").toList();
@@ -776,7 +721,6 @@ private slots:
         wantFilled["scrollbarTrack"] = litAlong(wantPal.value("input"), 45);
         for (const char* k : {"sliderKnob", "sliderTrack", "scrubberKnob", "scrubberTrack"})
             wantFilled[QLatin1String(k)] = litAlong(wantPal.value(QLatin1String(k)), 315);
-        // and stands the primary button raised on the accent, sunk only while held
         if (!wantFilled.contains("primaryFace")) {
             QVariantMap o = wantPal.value("accent").toMap();
             QVariantList ls = o.value("layers").toList();
@@ -791,8 +735,6 @@ private slots:
             o["layers"] = ls;
             wantFilled["primaryFace"] = o;
         }
-        // and draws the frame's own bands from roles: a band the colour of windowBorder from it,
-        // the other from windowBorderLight
         QVariantList wantBands = wantSet.value("windowFrame").toMap().value("bands").toList();
         for (QVariant& b : wantBands) {
             QVariantMap bm = b.toMap();
@@ -804,7 +746,6 @@ private slots:
             b = bm;
         }
         if (!wantFilled.contains("primaryFacePress")) wantFilled["primaryFacePress"] = wantPal.value("accent");
-        // and gives the card under the pointer the card's layers, each moved as the button's on hover
         if (!wantFilled.contains("cardHover")) {
             QVariantMap o = wantPal.value("card").toMap();
             QVariantList ls = o.value("layers").toList();
@@ -829,30 +770,33 @@ private slots:
             if (pal.contains(k) || ThemeFormat::nodeOf(k).isEmpty()) return pal.value(k);
             return ThemeFormat::drawnEntry(QJsonObject::fromVariantMap(pal), k).toVariant();
         };
-        // the file by the chain of its day, Gel by the tree
         const auto drawnWant = [&](const QString& k) {
             if (wantFilled.contains(k) || ThemeFormat::nodeOf(k).isEmpty()) return wantFilled.value(k);
             return ThemeFormat::drawnEntry(QJsonObject::fromVariantMap(wantFilled), k, true).toVariant();
         };
+        keys.removeAll(QStringLiteral("menuSkeleton"));
+        keys.removeAll(QStringLiteral("focusRing"));
+        keys.removeIf([](const QString& k) { return k.startsWith(QLatin1Char('@')) || k.endsWith(QLatin1String("@settings.treeChildren")); });
         for (const QString& k : keys)
             QVERIFY2(bare(drawnWant(k)) == bare(drawnKey(gotPal, k)),
                      qPrintable(QStringLiteral("%1: %2, Gel %3").arg(k, QString::fromUtf8(QJsonDocument::fromVariant(bare(wantPal.value(k))).toJson(QJsonDocument::Compact)),
                                                                       QString::fromUtf8(QJsonDocument::fromVariant(bare(gotPal.value(k))).toJson(QJsonDocument::Compact)))));
         keys = wantSet.keys() + gotSet.keys();
         keys.removeDuplicates();
-        // the thumb fills its channel, as Aqua's does
         QCOMPARE(gotSet.value("scrollbarWidth").toInt(), 14);
-        // and centres the title bar's contents below the frame's 4 px rim: 5/1, maximised 3/3
         {
             QVariantMap insets = wantSet.value("insets").toMap(), title = insets.value("title").toMap();
             title["top"] = 5;
             title["bottom"] = 1;
             insets["title"] = title;
             insets["maximized"] = QVariantMap{{"title", QVariantMap{{"top", 3}, {"bottom", 3}}}};
-            QCOMPARE(bare(gotSet.value("insets")), bare(insets));
+            QVariantMap got = gotSet.value("insets").toMap();
+            QVERIFY(got.remove(QStringLiteral("settingsTreeChild")));
+            QCOMPARE(bare(got), bare(insets));
         }
+        QCOMPARE(gotSet.value("focusRingWidth").toInt(), 3);
         for (const QString& k : keys) {
-            if (k == QLatin1String("scrollbarWidth") || k == QLatin1String("insets")) continue;
+            if (k == QLatin1String("scrollbarWidth") || k == QLatin1String("insets") || k == QLatin1String("focusRingWidth")) continue;
             if (k == QLatin1String("font")) {
                 QCOMPARE(gotSet.value(k).toString(), QStringLiteral("Liberation Sans, Noto Sans, Red Hat Display"));
                 continue;
@@ -869,8 +813,16 @@ private slots:
                 QCOMPARE(bare(gotSet.value(k).toMap().value("bands")), bare(wantBands));
                 continue;
             }
-            // Gel's opacity follows the role tree
             if (k == QLatin1String("opacityInherit")) { QVERIFY(gotSet.value(k).toBool()); continue; }
+            if (k == QLatin1String("glyphs")) {
+                QVariantMap want = wantSet.value(k).toMap();
+                const QVariantMap got = gotSet.value(k).toMap();
+                QVERIFY(bare(got.value("restore")) != bare(got.value("maximize")));
+                want.remove(QStringLiteral("restore"));
+                for (auto it = want.cbegin(); it != want.cend(); ++it)
+                    QVERIFY2(bare(it.value()) == bare(got.value(it.key())), qPrintable(QStringLiteral("glyph %1").arg(it.key())));
+                continue;
+            }
             QVERIFY2(bare(wantSet.value(k)) == bare(gotSet.value(k)),
                      qPrintable(QStringLiteral("setting %1: %2, Gel %3").arg(k, QString::fromUtf8(QJsonDocument::fromVariant(QVariantMap{{"v", wantSet.value(k)}}).toJson(QJsonDocument::Compact)),
                                                                               QString::fromUtf8(QJsonDocument::fromVariant(QVariantMap{{"v", gotSet.value(k)}}).toJson(QJsonDocument::Compact)))));
@@ -883,7 +835,6 @@ private slots:
         store_->setColourMode(QStringLiteral("auto"));
     }
 
-    // a drawn entry's colour, or one of its layers'
     static ThemeFormat::Rgb colourAt(const QVariantMap& pal, const QString& key, int layer = -1) {
         const QVariant v = pal.value(key);
         if (layer < 0) return ThemeFormat::parseHex(hexOf(v));
@@ -896,7 +847,52 @@ private slots:
         return (std::max(x, y) + 0.05) / (std::min(x, y) + 0.05);
     }
 
-    // every light look has a dark one, and each dark one reads: words 4.5:1, glyphs and edges 3:1
+    static ThemeFormat::Rgb faceOf(const QVariantMap& pal, const QString& key) {
+        QString k = key;
+        while (!pal.contains(k) && !ThemeFormat::roleParent(k).isEmpty()) k = ThemeFormat::roleParent(k);
+        if (!pal.contains(k)) return ThemeFormat::parseHex(ThemeFormat::roleDefault(key));
+        const QVariant v = pal.value(k);
+        const QVariantMap m = v.toMap();
+        if (m.contains(QStringLiteral("@flat"))) return ThemeFormat::parseHex(hexOf(m.value(QStringLiteral("@flat"))));
+        if (m.contains(QStringLiteral("kind")) && !m.contains(QStringLiteral("colour"))) return faceOf(pal, m.value(QStringLiteral("kind")).toString());
+        const QVariantList layers = m.value(QStringLiteral("layers")).toList();
+        if (layers.isEmpty()) return ThemeFormat::parseHex(hexOf(v));
+        ThemeFormat::Rgb acc;
+        bool first = true;
+        for (const QVariant& l : layers) {
+            const QVariantMap lm = l.toMap();
+            const bool ref = lm.contains(QStringLiteral("kind")) && !lm.contains(QStringLiteral("colour"));
+            const ThemeFormat::Rgb c = ref ? faceOf(pal, lm.value(QStringLiteral("kind")).toString()) : ThemeFormat::parseHex(hexOf(l));
+            const double a = c.a * lm.value(QStringLiteral("opacity"), 1.0).toDouble();
+            if (a <= 0) continue;
+            if (first) { acc = c; acc.a = 1; first = false; continue; }
+            acc.r = acc.r * (1 - a) + c.r * a; acc.g = acc.g * (1 - a) + c.g * a; acc.b = acc.b * (1 - a) + c.b * a;
+        }
+        return acc;
+    }
+    static ThemeFormat::Rgb bandOf(const ThemeFormat::Rgb& c) {
+        const QColor l = QColor::fromRgbF(float(c.r), float(c.g), float(c.b)).lighter(145);
+        return { l.redF(), l.greenF(), l.blueF(), 1.0 };
+    }
+
+    void menuSkeletonReadsOnTheMenu() {
+        for (const char* t : {"modern", "hifi", "gel", "brutalissimo"}) {
+            const QJsonObject theme = bundled(QLatin1String(t));
+            QVERIFY2(theme["palette"].toObject().contains(QStringLiteral("menuSkeleton")), t);
+            for (const QJsonValue& cp : ThemePresets::colourPresets(theme)) {
+                const QString id = cp.toObject()["id"].toString();
+                const QVariantMap pal = drawn(ThemePresets::withColours(theme, cp.toObject()));
+                const ThemeFormat::Rgb bar = faceOf(pal, QStringLiteral("menuSkeleton"));
+                const double onMenu = wcag(bar, faceOf(pal, QStringLiteral("menu")));
+                const double onCard = wcag(faceOf(pal, QStringLiteral("skeleton")), faceOf(pal, QStringLiteral("card")));
+                const double band = wcag(bandOf(bar), bar);
+                QVERIFY2(onMenu >= std::max(1.15, onCard - 0.005),
+                         qPrintable(QStringLiteral("%1 %2: menu skeleton on menu %3, skeleton on card %4").arg(QLatin1String(t), id).arg(onMenu).arg(onCard)));
+                QVERIFY2(band >= 1.1, qPrintable(QStringLiteral("%1 %2: band on bar %3").arg(QLatin1String(t), id).arg(band)));
+            }
+        }
+    }
+
     void gelDarkPresetsAreLegible() {
         const QJsonObject gel = bundled(QStringLiteral("gel"));
         const QJsonArray cps = ThemePresets::colourPresets(gel);
@@ -921,7 +917,6 @@ private slots:
                 const double r = wcag(colourAt(pal, QLatin1String(p.ink)), colourAt(pal, QLatin1String(p.ground), p.layer));
                 QVERIFY2(r >= p.floor, qPrintable(QStringLiteral("%1: %2 on %3 %4").arg(id, QLatin1String(p.ink), QLatin1String(p.ground)).arg(r)));
             }
-            // the primary button wears the dark accent: raised at rest, sunk while held
             const QVariantList accent = pal.value("accent").toMap().value("layers").toList();
             const QVariantList face = pal.value("primaryFace").toMap().value("layers").toList();
             const QVariantList held = pal.value("primaryFacePress").toMap().value("layers").toList();
@@ -937,7 +932,6 @@ private slots:
         }
     }
 
-    // every colour of a drawn palette, by where it sits
     static void coloursOf(const QVariant& v, const QString& at, QHash<QString, QString>& out) {
         if (v.typeId() == QMetaType::QVariantMap) {
             const QVariantMap m = v.toMap();
@@ -951,7 +945,6 @@ private slots:
         }
     }
 
-    // a dark look of another hue draws no cyan its light look does not
     void gelDarkLooksKeepTheirHue() {
         const QJsonObject gel = bundled(QStringLiteral("gel"));
         const QJsonArray cps = ThemePresets::colourPresets(gel);
@@ -977,7 +970,6 @@ private slots:
         }
     }
 
-    // a dark look's knobs: the bevel above the face, so both edges show on the dark ground
     void gelDarkKnobsShowBothEdges() {
         const QJsonObject gel = bundled(QStringLiteral("gel"));
         const QJsonArray cps = ThemePresets::colourPresets(gel);
@@ -992,7 +984,6 @@ private slots:
         }
     }
 
-    // Gel's card under the pointer keeps the card's bevel and edge in every look, and lights up
     void gelCardHoverKeepsTheBevel() {
         const QJsonObject gel = bundled(QStringLiteral("gel"));
         const QJsonArray cps = ThemePresets::colourPresets(gel);
@@ -1012,14 +1003,12 @@ private slots:
                 QCOMPARE(card[i].toMap().value("params").toMap().value("edge"), hover[i].toMap().value("params").toMap().value("edge"));
             }
             QCOMPARE(hover[0].toMap().value("source").toString(), QStringLiteral("bevel"));
-            // the face lifts off the card in a light look, as a button's does
             if (v.toObject()["mode"].toString() != QLatin1String("light")) continue;
             const double cardL = ThemeFormat::lchOf(colourAt(pal, "card", 1)).L, hoverL = ThemeFormat::lchOf(colourAt(pal, "cardHover", 1)).L;
             QVERIFY2(hoverL > cardL, qPrintable(QStringLiteral("%1: %2 over %3").arg(id).arg(hoverL).arg(cardL)));
         }
     }
 
-    // Gel's knobs and rails lit along their run, so across it a knob reads centred on its rail
     void gelKnobsLitAlongTheRun() {
         const QJsonObject pal = bundled(QStringLiteral("gel"))["palette"].toObject();
         const QList<QPair<const char*, double>> want{{"sliderKnob", 315}, {"sliderTrack", 315},
@@ -1033,7 +1022,6 @@ private slots:
         }
     }
 
-    // a dark look's title buttons sit a step above the bar, as light Aqua's sit a step below it
     void gelDarkTitleButtonsAreGlass() {
         const QJsonObject gel = bundled(QStringLiteral("gel"));
         const QJsonArray cps = ThemePresets::colourPresets(gel);
@@ -1051,7 +1039,6 @@ private slots:
         }
     }
 
-    // every Gel look draws the frame bands listed below
     void gelBandsDrawAsBefore() {
         const QHash<QString, QPair<QString, QString>> want{
             {"aqua", {"#d0eaea", "#afd9d9"}},           {"graphite", {"#e4e4e4", "#d0d0d0"}},
@@ -1072,7 +1059,6 @@ private slots:
         }
         store_->setColourMode(QStringLiteral("auto"));
     }
-    // moving Gel's tint moves the frame's bands with it, in every look
     void gelBandsFollowTheTint() {
         const QJsonObject gelPalette = bundled(QStringLiteral("gel"))["palette"].toObject();
         for (const QJsonValue& v : ThemePresets::colourPresets(bundled(QStringLiteral("gel")))) {
@@ -1083,7 +1069,6 @@ private slots:
             const QStringList moved = shownBands();
             const QVariantList authored = store_->settings().value("windowFrame").toMap().value("bands").toList();
             for (int i = 1; i <= 3; ++i) {
-                // the band names a role, and the role follows the tint
                 const QString role = authored.value(i).toMap().value("role").toString();
                 QCOMPARE(ThemeFormat::tintsOf(gelPalette[role]), QStringList{"aqua"});
                 QVERIFY2(moved[i - 1] != before[i - 1], qPrintable(QStringLiteral("%1 band %2").arg(id).arg(i)));
@@ -1094,7 +1079,6 @@ private slots:
         store_->setColourMode(QStringLiteral("auto"));
     }
 
-    // Aqua Dark's display fills stand off its window as far as Aqua's do off the light one
     void gelAquaDarkDisplayFillsMatchAqua() {
         const QJsonObject gel = bundled(QStringLiteral("gel"));
         const QJsonArray cps = ThemePresets::colourPresets(gel);
@@ -1109,7 +1093,6 @@ private slots:
         }
     }
 
-    // Frosted keeps the title bar's gloss: the title sits over the chrome and window
     void gelFrostedKeepsTheTitleBar() {
         const QJsonObject gel = bundled(QStringLiteral("gel"));
         const QJsonObject op = ThemePresets::findPreset(ThemePresets::transparencyPresets(gel), QStringLiteral("frosted"))["opacity"].toObject();

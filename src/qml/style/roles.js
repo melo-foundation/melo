@@ -1,9 +1,3 @@
-// The role tree: every node a palette may set, once. docs/theme-format.md has the rules.
-// id: the file key. parent: the node an unset one draws from. type: what is painted.
-// state: a state of its parent, the part. default: the colour when nothing up the chain is set.
-// follows: unset, it draws that node's chain instead of its own.
-// floating: Amount leaves it. group: nothing paints it. ThemeRoles.inc is generated from
-// this array (scripts/theme-tree/gen.py); a row is one line of JSON.
 .pragma library
 var NODES = [
 {"id": "Surface", "parent": "", "group": true, "label": "Surface"},
@@ -18,8 +12,11 @@ var NODES = [
 {"id": "checkBoxOn", "parent": "checkBox", "type": "surface", "state": "on"},
 {"id": "checkBoxOnHover", "parent": "checkBoxOn", "type": "surface", "state": "hover"},
 {"id": "checkBoxHover", "parent": "checkBox", "type": "surface", "state": "hover"},
+{"id": "checkBoxDisabled", "parent": "checkBox", "type": "surface", "state": "disabled", "follows": "checkBox"},
 {"id": "inputFocus", "parent": "input", "type": "surface", "state": "focus"},
+{"id": "inputDisabled", "parent": "input", "type": "surface", "state": "disabled", "follows": "input"},
 {"id": "skeleton", "parent": "button", "type": "surface", "label": "Skeleton", "default": "#333333"},
+{"id": "menuSkeleton", "parent": "skeleton", "type": "surface", "label": "Menu"},
 {"id": "sliderTrack", "parent": "button", "type": "surface", "label": "Track"},
 {"id": "volumeTrack", "parent": "sliderTrack", "type": "surface", "label": "Volume"},
 {"id": "scrollbarTrack", "parent": "sliderTrack", "type": "surface", "label": "Scroll"},
@@ -156,9 +153,6 @@ var NODES = [
 {"id": "link", "parent": "highlight", "type": "ink", "label": "Link"}
 ]
 
-// The table as lookups, built once. chain: the ids an unset node draws from, itself first:
-// a state's part at rest, the same state of the part's parent, that parent, and up to the
-// groups; press tries hover first. ThemeTree.cpp chainOf is the same rule.
 function build() {
     var row = {}, stateNode = {}, i, n
     for (i = 0; i < NODES.length; ++i) {
@@ -187,7 +181,6 @@ function build() {
         }
         return out
     }
-    // stateNode: "<part>:<state>" to its role; state: a role's state, "" at rest
     var t = { chain: {}, parent: {}, type: {}, def: {}, roles: [], surfaces: [], inks: [], floating: [],
               stateNode: stateNode, state: {} }
     for (i = 0; i < NODES.length; ++i) {

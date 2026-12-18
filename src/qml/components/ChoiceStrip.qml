@@ -1,19 +1,14 @@
 import QtQuick
 import ".."
 
-// One of a few words, in the style the theme gives toggles: the strip every
-// toggle row draws (ModeSegment, PopupModeToggle). Reports a pick; the owner
-// sets `value`. Each tab is named `prefix` + its word.
 Item {
     id: root
     property var model: []
     property string value
     property string prefix
-    // tabs share the strip's width equally instead of each taking its words' width
     property bool fill: false
     property real fontSize: 11
     property real rowHeight: Theme.ctl(20)
-    // an element scope (`effect.kind`) and its name in the theme editor, where the site has one
     property string themeScope: ""
     property string themeLabel: ""
     signal picked(string choice, int index)
@@ -28,7 +23,6 @@ Item {
         id: row
         x: root.pad; y: root.pad
         height: root.rowHeight
-        // under headerGrid framed choices butt and share their rule
         spacing: root.segmented ? 0 : Theme.headerGrid && Theme.toggles === "button" ? -Theme.gridRule : Theme.gap(2)
         Repeater {
             id: tabs

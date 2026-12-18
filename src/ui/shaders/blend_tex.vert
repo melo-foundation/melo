@@ -1,8 +1,4 @@
 #version 440
-// Textured variant: same blend state, but the source is another item's
-// rendered contents rather than a flat colour. That is what lets TEXT blend —
-// Qt draws glyphs with its own materials, which cannot have their pipeline
-// state changed, so the text is layered to a texture and this draws it.
 layout(location = 0) in vec2 qt_Vertex;
 layout(location = 1) in vec2 qt_MultiTexCoord0;
 layout(location = 0) out vec2 vTex;

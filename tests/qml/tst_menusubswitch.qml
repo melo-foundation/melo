@@ -3,15 +3,10 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// Two › rows in one menu: moving from one to the other, by click or by
-// resting on it, swaps the panel and keeps the menu. A press on the menu
-// closes the open panel before the menu sees the press (Qt.Popup), which is
-// what the test replays.
 Item {
     id: root
     width: 400; height: 300
 
-    // stands in for PlaylistFlyout and ChannelFlyout
     component Panel: QtObject {
         property bool visible: false
         property string arg: ""
@@ -23,6 +18,7 @@ Item {
     Panel { id: panelB }
     Connections { target: cm; function onSubClosed() { panelA.close(); panelB.close() } }
     property bool plainFired: false
+    property bool downloadFired: false
 
     QtObject { id: pressSource; signal windowPressed(var window) }
     ContextMenu { id: cm; presses: pressSource }
@@ -41,17 +37,18 @@ Item {
         when: windowShown
         function init() {
             root.plainFired = false
+            root.downloadFired = false
             cm.open(20, 20, [
                 { label: "Add to Playlist", sub: true, act: () => panelA.openAt("add") },
                 { label: "Add to Playlist & Download", sub: true, act: () => panelA.openAt("download") },
                 { label: "Go to channel", sub: true, act: () => panelB.openAt("channels") },
                 { label: "Plain", act: () => root.plainFired = true },
+                { label: "Download", sub: true, click: () => root.downloadFired = true, act: () => panelB.openAt("copies") },
             ])
             tryCompare(cm, "visible", true)
             tryVerify(() => rowAt("Plain") && rowAt("Plain").y > 0)
         }
         function cleanup() { cm.close() }
-        // a press on a row: the panel goes first, then the row gets the click
         function pressRow(label) {
             const r = rowAt(label)
             mouseMove(r.frame, r.frame.width / 2, r.frame.height / 2)
@@ -90,9 +87,27 @@ Item {
             verify(root.plainFired)
             verify(!cm.visible)
         }
+        function test_sub_row_with_a_click_acts_on_click() {
+            const r = rowAt("Download")
+            mouseMove(r.frame, r.frame.width / 2, r.frame.height / 2)
+            tryVerify(() => panelB.visible, 1000)
+            compare(panelB.arg, "copies")
+            verify(!root.downloadFired)
+            pressRow("Download")
+            verify(root.downloadFired)
+            verify(!cm.visible)
+        }
+        function test_sub_row_with_a_click_acts_before_its_panel_opens() {
+            const r = rowAt("Download")
+            mouseClick(r.frame, r.frame.width / 2, r.frame.height / 2)
+            verify(root.downloadFired)
+            verify(!cm.visible)
+            wait(300)
+            verify(!panelB.visible)
+        }
         function test_panel_closed_away_from_menu_closes_menu() {
             pressRow("Add to Playlist")
-            mouseMove(cm.menuItem, cm.menuItem.width + 60, -40)   // off the menu
+            mouseMove(cm.menuItem, cm.menuItem.width + 60, -40)
             const r = rowAt("Add to Playlist")
             tryVerify(() => !r.hovered)
             panelA.close()

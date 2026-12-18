@@ -2,22 +2,14 @@ import QtQuick
 import ".."
 import "errorui.js" as ErrorUi
 
-// Every error melo shows: what went wrong in one line, then the answers in
-// errorui.js's order. `blocking` is the dialog size (the line wraps, the
-// buttons sit under it, Report… at the left edge); otherwise the bar size, one
-// row. The face is the dialog role made opaque, so its words read the same on
-// glass themes as on solid ones.
 Surface {
     id: panel
     property string message
     property bool blocking: false
-    // [{ id, label, enabled? }], the main answer first
     property var actions: []
     property string namePrefix: "error_"
     property string messageName: ""
-    // a notice that is not a failure goes without the alert glyph
     property bool alert: true
-    // the widest a bar grows to; it is as wide as its content below that
     property real maxWidth: 520
     signal triggered(string id)
 
@@ -42,7 +34,6 @@ Surface {
         : padY * 2 + Math.max(Theme.btnH, line.height)
 
     readonly property real iconW: alert ? icon.width + Theme.gap(8) : 0
-    // the glyph centres on the first line's capitals, however many lines wrap below it
     TextMetrics { id: cap; font: line.font; text: "H" }
     Icon {
         id: icon
@@ -81,7 +72,6 @@ Surface {
         onClicked: panel.triggered(modelData.id)
     }
 
-    // bar: one row, right of the line; dialog: Report… left, the rest right
     Row {
         id: buttons
         anchors.right: parent.right

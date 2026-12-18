@@ -3,8 +3,6 @@
 #include <QQuickWindow>
 #include "FrameHold.h"
 
-// A held window swaps no frame however often it asks, and swaps one on release.
-// The mini bar's resize holds the main window this way (Main.qml).
 class TestFrameHold : public QObject {
     Q_OBJECT
 
@@ -34,7 +32,7 @@ private slots:
         QVERIFY(hold.isHeld(&r.win));
         const int before = r.swaps;
         for (int i = 0; i < 10; ++i) {
-            r.win.contentItem()->setOpacity(i % 2 ? 1.0 : 0.5);   // a dirty scene
+            r.win.contentItem()->setOpacity(i % 2 ? 1.0 : 0.5);
             r.win.update();
             QTest::qWait(20);
         }

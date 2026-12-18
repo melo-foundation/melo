@@ -2,8 +2,6 @@ import QtQuick
 import QtTest
 import "../../src/qml/components"
 
-// When melo says the theme's glass has no blur behind it, and what the
-// dialog's two buttons and Escape answer.
 Item {
     id: root
     width: 500; height: 400
@@ -31,7 +29,6 @@ Item {
             bn.active = true
             shows.wait(1000)
             compare(shows.count, 1)
-            // switching to another glass theme in the same run asks nothing
             bn.wanted = false; bn.wanted = true
             wait(120)
             compare(shows.count, 1)
@@ -122,7 +119,6 @@ Item {
             mouseClick(findChild(pd, "promptOk"))
             compare(got, "ok")
 
-            // Escape is not "Don't show again"
             pd.noticeDialog(text, "OK", "Don't show again", (a) => got = a)
             got = null
             keyClick(Qt.Key_Escape)

@@ -3,10 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// Skeleton transition contract: showing the skeleton is INSTANT (any fade-in
-// reads as a blank dip over just-cleared content); leaving it morphs — width
-// animates to the text's width under a cross-fade. Guards the Behavior
-// evaluation-order race that made show/hide animation nondeterministic.
 Item {
     width: 400; height: 100
 
@@ -34,14 +30,10 @@ Item {
             GridUi.memory = "low"
             st.loading = false
             wait(80)
-            // width stretches toward the measured text first, at full bar opacity;
-            // the dissolve starts after
             verify(st.barWidth !== 120, "width morphing: " + st.barWidth)
             compare(st.barOpacity, 1.0)
             tryVerify(() => st.barOpacity > 0.0 && st.barOpacity < 1.0, 1000,
                       "then dissolves")
-            // the bar aims at the text's width, not the placeholder's and
-            // not the empty text's ~1px, which shrinks the bar into itself
             verify(Math.abs(st.morphPart.toW - st.implicitWidth) < 2,
                    "bar heads for text width: " + st.morphPart.toW + " vs " + st.implicitWidth)
             const morphPart = st.morphPart
@@ -63,7 +55,6 @@ Item {
 
         function test_c_entering_loading_is_instant() {
             st.loading = true
-            // NO wait: must be fully shown synchronously after the state change
             compare(st.barOpacity, 1.0)
             compare(st.labelOpacity, 0.0)
             compare(st.barWidth, 120)

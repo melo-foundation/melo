@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   INTERCEPT_ACTIONS, EMPTY_GRANTS, validatePermissions, permissionWarnings, fsAllowGlob,
+  unknownPermissionKeys, rolesNeedScrobbling,
 } from "./permissions";
 
 describe("validatePermissions", () => {
@@ -75,6 +76,20 @@ describe("permissionWarnings", () => {
     expect(permissionWarnings({ capabilities: [], permissions: { rawNetwork: true } }).join(" "))
       .toMatch(/not limited to the sites/i);
   });
+  it("warns what you play for the roles that are told it", () => {
+    expect(permissionWarnings({ capabilities: ["source"], permissions: {}, roles: ["stream", "catalogue"] }).join(" "))
+      .not.toMatch(/what you play/i);
+    for (const r of ["recommender", "matcher", "identifier", "scrobbler"] as const)
+      expect(permissionWarnings({ capabilities: ["source"], permissions: {}, roles: ["stream", r] }))
+        .toEqual(["Sees what you play."]);
+    expect(permissionWarnings({ capabilities: ["source"], permissions: { scrobbling: true }, roles: ["stream"] }).join(" "))
+      .not.toMatch(/what you play/i);
+  });
+  it("warns what you play for an events plugin, once", () => {
+    expect(permissionWarnings({ capabilities: ["events"], permissions: {} })).toEqual(["Sees what you play."]);
+    expect(permissionWarnings({ capabilities: ["source", "events"], permissions: {}, roles: ["matcher"] }))
+      .toEqual(["Sees what you play."]);
+  });
   it("warns browser storage only when declared, and names the sites", () => {
     expect(permissionWarnings({ capabilities: ["source"], permissions: { network: ["x.com"] } }).join(" "))
       .not.toMatch(/storage/i);
@@ -87,8 +102,6 @@ describe("permissionWarnings", () => {
 });
 
 describe("catalog", () => {
-  // The twin of kActions in src/plugins/InterceptMap.cpp. A change here that
-  // is not made there is a manifest the sidecar accepts and the shell ignores.
   it("is the spec's v3 intercept list, plus melo's chrome actions", () => {
     expect([...INTERCEPT_ACTIONS]).toEqual(
       ["play", "pause", "stop", "next", "prev", "toggleCompact",
@@ -96,7 +109,27 @@ describe("catalog", () => {
        "openSettings", "togglePin"]);
   });
   it("empty grants grant nothing", () => {
-    expect(EMPTY_GRANTS).toEqual({ ui: false, rawNetwork: false, intercept: [], browserStorage: [], storageSeen: [] });
+    expect(EMPTY_GRANTS).toEqual({ ui: false, rawNetwork: false, intercept: [], browserStorage: [],
+                                   storageSeen: [], scrobbling: false });
+    expect(EMPTY_GRANTS.scrobbling).toBe(false);
+  });
+});
+
+describe("scrobbling", () => {
+  it("is a known permission", () => {
+    expect(unknownPermissionKeys({ scrobbling: true, storage: true })).toEqual(["storage"]);
+  });
+  it("is kept only when it is exactly true", () => {
+    expect(validatePermissions({ scrobbling: true }).permissions).toEqual({ scrobbling: true });
+    for (const v of [false, "true", 1, null, {}])
+      expect(validatePermissions({ scrobbling: v }).permissions).toEqual({});
+  });
+  it("is needed by the scrobbler alone", () => {
+    expect(rolesNeedScrobbling(["stream", "catalogue"])).toBe(false);
+    expect(rolesNeedScrobbling([])).toBe(false);
+    for (const r of ["recommender", "matcher", "identifier"] as const)
+      expect(rolesNeedScrobbling(["stream", r])).toBe(false);
+    expect(rolesNeedScrobbling(["stream", "scrobbler"])).toBe(true);
   });
 });
 
@@ -113,8 +146,6 @@ describe("fsAllowGlob", () => {
   });
 });
 
-// A refused site in another spelling ("google.com..", "*.google.com") is not a
-// host name and is refused.
 describe("browserStorage sites are plain host names", () => {
   const storage = (s: string) => validatePermissions({ network: [s], browserStorage: [s] }).error;
   it("refuses a refused site in another spelling", () => {
@@ -126,3 +157,14 @@ describe("browserStorage sites are plain host names", () => {
     expect(storage(" SoundCloud.com ")).toBeNull();
   });
 });
+
+describe("permissions.network", () => {
+  it("takes host names, wildcards and address literals, nothing else", () => {
+    const net = (n: unknown[]) => validatePermissions({ network: n });
+    expect(net(["api.example.com", "*.sndcdn.com", "localhost", "93.184.216.34"]).error).toBeNull();
+    expect(net(["0:0:0:0:0:0:0:1"]).permissions.network).toEqual(["::1"]);
+    for (const bad of ["exa mple.com", "http://x.com", "x.com:443", "[::1]", "fe80::1%eth0", "*.", "a..b", "1::2::3"])
+      expect(net([bad]).error, bad).toBe(`permissions.network: ${bad} is not a host name`);
+  });
+});
+

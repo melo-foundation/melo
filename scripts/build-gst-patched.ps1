@@ -9,7 +9,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $GstRoot = $GstRoot.TrimEnd('\')
 # meson option = the plugin it builds
-#   wasapi2: the sink's buffer-time sizes its buffer (500 ms without the patch)
+#   wasapi2: the sink's buffer-time sizes its buffer (500 ms without the patch); exclusive-active
+#     says whether the open device plays exclusive without converting
 #   videoparsers: av1parse drops a broken temporal unit's rest instead of aborting
 $plugins = [ordered]@{
   wasapi2      = 'sys/wasapi2/gstwasapi2.dll'

@@ -3,10 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// What the pattern is anchored to. Three answers and three looks: the window,
-// so an item slides across one pattern; the item, so the pattern starts again
-// in each and never moves with it; or the scrolled content, so a long list has
-// one pattern down all of it and each item keeps its own slice while scrolling.
 Item {
     width: 300; height: 200
     Flickable {
@@ -37,7 +33,6 @@ Item {
             compare(back.space, "scroll")
             verify(Theme.entryFromLayers(Theme.layersOf("#ff0000")).space === undefined,
                    "the default is not written")
-            // and a code carries it
             const code = Theme.entryToCode({ colour: "#ff0000", source: "opal", space: "scroll" })
             verify(code.indexOf("w2") > 0, code)
             compare(Theme.codeToEntry(code).space, "scroll")
@@ -51,8 +46,6 @@ Item {
             verify(Math.abs(fill.geo0.y - a) > 200, "the item moved through a fixed pattern")
         }
 
-        // the item's own: it cannot drift, because there is nothing to drift
-        // against — every card gets the same little gradient
         function test_item_space_never_moves() {
             fill.layers = lay("item")
             flick.contentY = 0
@@ -66,7 +59,6 @@ Item {
             compare(layerOf().geo1.x, card.width, "the unit is the item, not 800")
         }
 
-        // one pattern down the whole list: the item keeps its slice of it
         function test_scroll_space_travels_with_the_content() {
             fill.layers = lay("scroll")
             flick.contentY = 0

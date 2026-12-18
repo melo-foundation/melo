@@ -24,10 +24,9 @@ int VideoSurface::paintCount = 0;
 
 namespace {
 QRectF coverRect(const QSizeF& item, const QSize& frame) {
-    // PreserveAspectCrop: the source rect, in frame pixels, that fills the item
     if (frame.isEmpty() || item.isEmpty()) return QRectF(QPointF(0, 0), frame);
     const qreal ia = item.width() / item.height(), fa = qreal(frame.width()) / frame.height();
-    if (fa > ia) {           // frame wider: crop the sides
+    if (fa > ia) {
         const qreal w = frame.height() * ia;
         return QRectF((frame.width() - w) / 2, 0, w, frame.height());
     }
@@ -35,11 +34,8 @@ QRectF coverRect(const QSizeF& item, const QSize& frame) {
     return QRectF(0, (frame.height() - h) / 2, frame.width(), h);
 }
 
-struct Placement { QRectF rect; QRectF source; };   // where the picture goes, and which part of it
+struct Placement { QRectF rect; QRectF source; };
 
-// fill: crop the frame to the item. fit: the whole frame, bars around it.
-// stretch: the whole frame over the whole item. `mix` moves fit and stretch
-// continuously toward fill.
 Placement placement(const QRectF& bounds, const QSize& frame, const QString& fit, qreal mix) {
     const QRectF whole(QPointF(0, 0), frame);
     const QRectF cover = coverRect(bounds.size(), frame);
@@ -48,7 +44,6 @@ Placement placement(const QRectF& bounds, const QSize& frame, const QString& fit
     if (fit == QLatin1String("stretch"))
         return {bounds, QRectF(whole.topLeft() + (cover.topLeft() - whole.topLeft()) * mix,
                                whole.size() + (cover.size() - whole.size()) * mix)};
-    // the fit rect zoomed about the centre until it covers, then clipped to the item
     const QSizeF fitSz = QSizeF(frame).scaled(bounds.size(), Qt::KeepAspectRatio);
     const qreal coverScale = std::max(bounds.width() / fitSz.width(), bounds.height() / fitSz.height());
     const QSizeF vSz = fitSz * (1 + (coverScale - 1) * mix);
@@ -60,23 +55,19 @@ Placement placement(const QRectF& bounds, const QSize& frame, const QString& fit
 }
 
 QSGTexture* textureFor(QQuickWindow* win, const VideoPixels& px) {
-    // The QImage only points into the frame; the Picture keeps the frame
-    // until it shows another, so the texture never outlives it.
     const VideoPlane& p = px.planes[0];
     const QImage img(p.data, p.width, p.height, p.stride, QImage::Format_RGBA8888);
     return win->createTextureFromImage(img, QQuickWindow::TextureIsOpaque);
 }
 
-// One drawn frame: a texture node for RGBA (and for every frame on a renderer
-// without planes), a geometry node with VideoPlanesMaterial for NV12/I420.
 struct Picture {
     QSGNode* parent;
     QSGSimpleTextureNode* tex = nullptr;
 #ifdef MELO_VIDEO_PLANES
     QSGGeometryNode* geo = nullptr;
 #endif
-    std::shared_ptr<const VideoPixels> frame;   // what the node shows; pins its bytes through the render
-    std::weak_ptr<const VideoPixels> failed;    // the last frame with no twin, not tried again
+    std::shared_ptr<const VideoPixels> frame;
+    std::weak_ptr<const VideoPixels> failed;
 
     explicit Picture(QSGNode* p) : parent(p) {}
     ~Picture() { clear(); }
@@ -93,9 +84,6 @@ struct Picture {
 #endif
     void clear() { dropTex(); dropGeo(); frame.reset(); }
 
-    // Shows `px`. False when it cannot be drawn here (a planar frame with no
-    // RGBA twin on a renderer without planes); the previous picture stays.
-    // Nodes are prepended: the main picture stays under the fade.
     bool show(QQuickWindow* win, const std::shared_ptr<const VideoPixels>& px, bool planar) {
         if (px == frame) return true;
 #ifdef MELO_VIDEO_PLANES
@@ -104,7 +92,6 @@ struct Picture {
             auto* mat = geo ? static_cast<VideoPlanesMaterial*>(geo->material()) : nullptr;
             if (mat && mat->format() != px->format) { dropGeo(); mat = nullptr; }
             if (!geo) {
-                // the material joins the node with its frame set: an empty one samples nothing
                 mat = new VideoPlanesMaterial(win, px->format);
                 mat->setFrame(px);
                 geo = new QSGGeometryNode;
@@ -129,8 +116,6 @@ struct Picture {
         const auto rgba = rgbaOf(px);
         if (!rgba) { failed = px; return false; }
         dropGeo();
-        // A texture node joins the live tree only with its texture set: the
-        // software renderer reads it on append.
         const bool fresh = !tex;
         if (fresh) { tex = new QSGSimpleTextureNode; tex->setOwnsTexture(true); }
         tex->setTexture(textureFor(win, *rgba));
@@ -167,10 +152,10 @@ struct Picture {
 struct Node : QSGNode {
     Picture main{this};
     QSGOpacityNode* fade = nullptr;
-    std::unique_ptr<Picture> incoming;   // lives under `fade`
-    QString heldTrack;   // the track of the view last drawn
+    std::unique_ptr<Picture> incoming;
+    QString heldTrack;
 };
-}  // namespace
+}
 
 VideoSurface::VideoSurface() {
     setFlag(ItemHasContents);
@@ -191,12 +176,11 @@ QString VideoSurface::snapshot(const QString& name) const {
                            .convertToFormat(QImage::Format_RGB888);
     const QString dir = QStandardPaths::writableLocation(QStandardPaths::PicturesLocation) + QStringLiteral("/melo");
     if (!QDir().mkpath(dir)) return {};
-    // a title can carry a path separator or a control character; neither names a file
     QString base = name.trimmed();
     base.replace(QRegularExpression(QStringLiteral("[/\\\\\\x00-\\x1f:*?\"<>|]")), QStringLiteral(" "));
     base = base.simplified().left(120);
     if (base.isEmpty()) base = QStringLiteral("melo");
-    const int at = std::max(0, int(frame->pts));   // the RGBA twin carries no place
+    const int at = std::max(0, int(frame->pts));
     base += QStringLiteral(" %1m%2s").arg(at / 60).arg(at % 60, 2, 10, QLatin1Char('0'));
     QString path = dir + QLatin1Char('/') + base + QStringLiteral(".png");
     for (int n = 2; QFileInfo::exists(path); ++n)
@@ -206,15 +190,12 @@ QString VideoSurface::snapshot(const QString& name) const {
     return path;
 }
 
-// A frozen surface has no tick: the source's change is its one fetch.
 void VideoSurface::notifyTrackChange() {
     const auto live = s_live;
     for (VideoSurface* v : live)
         if (v->frozen_ && v->running_ && v->window()) v->fetch();
 }
 
-// Scrubbing while paused: the new place's picture arrives a moment after the
-// seek, so a frozen surface ticks until it has.
 void VideoSurface::notifySeek() {
     const auto live = s_live;
     for (VideoSurface* v : live) {
@@ -224,18 +205,11 @@ void VideoSurface::notifySeek() {
     }
 }
 
-// Under the basic render loop every update() is a full-window render: only a
-// changed picture on a visible surface asks for one.
-// The picture never goes blank while shown: an empty view keeps it, unless the
-// view belongs to another track; only stopping or hiding otherwise drops it.
 void VideoSurface::fetch() {
     if (!s_source) return;
     VideoView next = s_source->videoView();
-    if (frozen_ && thaw_.hasExpired() && tick_.isActive()) retick();   // the thaw is over
-    // frozen, only another track's view gets through
+    if (frozen_ && thaw_.hasExpired() && tick_.isActive()) retick();
     if (frozen_ && !thawed() && (next.trackId.isEmpty() || next.trackId == pending_.trackId)) return;
-    // A surface with no picture yet starts on the position's: one held from before it
-    // (a deck that went unwatched) leaves the poster up, and a frozen one ticks until it lands
     if (next.behind && !hasFrame_) {
         next.main.reset(); next.incoming.reset(); next.mix = 0;
         if (frozen_ && !thawed()) { thaw_ = QDeadlineTimer(1500); retick(); }
@@ -243,21 +217,18 @@ void VideoSurface::fetch() {
     if (!next.main && hasFrame_) {
         const bool otherTrack = !next.trackId.isEmpty() && !pending_.trackId.isEmpty()
                              && next.trackId != pending_.trackId;
-        if (!otherTrack) return;
-        dropNode_ = true;
-        update();
+        if (!otherTrack && !next.uncovered) return;
     }
     pending_ = std::move(next);
     const bool has = pending_.main != nullptr;
+    const bool revive = has && !hasFrame_;
     if (has != hasFrame_) { hasFrame_ = has; emit hasFrameChanged(); }
     const bool changed = pending_.main != view_.main || pending_.incoming != view_.incoming
                       || pending_.mix != view_.mix;
-    if (changed && isVisible()) update();
+    if (changed && (isVisible() || revive) && (has || dropNode_)) update();
 }
 
 void VideoSurface::retick() {
-    // Not gated on isVisible(): QML shows the surface on hasFrame, which only the tick sets.
-    // Under a hidden parent (a closed window) it only keeps the deck current: 100 ms.
     const bool on = running_ && (!frozen_ || thawed()) && window();
     const QQuickItem* p = parentItem();
     tick_.setInterval(p && !p->isVisible() ? 100 : 16);
@@ -268,7 +239,7 @@ void VideoSurface::retick() {
 void VideoSurface::setRunning(bool on) {
     if (running_ == on) return;
     running_ = on; emit runningChanged(); retick();
-    if (on) fetch();   // the first paint is the current picture, never a stale one
+    if (on) fetch();
     else dropPicture();
 }
 
@@ -282,9 +253,9 @@ void VideoSurface::dropPicture() {
 void VideoSurface::setFrozen(bool on) {
     if (frozen_ == on) return;
     frozen_ = on; emit frozenChanged();
-    if (!on) thaw_ = QDeadlineTimer();   // a thaw left from an earlier freeze is spent
+    if (!on) thaw_ = QDeadlineTimer();
     retick();
-    if (!on) update();   // a frozen surface had no tick to resume the paint
+    if (!on) update();
 }
 
 void VideoSurface::setFit(const QString& fit) {
@@ -307,7 +278,6 @@ void VideoSurface::setFilter(const QString& code) {
     update();
 }
 
-// Set during the scene-graph sync; QML hears of it after the frame.
 void VideoSurface::setContentRect(const QRectF& r) {
     if (r == contentRect_) return;
     contentRect_ = r;
@@ -317,14 +287,12 @@ void VideoSurface::setContentRect(const QRectF& r) {
 void VideoSurface::itemChange(ItemChange change, const ItemChangeData& value) {
     QQuickItem::itemChange(change, value);
     if (change == ItemVisibleHasChanged || change == ItemSceneChange) retick();
-    if (change == ItemVisibleHasChanged && value.boolValue) update();   // changes skipped while hidden
-    // a running surface keeps its picture hidden, and the tick keeps it current
+    if (change == ItemVisibleHasChanged && value.boolValue) update();
     if (change == ItemVisibleHasChanged && !value.boolValue && !running_) dropPicture();
 }
 
 void VideoSurface::geometryChange(const QRectF& newGeometry, const QRectF& oldGeometry) {
     QQuickItem::geometryChange(newGeometry, oldGeometry);
-    // A frozen surface has no tick; the crop must still follow the new size.
     if (newGeometry.size() != oldGeometry.size()) update();
 }
 
@@ -351,14 +319,12 @@ QSGNode* VideoSurface::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
         delete node; node = nullptr;
         view_ = {}; setContentRect({});
     }
-    // a frozen picture of another track is never held
     if (node && frozen_ && !pending_.trackId.isEmpty() && pending_.trackId != node->heldTrack) {
         delete node; node = nullptr;
         view_ = {}; setContentRect({});
     }
     const QRectF bounds = boundingRect();
     if (node && ((frozen_ && !thawed()) || !pending_.main)) {
-        // Frozen (and no seek's thaw) or between frames: the held picture still covers the bounds.
         setContentRect(node->main.place(bounds, fit_, fillMix_));
         node->main.filterWith(filterLayers_);
         if (node->incoming && !node->incoming->empty()) node->incoming->place(bounds, fit_, fillMix_);
@@ -367,8 +333,6 @@ QSGNode* VideoSurface::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
     if (!pending_.main) { view_ = {}; setContentRect({}); return nullptr; }
     if (!node) node = new Node;
     if (!node->main.show(window(), pending_.main, planar_)) {
-        // a frame this renderer cannot draw: the previous picture stays, and the
-        // frame counts as seen so the tick does not repaint for it
         view_ = pending_;
         if (node->main.empty()) { delete node; setContentRect({}); return nullptr; }
         setContentRect(node->main.place(bounds, fit_, fillMix_));
@@ -380,8 +344,6 @@ QSGNode* VideoSurface::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
 
     const bool dissolving = pending_.incoming && pending_.mix > 0;
     if (dissolving) {
-        // the fade joins the tree only once its picture is set: the software
-        // renderer reads it on append
         const bool fresh = !node->fade;
         if (fresh) {
             node->fade = new QSGOpacityNode;
@@ -397,7 +359,7 @@ QSGNode* VideoSurface::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
             delete node->fade; node->fade = nullptr;
         }
     } else if (node->fade) {
-        node->incoming.reset();          // takes its node out of `fade` first
+        node->incoming.reset();
         node->removeChildNode(node->fade);
         delete node->fade;
         node->fade = nullptr;

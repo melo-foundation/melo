@@ -3,6 +3,7 @@ import type { CookieSource } from "./settings";
 import { captureResponseCookies } from "./guest-cookies";
 import { webClientVersion, noteClientVersion } from "./client-version";
 import { playerTracking } from "./streams";
+import { isYouTubeVideoId, youtubeWatchUrlFor } from "./youtube-url";
 
 const CPN_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
@@ -17,8 +18,6 @@ export function generateCPN(): string {
 const BASE = "https://www.youtube.com";
 const UA = "Mozilla/5.0 (X11; Linux x86_64; rv:137.0) Gecko/20100101 Firefox/137.0";
 
-// Tracking URLs come from the watch page. Only https YouTube and Google hosts
-// are fetched, and only YouTube's get the cookies.
 const isHost = (h: string, d: string): boolean => h === d || h.endsWith("." + d);
 export function trackingUrl(raw: unknown): string {
   if (typeof raw !== "string" || !raw) return "";
@@ -29,7 +28,6 @@ export function trackingUrl(raw: unknown): string {
   } catch { return ""; }
 }
 
-/** The headers a tracking URL may carry: no identity outside youtube.com. */
 export function trackingHeaders(url: string, headers: Record<string, string>): Record<string, string> {
   if (isHost(new URL(url).hostname.toLowerCase(), "youtube.com")) return headers;
   const identity = new Set(["cookie", "authorization", "x-goog-authuser", "x-goog-visitor-id"]);
@@ -39,7 +37,6 @@ export function trackingHeaders(url: string, headers: Record<string, string>): R
 const trackFetch = (url: string, headers: Record<string, string>): Promise<Response> =>
   fetch(url, { headers: trackingHeaders(url, headers) });
 
-// Cached tracking sessions keyed by CPN
 interface TrackingSession {
   playbackUrl: string;
   delayplayUrl: string;
@@ -61,16 +58,13 @@ interface TrackingSession {
 
 const sessions = new Map<string, TrackingSession>();
 
-/** True when the watch page gave tracking URLs for this play. */
 export const tracked = (cpn: string): boolean => !!sessions.get(cpn)?.playbackUrl;
 
-/** The tracking URLs a play was given, empty where none came. */
 export function trackingUrls(cpn: string): { playback: string; watchtime: string; delayplay: string; ptracking: string } {
   const s = sessions.get(cpn);
   return { playback: s?.playbackUrl ?? "", watchtime: s?.watchtimeUrl ?? "", delayplay: s?.delayplayUrl ?? "", ptracking: s?.ptrackingUrl ?? "" };
 }
 
-/** Build the extra params appended to tracking base URLs (matching real player behavior) */
 function trackingParams(session: TrackingSession, extra: Record<string, string> = {}): string {
   const rt = ((Date.now() - session.startTime) / 1000).toFixed(3);
   const params = new URLSearchParams({
@@ -100,7 +94,6 @@ function trackingParams(session: TrackingSession, extra: Record<string, string> 
   return "&" + params.toString();
 }
 
-/** Headers for tracking GET requests (cookies + referer, no content-type) */
 async function trkHeaders(
   cookieSource: CookieSource,
   browser: string,
@@ -111,12 +104,11 @@ async function trkHeaders(
   delete headers["Content-Type"];
   delete headers["X-Origin"];
   headers["User-Agent"] = UA;
-  headers["Referer"] = `${BASE}/watch?v=${videoId}`;
+  headers["Referer"] = youtubeWatchUrlFor(videoId, "watch-time referer");
   return headers;
 }
 
-/** A YouTube video id: 11 characters of [A-Za-z0-9_-]. Anything else is never reported. */
-export const isVideoId = (id: unknown): id is string => typeof id === "string" && /^[A-Za-z0-9_-]{11}$/.test(id);
+export const isVideoId = isYouTubeVideoId;
 
 export async function reportPlayback(
   videoId: string,
@@ -149,7 +141,6 @@ export async function reportPlayback(
     profile,
   });
 
-  // The watch page first (its tracking URLs carry ei tokens), then the player endpoint
   let session: TrackingSession | null = null;
   let visitorData = "";
   try {
@@ -160,12 +151,12 @@ export async function reportPlayback(
     pageHeaders["Accept"] = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
     pageHeaders["Accept-Language"] = "en-US,en;q=0.5";
 
-    const pageRes = await fetch(`${BASE}/watch?v=${videoId}`, { headers: pageHeaders });
+    const pageRes = await fetch(youtubeWatchUrlFor(videoId, "watch page"), { headers: pageHeaders });
     if (cookieSource === "guest") captureResponseCookies(profile, pageRes);
     const html = await pageRes.text();
     noteClientVersion(html);
     const vd = /"visitorData":"([^"]+)"/.exec(html)?.[1];
-    if (vd) try { visitorData = JSON.parse(`"${vd}"`); } catch { /* none */ }
+    if (vd) try { visitorData = JSON.parse(`"${vd}"`); } catch { }
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let playerData: any;
@@ -208,7 +199,6 @@ export async function reportPlayback(
     );
   }
 
-  // Fire playback tracking
   if (session?.playbackUrl) {
     try {
       const url = session.playbackUrl + trackingParams(session);
@@ -243,7 +233,6 @@ export async function reportDelayplay(
 
   const headers = await trkHeaders(cookieSource, browser, profile, videoId);
 
-  // Fire delayplay
   if (session.delayplayUrl) {
     try {
       const url = session.delayplayUrl + trackingParams(session);
@@ -255,7 +244,6 @@ export async function reportDelayplay(
     }
   }
 
-  // Fire ptracking
   if (session.ptrackingUrl) {
     try {
       const url = session.ptrackingUrl + "&cpn=" + cpn + "&oid=" + session.channelId;
@@ -280,8 +268,11 @@ export async function reportWatchtime(
 ): Promise<void> {
   if (!isVideoId(videoId)) return;
   const session = sessions.get(cpn);
+  const len = Number(session?.duration) || duration;
+  const end = len > 0 ? Math.min(et, len) : et;
+  if (len > 0 && st >= len) return;
   const stR = String(Math.round(st));
-  const etR = String(Math.round(et));
+  const etR = String(Math.round(end));
 
   if (session?.watchtimeUrl) {
     try {
@@ -304,7 +295,6 @@ export async function reportWatchtime(
       console.error("[watchtime] watchtime report failed:", err);
     }
   } else {
-    // Fallback: minimal approach (won't feed recommendations but logs the attempt)
     try {
       const headers = await buildHeaders(BASE, cookieSource, browser, profile);
       delete headers["Content-Type"];
@@ -331,7 +321,6 @@ export async function reportWatchtime(
   }
 }
 
-/** report/* as the player sends them: nothing reaches YouTube while Send plays to YouTube is Off. */
 export function playerReports(on: () => boolean, who: () => readonly [CookieSource, string, string]) {
   return {
     playback: async (videoId: string, duration: number) => ({ cpn: on() ? await reportPlayback(videoId, duration, ...who()) : "" }),

@@ -16,7 +16,6 @@
 #include <cmath>
 
 namespace {
-// SAME rng/clock as BackgroundItem — the two renderers must stay in step
 constexpr quint32 kSeed = 0x1a2b3c4d;
 struct Rng {
     quint32 s;
@@ -33,7 +32,6 @@ double absT() {
     if (auto* c = AnimationClock::instance()) return c->seconds();
     return double(QDateTime::currentMSecsSinceEpoch() / 33) * 0.033;
 }
-// scaling (see BackgroundItem.cpp)
 constexpr double kRefArea = 1920.0 * 1080.0;
 constexpr int kPoolMult = 4;
 double sizeScaleFor(const QString& mode, double w, double h) {
@@ -48,9 +46,6 @@ int countFor(const QString& mode, int base, double w, double h) {
 QTimer* s_tick = nullptr;
 std::vector<ParticlesItem*> s_instances;
 
-// Dots are textured quads sampling a baked antialiased circle sprite —
-// plain quads rendered as SQUARES. The node owns the texture so it dies
-// on the render thread with the node.
 class DotsNode : public QSGGeometryNode {
 public:
     QSGTexture* tex = nullptr;
@@ -68,7 +63,7 @@ QImage dotSprite(const QColor& c) {
     p.drawEllipse(QRectF(1, 1, 62, 62));
     return img;
 }
-} // namespace
+}
 
 ParticlesItem::ParticlesItem(QQuickItem* parent) : QQuickItem(parent) {
     setFlag(ItemHasContents, true);
@@ -76,7 +71,6 @@ ParticlesItem::ParticlesItem(QQuickItem* parent) : QQuickItem(parent) {
     if (!s_tick) {
         s_tick = new QTimer(qApp);
         s_tick->setInterval(33);
-        // AnimationClock's tick when it runs, this timer only without one
         const auto step = [] {
             for (auto* it : s_instances)
                 if (it->wantsTick()) it->update();
@@ -129,7 +123,6 @@ void ParticlesItem::reseed() {
     particles_.clear();
     if (!active_) return;
     Rng rnd(kSeed);
-    // 4x pool, prefix drawn per countFor: resizes never re-layout
     const int count = int(opts_.value("count", 80).toDouble()) * kPoolMult;
     for (int i = 0; i < count; i++) {
         const double ang = rnd.next() * M_PI * 2, v = 0.2 + rnd.next() * 0.8;
@@ -156,9 +149,6 @@ QSGNode* ParticlesItem::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
 
     const int n = std::min<int>(particles_.size(),
         countFor(scaleMode, int(opts_.value("count", 80).toDouble()), w, h));
-    // PIXEL-space motion (p += v*speed px/frame @60fps, wrapped at the
-    // canvas edges); normalized-space motion would make speed depend on the
-    // window size
     std::vector<float> px(n), py(n);
     const double adv = speed * 60.0 * T;
     for (int i = 0; i < n; i++) {
@@ -170,7 +160,6 @@ QSGNode* ParticlesItem::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
         py[i] = float(y);
     }
 
-    // collect line pairs first (vertex count must be known up front)
     struct Pair { int i, j; float a; };
     std::vector<Pair> pairs;
     if (lines) {
@@ -192,7 +181,6 @@ QSGNode* ParticlesItem::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
         node->setFlag(QSGNode::OwnsMaterial);
         node->setFlag(QSGNode::OwnsGeometry);
     }
-    // circle sprite texture, regenerated when the color changes
     if (!node->tex || node->texKey != color.rgba()) {
         delete node->tex;
         node->tex = window()->createTextureFromImage(dotSprite(color));
@@ -226,7 +214,6 @@ QSGNode* ParticlesItem::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
     }
     node->markDirty(QSGNode::DirtyGeometry);
 
-    // line child node
     auto* lineNode = static_cast<QSGGeometryNode*>(node->firstChild());
     if (!lineNode) {
         lineNode = new QSGGeometryNode;
@@ -244,8 +231,7 @@ QSGNode* ParticlesItem::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
     auto* lv = lg->vertexDataAsColoredPoint2D();
     for (size_t k = 0; k < pairs.size(); k++) {
         const Pair& pr = pairs[k];
-        // premultiplied vertex color (scene graph convention)
-        const float la = pr.a * 0.55f;   // 1px GL line ~ 0.5px AA stroke
+        const float la = pr.a * 0.55f;
         const uchar a = uchar(la * 255);
         const uchar lr = uchar(cr * la), lgc = uchar(cg * la), lb = uchar(cb * la);
         lv[k * 2 + 0].set(px[pr.i], py[pr.i], lr, lgc, lb, a);

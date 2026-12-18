@@ -2,34 +2,16 @@ import QtQuick
 import QtQuick.Window
 import ".."
 
-// The effect an entry asks for, drawn beneath what it decorates (an ink's words
-// or a surface's rounded rectangle). `shape` is a Component drawing that thing in
-// place, filled with `parent.tint`; the thing itself is never touched or layered,
-// so words stay sharp.
-//
-//   outline        one white copy in a texture, dilated round a ring of radius
-//                  size by halodilate.frag, enough taps to close it
-//   hard shadow    one copy, offset
-//   glow, soft     one hidden copy, blurred Skia-style (downsample so half a
-//   shadow         sigma is about a texel, then separable Gaussian) and cut at
-//                  0.5*erfc(1/sqrt2), exactly one sigma out
 Item {
     id: halo
-    // the shape, and how big a size unit is for it (an ink: 6% of the
-    // font's pixel size; a surface: 2px)
     property Component shape: null
     property real unit: 1
-    property var effect: null          // Theme.effectOf(...)
-    property color colour: "#000000"   // resolved: a colour, or adapted
-    // what an ADAPTIVE halo colour reads. With one in this window the halo
-    // is drawn as coverage and filled per pixel from it, exactly as adaptive
-    // words are; without one `colour` is the flat fallback, adapted once
-    // against the ink.
+    property var effect: null
+    property color colour: "#000000"
     property Item backdrop: null
     readonly property bool adaptiveHalo: on && Theme.sourceOf(effect.colour) === "adaptive"
                                          && Theme.readable(backdrop, halo.Window.window)
     readonly property vector4d amounts: on ? Theme.adaptiveOf(effect.colour) : Qt.vector4d(0, 0, 0, 1)
-    // a styled effect colour fills the same coverage from styled.frag
     readonly property bool styledHalo: on && Theme.isStyled(Theme.sourceOf(effect.colour))
     readonly property bool masked: adaptiveHalo || styledHalo
     z: -1
@@ -37,24 +19,13 @@ Item {
     readonly property bool ring: on && effect.kind === "outline"
     readonly property bool hardShadow: on && effect.kind === "shadow" && effect.soft < 0.05
     readonly property bool blurred: on && !ring && !hardShadow
-    // Relative to the type. size, dx and dy are in units of 6% of the font's
-    // pixel size: 1 is a hairline on a 12px row and a real 3px stroke on a
-    // 52px title, and one theme setting looks right on both. A flat pixel
-    // count would be invisible on one and a slab on the other.
     readonly property real px: on ? effect.size * unit : 0
     readonly property real dx: on && effect.kind === "shadow" ? effect.dx * unit : 0
     readonly property real dy: on && effect.kind === "shadow" ? effect.dy * unit : 0
     readonly property int copies: ring ? Math.min(64, Math.max(8, Math.ceil(2 * Math.PI * px * 1.2))) : 0
-    // the caller places and sizes this over the thing it decorates
     visible: on
-    // how far the paint can reach past the label: the ring, a shadow's
-    // offset, or a blur's three sigma. The mask layer has to hold all of it.
     readonly property real pad: on ? Math.ceil(px * 4 + Math.max(Math.abs(dx), Math.abs(dy)) + 5) : 0
 
-    // The paint, in a box the size of the reach. Drawn straight to the
-    // window when the colour is flat; when adaptive the box is a zero-sized
-    // clip (rendered for its layer, never seen) and the HueLum below fills
-    // its coverage from the backdrop.
     Item {
         x: -halo.pad; y: -halo.pad
         width: 0; height: 0
@@ -69,8 +40,6 @@ Item {
                 x: halo.pad; y: halo.pad
                 width: halo.width; height: halo.height
 
-    // A clone: the shape, at the halo's size, filled with a tint. White when
-    // the coverage is what is wanted (a masked halo), the colour otherwise.
     component Clone: Item {
         property color tint: halo.masked ? "#ffffff" : halo.colour
         width: halo.width; height: halo.height
@@ -78,8 +47,6 @@ Item {
                  property color tint: parent.tint }
     }
 
-            // outline: one white copy of the words in a texture padded by
-            // the radius, dilated round the ring by halodilate.frag
             Loader {
                 active: halo.ring
                 sourceComponent: Item {
@@ -87,9 +54,6 @@ Item {
                     readonly property real rp: Math.ceil(halo.px) + 1
                     x: -rp; y: -rp
                     width: halo.width + 2 * rp; height: halo.height + 2 * rp
-                    // At a fractional scale the box's device rect is fractional, so sample points
-                    // sit off texel centres and the ring's taps round unevenly, weighting the
-                    // outline to one side. The shader snaps the sample point to the texel grid.
                     readonly property real dpr: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
                     readonly property size texSize: Qt.size(Math.max(1, Math.ceil(width * dpr)), Math.max(1, Math.ceil(height * dpr)))
                     Item {
@@ -119,7 +83,6 @@ Item {
                 }
             }
 
-            // hard shadow: the words again, once, moved
             Loader {
                 active: halo.hardShadow
                 sourceComponent: Clone { x: halo.dx; y: halo.dy; opacity: halo.effect.opacity }
@@ -130,10 +93,6 @@ Item {
                 sourceComponent: Item {
                     id: wide
                     readonly property real sigma: Math.max(0.5, halo.px)
-                    // The blur's 13 taps at half a sigma only work while that is about one texel;
-                    // beyond it they skip texels and stripe the halo. So the words are rendered
-                    // scaled down by k, blurred, and the cut draws them back at full size,
-                    // bilinear.
                     readonly property real dpr: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
                     readonly property real k: Math.max(1, Math.floor(sigma * dpr / 2))
                     readonly property real sigmaK: sigma / k
@@ -169,7 +128,6 @@ Item {
                             property vector2d tapStep: Qt.vector2d(0, wide.sigmaK * 0.5 / wide.smallH)
                         }
                     }
-                    // the cut, at full size: the blurred field scaled back up by k
                     ShaderEffect {
                         x: passV.x * wide.k + halo.dx; y: passV.y * wide.k + halo.dy
                         width: passV.width * wide.k; height: passV.height * wide.k
@@ -190,8 +148,6 @@ Item {
             }
         }
     }
-    // Built only once the coverage layer is on: a fill that binds its sampler before
-    // `paint` is a texture provider stays on an empty texture.
     Loader {
         x: -halo.pad; y: -halo.pad
         width: paint.width; height: paint.height

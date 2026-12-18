@@ -1,16 +1,18 @@
 #pragma once
 #include <QAbstractListModel>
 #include <QList>
+#include <functional>
 #include "Track.h"
 
-// Suggestions from yt/getNext (+ the autoplay item merged first).
 class SuggestionsModel : public QAbstractListModel {
     Q_OBJECT
     Q_PROPERTY(int count READ count NOTIFY countChanged)
 
 public:
     enum Roles { IdRole = Qt::UserRole + 1, TitleRole, ChannelRole, DurationRole,
-                 ThumbnailRole, IsAutoplayRole, ChannelIdRole, ArtistsRole, ArtistIdsRole };
+                 ThumbnailRole, IsAutoplayRole, ChannelIdRole, ArtistsRole, ArtistIdsRole,
+                 PlayableRole, ShownTitleRole, ShownArtistRole, SourceRole, PageUrlRole, SongIdRole,
+                 PrivateLinkRole, LiveRole };
 
     explicit SuggestionsModel(QObject* parent = nullptr) : QAbstractListModel(parent) {}
 
@@ -23,6 +25,8 @@ public:
         switch (role) {
             case IdRole: return t.id;
             case TitleRole: return t.title;
+            case ShownTitleRole: return t.shownTitle;
+            case ShownArtistRole: return t.shownArtist;
             case ChannelRole: return t.channel;
             case DurationRole: return t.duration;
             case ThumbnailRole: return t.thumbnail;
@@ -30,6 +34,12 @@ public:
             case ArtistsRole: return t.artists;
             case ArtistIdsRole: return t.artistIds;
             case IsAutoplayRole: return idx.row() == 0 && hasAutoplayFirst_;
+            case PlayableRole: return playable_ ? playable_(t) : t.playable;
+            case SourceRole: return t.source;
+            case PageUrlRole: return t.pageUrl;
+            case SongIdRole: return t.songId;
+            case PrivateLinkRole: return t.privateLink;
+            case LiveRole: return t.live;
         }
         return {};
     }
@@ -38,7 +48,15 @@ public:
         return {{IdRole, "trackId"}, {TitleRole, "title"}, {ChannelRole, "channel"},
                 {DurationRole, "duration"}, {ThumbnailRole, "thumbnail"},
                 {IsAutoplayRole, "isAutoplay"}, {ChannelIdRole, "channelId"},
-                {ArtistsRole, "artists"}, {ArtistIdsRole, "artistIds"}};
+                {ArtistsRole, "artists"}, {ArtistIdsRole, "artistIds"}, {PlayableRole, "playable"},
+                {ShownTitleRole, "shownTitle"}, {ShownArtistRole, "shownArtist"},
+                {SourceRole, "source"}, {PageUrlRole, "pageUrl"}, {SongIdRole, "songId"},
+                {PrivateLinkRole, "privateLink"}, {LiveRole, "live"}};
+    }
+
+    void setPlayable(std::function<bool(const Track&)> fn) { playable_ = std::move(fn); }
+    void playableChanged() {
+        if (!items_.isEmpty()) emit dataChanged(index(0), index(int(items_.size()) - 1), {PlayableRole});
     }
 
     Track at(int i) const { return (i >= 0 && i < items_.size()) ? items_[i] : Track{}; }
@@ -55,8 +73,6 @@ public:
         emit countChanged();
     }
 
-    // Paged related list: the next page appends, the autoplay item stays first.
-    // promote: into an empty list, the first row lands as the autoplay
     void append(const QList<Track>& more, bool promote = false) {
         QList<Track> add;
         for (const Track& t : more) {
@@ -74,8 +90,6 @@ public:
         emit countChanged();
     }
 
-    // A list played in order: `id` and every row before it go, and the row
-    // after it becomes the autoplay. False, and nothing moves, when absent.
     bool dropThrough(const QString& id) {
         int at = -1;
         for (int i = 0; i < items_.size(); ++i)
@@ -84,7 +98,6 @@ public:
         beginRemoveRows({}, 0, at);
         items_.remove(0, at + 1);
         endRemoveRows();
-        // the new first row was not first before, so its role changed
         hasAutoplayFirst_ = !items_.isEmpty();
         if (hasAutoplayFirst_) emit dataChanged(index(0), index(0), {IsAutoplayRole});
         emit countChanged();
@@ -104,5 +117,6 @@ signals:
 
 private:
     QList<Track> items_;
+    std::function<bool(const Track&)> playable_;
     bool hasAutoplayFirst_ = false;
 };

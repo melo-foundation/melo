@@ -2,8 +2,6 @@
 #include <QtTest>
 #include "CommandMap.h"
 
-// Synthesized focus object: same heuristic CommandMap uses (cursorPosition
-// Q_PROPERTY). Avoids linking Widgets / driving a real QKeyEvent.
 class CursorFocusObject : public QObject {
     Q_OBJECT
     Q_PROPERTY(int cursorPosition READ cursorPosition CONSTANT)
@@ -22,9 +20,6 @@ private slots:
         CommandMap m;
         QCOMPARE(m.commandForGesture(QStringLiteral("playerBar.doubleClick")), QString());
     }
-    // PlayerBar.qml double-click produces playerBar.doubleClick. Occupancy
-    // here is the gate that rebinding that gesture (e.g. to winamp.toggleGroup)
-    // does not still fire toggleCompact.
     void assigningGestureStealsOccupant() {
         CommandMap m;
         m.setGesture(QStringLiteral("playerBar.doubleClick"),
@@ -96,8 +91,6 @@ private slots:
         QVERIFY(m.invoke(QStringLiteral("playPause")));
         QCOMPARE(got, QStringLiteral("playPause"));
     }
-    // ApplicationShortcut would otherwise steal SettingsWindow's keyCatcher.
-    // Capturing disables a bare key, a modified key, AND toggleSearch (typing-exempt).
     void capturingDisablesBareModifiedAndToggleSearch() {
         CommandMap m;
         m.setKey(QStringLiteral("playPause"), QStringLiteral("Space"));
@@ -120,9 +113,6 @@ private slots:
         QVERIFY(del->isEnabled());
         QVERIFY(search->isEnabled());
     }
-    // Application-wide keys: a cursorPosition object focused in ANY window
-    // (plugin TextInput) must disable bare Space without QML setTyping.
-    // toggleSearch / uiLock stay enabled; capturing still wins.
     void focusObjectTypingDisablesBareSpaceNotToggleSearch() {
         CommandMap m;
         m.setKey(QStringLiteral("playPause"), QStringLiteral("Space"));
@@ -149,8 +139,6 @@ private slots:
         m.handleFocusObjectChanged(&other);
         QVERIFY(play->isEnabled());
     }
-    // Main.qml's window-local typing can stay true after another window is
-    // focused. A non-text focus object must not keep Space disabled.
     void staleSetTypingDoesNotDisableWhenOtherWindowFocused() {
         CommandMap m;
         m.setKey(QStringLiteral("playPause"), QStringLiteral("Space"));

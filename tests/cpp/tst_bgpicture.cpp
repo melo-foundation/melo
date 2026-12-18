@@ -8,9 +8,6 @@
 #include "BackgroundItem.h"
 #include "MeloEngineOnly.h"
 
-// A visualizer background in the preview baker's engine draws a held stand-in
-// for the audio, so its picture shows it; in melo's own engine it draws the
-// live spectrum, and nothing without one.
 class TestBgPicture : public QObject {
     Q_OBJECT
     QQmlEngine melo_, baker_;
@@ -59,11 +56,9 @@ private slots:
         QVERIFY2(drawn(inBaker.get()) > 150, "the picture is empty");
         std::unique_ptr<BackgroundItem> inMelo(make(&melo_, type));
         QVERIFY(inMelo);
-        QCOMPARE(drawn(inMelo.get()), 0);   // no spectrum here: the live path draws nothing
+        QCOMPARE(drawn(inMelo.get()), 0);
     }
 
-    // The triangles as the GPU fills them: each pixel centre takes the colour the
-    // triangle has there, premultiplied, over what is under it.
     static QImage rasterise(const std::vector<QSGGeometry::ColoredPoint2D>& v, const std::vector<quint32>& idx,
                             int W, int H, double dpr) {
         std::vector<float> buf(size_t(W) * H * 4, 0.f);
@@ -101,39 +96,42 @@ private slots:
         QTest::addColumn<QString>("type");
         for (const char* t : {"waves", "starfield", "vis-bars", "vis-radial", "vis-oscilloscope"}) QTest::newRow(t) << t;
     }
-    // The scene-graph geometry against what the painted item drew: at 2x, on transparent
     void theMeshLooksLikeThePicture() {
         QFETCH(QString, type);
         const int w = 300, h = 168; const double dpr = 2;
         std::unique_ptr<BackgroundItem> item(make(&baker_, type, w, h));
         QVERIFY(item);
-        item->setHold(true);   // one frame for both
-        QImage ref(int(w * dpr), int(h * dpr), QImage::Format_ARGB32_Premultiplied);
-        ref.setDevicePixelRatio(dpr);
-        ref.fill(Qt::transparent);
-        { QPainter p(&ref); item->paint(&p); }
-        std::vector<QSGGeometry::ColoredPoint2D> v; std::vector<quint32> idx;
-        item->buildMesh(dpr, v, idx);
-        const QImage got = rasterise(v, idx, ref.width(), ref.height(), dpr);
+        item->setHold(true);
+        const int frames = 16;
         int drawn = 0, off = 0; double sum = 0;
-        for (int y = 0; y < ref.height(); ++y)
-            for (int x = 0; x < ref.width(); ++x) {
-                const QRgb a = ref.pixel(x, y), b = got.pixel(x, y);
-                const int d = std::max({std::abs(qRed(a) - qRed(b)), std::abs(qGreen(a) - qGreen(b)),
-                                        std::abs(qBlue(a) - qBlue(b)), std::abs(qAlpha(a) - qAlpha(b))});
-                if (qAlpha(a) > 0 || qAlpha(b) > 0) { ++drawn; sum += d; if (d > 32) ++off; }
+        for (int f = 0; f < frames; ++f) {
+            item->heldT_ = 1000.0 + f * 7.3;
+            QImage ref(int(w * dpr), int(h * dpr), QImage::Format_ARGB32_Premultiplied);
+            ref.setDevicePixelRatio(dpr);
+            ref.fill(Qt::transparent);
+            { QPainter p(&ref); item->paint(&p); }
+            std::vector<QSGGeometry::ColoredPoint2D> v; std::vector<quint32> idx;
+            item->buildMesh(dpr, v, idx);
+            const QImage got = rasterise(v, idx, ref.width(), ref.height(), dpr);
+            int fd = 0, fo = 0;
+            for (int y = 0; y < ref.height(); ++y)
+                for (int x = 0; x < ref.width(); ++x) {
+                    const QRgb a = ref.pixel(x, y), b = got.pixel(x, y);
+                    const int d = std::max({std::abs(qRed(a) - qRed(b)), std::abs(qGreen(a) - qGreen(b)),
+                                            std::abs(qBlue(a) - qBlue(b)), std::abs(qAlpha(a) - qAlpha(b))});
+                    if (qAlpha(a) > 0 || qAlpha(b) > 0) { ++fd; sum += d; if (d > 32) ++fo; }
+                }
+            drawn += fd; off += fo;
+            if (f == 0 && qEnvironmentVariableIsSet("BGPICTURE_DUMP")) {
+                ref.save(QStringLiteral("%1/%2-painted.png").arg(qEnvironmentVariable("BGPICTURE_DUMP"), type));
+                got.save(QStringLiteral("%1/%2-mesh.png").arg(qEnvironmentVariable("BGPICTURE_DUMP"), type));
             }
-        qInfo("%s: %d px drawn, mean difference %.2f/255, %d px (%.2f%%) off by more than 32",
-              qPrintable(type), drawn, sum / std::max(1, drawn), off, 100.0 * off / std::max(1, drawn));
-        if (qEnvironmentVariableIsSet("BGPICTURE_DUMP")) {
-            ref.save(QStringLiteral("%1/%2-painted.png").arg(qEnvironmentVariable("BGPICTURE_DUMP"), type));
-            got.save(QStringLiteral("%1/%2-mesh.png").arg(qEnvironmentVariable("BGPICTURE_DUMP"), type));
         }
-        // what moves is edge coverage: a ramp where QPainter takes exact area (at most
-        // 1.2% of pixels past 32/255)
-        QVERIFY(drawn > 200);
+        qInfo("%s: %d px drawn over %d frames, mean difference %.2f/255, %d px (%.2f%%) off by more than 32",
+              qPrintable(type), drawn, frames, sum / std::max(1, drawn), off, 100.0 * off / std::max(1, drawn));
+        QVERIFY(drawn > 200 * frames);
         QVERIFY2(sum / drawn < 8, "the mean pixel moved");
-        QVERIFY2(off < drawn / 50, "more than 2% of the drawn pixels moved past 32/255");
+        QVERIFY2(off * 50 < drawn, "more than 2% of the drawn pixels moved past 32/255");
     }
 };
 

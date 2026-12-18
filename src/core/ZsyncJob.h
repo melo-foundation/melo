@@ -11,28 +11,19 @@
 class QNetworkAccessManager;
 class QNetworkReply;
 
-// Builds the new file next to the old one: the blocks the old file already has,
-// then the rest over HTTP Range requests, then the SHA-1. Run it on a thread of
-// its own; every signal is queued to the caller. Nothing is left behind on a
-// failure.
 class ZsyncJob : public QObject {
     Q_OBJECT
 public:
     enum Failure { Network, Damaged, Write, Cancelled };
     Q_ENUM(Failure)
 
-    // `controlUrl` resolves the control file's own URL line; `outPath` is
-    // created, and must sit on the same filesystem as the file it replaces.
     ZsyncJob(zsync::Control control, QUrl controlUrl, QString source, QString outPath,
              QObject* parent = nullptr);
     ~ZsyncJob() override;
 
-    // From any thread.
     void cancel() { cancelled_ = true; }
-    // a request that moves no data for this long fails as Network; before start()
     void setTransferTimeout(int ms) { timeoutMs_ = ms; }
 
-    // ranges whose gap is at most this many known blocks go in one request
     static constexpr qint64 kMergeGap = 32;
     static constexpr qint64 kMaxRequestBytes = 8 << 20;
     static constexpr int kParallel = 4;

@@ -5,32 +5,19 @@ import "appearance"
 import "appearance/elements.js" as E
 import "appearance/tintlayers.js" as TL
 
-// The colour picker window: SV square, hue and alpha strips, code, old/new preview,
-// and the layer stack where the caller allows it.
-// open(entry, ctx) is the only way in: ctx.commit(value) on OK, ctx.preview(value)
-// on every change, nothing on cancel; ctx.blend and ctx.adaptive say what this
-// entry may become. A window so it can own the entry's state and host popups,
-// which an overlay inside a modal cannot.
 MeloWindow {
     id: picker
     themeScope: "picker"
     title: filtersOnly ? "melo filter" : "melo colour"
     heading: filtersOnly ? "Filter" : "Colour"
-    // single: one plain colour (a tint), compact, dropped beside what opened it
     property bool single: false
     property var tintInfo: null
-    // the picker holds a tint's own layers: no place to opt out
     property bool tintStack: false
-    // A tint opened here has two views, as a fill picker has Solid and Gradient: Colour (its
-    // colour and shift) and Layers (the stack its places draw). Both write on OK only.
     property bool tintLayers: false
     property bool tintModesOk: false
-    property var tintColourOpen: null   // the Colour view's ctx, to go back to
+    property var tintColourOpen: null
     readonly property bool tintModes: single && tintInfo !== null && tintModesOk && typeof ThemeBackend !== "undefined"
-    // the compact one-colour popup; a tint's Layers view takes the stack's layout in the same window
     readonly property bool compact: single && !tintLayers
-    // Nothing is written until OK, and Cancel puts the tint back as it was: each view keeps
-    // its value in tintEdit, and the preview shows them all.
     property var tintEdit: ({})
     property var tintLayersOut: null
     function tintEditWith(k, v) { const e = Object.assign({}, tintEdit); e[k] = v; tintEdit = e; return e }
@@ -56,8 +43,6 @@ MeloWindow {
             const refAt = (hex) => { const r = ThemeBackend.tintRef(id, String(hex)); return r && r.ref ? r.ref : null }
             tintStack = true
             load(TL.toEntry(before, t, refAt, (r) => ThemeBackend.tintColour(r, 1)), ({ blend: true, adaptive: true, tints: true }))
-            // the stack as it opened, written back: untouched, the tint's own layers go back as they were,
-            // not with the levers the picker fills in (open and OK changes nothing)
             const opened = JSON.stringify(write(currentValue()))
             tintLayersOut = (v) => { const w = write(v); return JSON.stringify(w) === opened ? before : w }
         } else {
@@ -71,34 +56,23 @@ MeloWindow {
         sizeForMode()
         ThemeBackend.previewTintEdit(id, tintEdit)
     }
-    // a tint's two views are a window of their own: its Layers view opens the fill gallery,
-    // which a popup would close on. Set while hidden, in open().
     property bool popupKind: single
     flags: popupKind ? (Qt.Popup | Qt.FramelessWindowHint)
-                     : (Qt.Dialog | Qt.FramelessWindowHint)   // a child of settings: above it, no taskbar entry
+                     : (Qt.Dialog | Qt.FramelessWindowHint)
     onCloseRequested: picker.reject()
-    minimumWidth: Theme.sp(300)
-    // a floor, not the content: content that grows scrolls inside rather than resizing the window
+    readonly property real railW: filtersOnly ? Theme.sp(236) : showSources ? Theme.sp(112) : 0
+    minimumWidth: Math.max(Theme.sp(300), railW <= 0 ? 0 : Math.ceil(Theme.inset("tool", "left") + Theme.inset("tool", "right")
+                           + railW + Theme.gap(10) + rowLabelWidth + Theme.gap(8) + Theme.ctl(60) + Theme.gap(8) + Theme.gap(34)))
     minimumHeight: Math.round(chromeHeight + Theme.ctl(220))
 
-    property real hue: 0          // 0..1
+    property real hue: 0
     property real sat: 1
     property real val: 1
     property real alpha: 1
-    // "" for an ordinary colour; otherwise the palette entry is a blend mode
-    // and the colour below is its SOURCE, not the surface's appearance.
     property string blendMode: ""
-    // A plain colour with no blend is stored as the colour string. Source and blend
-    // are separate lists because inverting and multiplying compose. Adaptive covers
-    // invert (hue 0, lum -1, sat 0) plus hue shifts and flips away from mid-grey;
-    // BlendItem keeps invert for the converter only.
-    // Order: sources, fills, then filters, which draw nothing of their own and are
-    // offered only where there is something under them.
     readonly property var sourceModes: filtersOnly ? Theme.filterNames
                                        : ["colour", "adaptive"].concat(Theme.styledKinds).concat(Theme.filterNames)
-    // ctx.filters: a stack of filters alone (the media filter), every layer one, the bottom one too
     property bool filtersOnly: false
-    // what a stack of filters alone is shown over: a picture, as the media filter's are
     readonly property var filterSample: ({ colour: "#ffffff", source: "image",
                                            params: ({ src: Qt.resolvedUrl("appearance/preview-art/filter-sample.jpg").toString(), fit: 1 }) })
     function overSample(e) {
@@ -106,23 +80,12 @@ MeloWindow {
         const ls = e !== null && typeof e === "object" && Theme.isList(e.layers) ? Array.prototype.slice.call(e.layers) : [e]
         return ({ layers: [filterSample].concat(ls) })
     }
-    // Every hardware factor BlendItem implements. Pinned against it by
-    // tst_themekeys: a mode offered here that it does not have draws nothing.
     readonly property var blendModes: ["normal", "multiply", "screen",
                                        "darken", "lighten", "subtract"]
-    // Per layer: the bottom layer's blend is the entry's, against the window, which
-    // nothing captures, so only the six GPU blend factors BlendRect implements. Higher
-    // layers blend in stackblend.frag and get every mode, at an offscreen pass each.
     readonly property var blendChoices: layerAt > 0
         ? ["normal"].concat(Theme.blendCodes.slice(1)) : blendModes
-    // Simple mode only dyes: a plain colour takes the colour, a stack or opal is
-    // re-tinted and keeps its kind, so visiting in Simple never flattens anything.
-    // Re-read once settings load; they arrive after the window is built.
     property bool advancedPref: typeof Settings !== "undefined"
                                 ? (Settings.loaded, Settings.uiGet("pickerAdvanced", false) === true) : false
-    // An entry Simple cannot edit does not get the Simple view. Dyeing needs a
-    // layer with a base colour; an entry that is only contrast has none, and
-    // a square that changes nothing is worse than the controls it replaced.
     readonly property bool canDye: {
         const ls = layers.length ? layers : [originalRaw]
         for (let i = 0; i < ls.length; ++i) {
@@ -132,11 +95,7 @@ MeloWindow {
         return false
     }
     readonly property bool advanced: advancedPref || !canDye || tintLayers
-    // The last five entries made or applied, newest first, one of each: what
-    // a swatch's right-click offers. Kept by value across sessions, and read
-    // when asked, not bound: a var bound to a Settings read is evaluated once
-    // at creation, before the file is in, and never again.
-    property var recents: []          // the store itself where there is no Settings (a test)
+    property var recents: []
     function recentList() {
         const v = typeof Settings !== "undefined" ? Settings.uiGet("recentEntries", []) : recents
         return Theme.isList(v) ? v : []
@@ -144,8 +103,6 @@ MeloWindow {
     function remember(v) {
         const code = Theme.entryToCode(v)
         if (!code) return
-        // by index: what Settings hands back is a QVariantList, which has a
-        // length and no iterator
         const out = [v], was = recentList()
         for (let i = 0; i < was.length && out.length < 5; ++i)
             if (Theme.entryToCode(was[i]) !== code) out.push(was[i])
@@ -156,8 +113,6 @@ MeloWindow {
         advancedPref = on
         if (typeof Settings !== "undefined") Settings.uiSet("pickerAdvanced", on)
     }
-    // the first layer a dye would land on, so the wheel is never showing a
-    // colour that changes nothing
     function firstDyeable() {
         for (let i = 0; i < layers.length; ++i) {
             if (roleOf(layers[i]).length) continue
@@ -183,10 +138,6 @@ MeloWindow {
         { key: "stAngle", label: sourceMode === "tidal" ? "tilt" : ["contour", "trace", "doodle"].includes(sourceMode) ? "phase"
                                 : Theme.fillShape(sourceMode) ? "light" : "angle", from: 0, to: 360, step: 1 }
     ] : []).concat((layerCount > 1 || !needsColour) && !tintLayers
-        // A layer with no colour has no alpha either: the strip that carries
-        // it belongs to the colour, so its own opacity is the only way to
-        // fade a rainbow, an adaptive surface or a filter, whether or not
-        // anything is stacked with it. A tint's layers have their own Opacity row.
         ? [{ key: "layerOpacity", label: "opacity", from: 0, to: 1, step: 0.01 }] : [])
      .concat(layerCount > 1
         ? [{ key: "layerPhase", label: "phase", from: 0, to: 1, step: 0.01 }] : [])
@@ -197,25 +148,13 @@ MeloWindow {
                   && (imageFit !== 5 || o.key !== "stAngle"))
     property string sourceMode: "colour"
     readonly property int imageFit: sourceMode === "image" ? optionOf("fit") : 0
-    // An adaptive surface takes its colours from the backdrop, so it has no
-    // source colour to choose: the swatch, the strips and the hex field would
-    // all be controls that change nothing, and they hide.
     readonly property bool styled: Theme.isStyled(sourceMode)
-    // A filter changes the layers under it and has nothing of its own: no
-    // colour, no levers, no anchor, no blend — only its options.
     readonly property bool isFilterKind: Theme.isFilter(sourceMode)
-    // the wheel shows whenever there is a colour to edit: a plain colour, a
-    // base, or a stop of the palette
     readonly property bool needsColour: sourceMode === "colour" || hasBase || stops.length > 0 || endEdit !== null
-    // a styled fill's levers
     property real stSpeed: 0.3
     property real stScale: 1
     property real stAngle: 0
     property string stSrc: ""
-    // A kind's own options for the selected layer, as edited. Held here rather
-    // than read back out of the stored layer, so what the sliders say and what
-    // gets written cannot drift, and so a kind whose options this build has
-    // never heard of still rides through untouched.
     property var stOwn: ({})
     function optionOf(name) {
         if (sourceMode === "image") return Theme.imageOption(stOwn, name)
@@ -226,30 +165,20 @@ MeloWindow {
         return 0
     }
     function setOption(name, v) {
-        // a toggle holds one of its choices
         const tog = Theme.fillOptions(sourceMode).some(o => o.name === name && Theme.isList(o.toggle))
         const val = tog ? Math.round(parseFloat(v)) : Number(parseFloat(v).toFixed(3))
-        // A value already held is not a change. The slider's value is bound to
-        // this and its live signal writes back through here, so echoing an
-        // unchanged number would return a new `stOwn` object, re-evaluate the
-        // binding, and go round again.
         if (optionOf(name) === val) return
         const before = Theme.seedChosen(sourceMode, stOwn)
         const o = ({})
         for (const k in before) o[k] = before[k]
         o[name] = val
-        // chosen colours switched on, or more slots: what they show is stored as picks
         stOwn = Theme.growChosen(sourceMode, Theme.seedChosen(sourceMode, o), Theme.chosenSlots(sourceMode, before))
         livePreview()
     }
-    // a row's name column, so the sliders under one another start together
     readonly property real rowLabelWidth: Theme.sp(72)
     readonly property var settingsWindow: fillSettings
     readonly property var fillSelectWindow: fillSelect
-    // A tint's two ends, each a colour, a role or a tint, picked in a colour picker of their own
     function tintEnd(name) { return stOwn[name] }
-    // a tint's colours between its ends, evenly spaced: + adds one where the ramp is now, so
-    // nothing moves until it is edited; - takes the last
     function tintMid(i) { const m = Theme.tintMids(stOwn); return i < m.length ? m[i] : undefined }
     function addTintMid() {
         const m = Theme.tintMids(stOwn)
@@ -276,14 +205,9 @@ MeloWindow {
         stOwn = o
         livePreview()
     }
-    // One of a filter's colours on the wheel, in this window: a tint end ({ name: "dark",
-    // fallback: "text" }) or one of the chosen colours ({ name: "pal", index }). The wheel, the
-    // role and the tint rows then edit it, and each change is written back as it happens: a
-    // role by name, a colour following a tint, or a colour.
     property var endEdit: null
     onSourceModeChanged: {
         endEdit = null
-        // a tint's new fill starts still, in its own colours (Natural): no palette is seeded
         if (!tintStack || loading || !tintInfo) return
         stSpeed = 0
     }
@@ -324,7 +248,6 @@ MeloWindow {
         } else o[e.name] = v
         stOwn = o
     }
-    // A palette filter's colours: each a colour, a role or a tint, unset ones on the ramp
     function paletteAt(i) { const pal = Theme.isList(stOwn.pal) ? stOwn.pal : []; return i < pal.length ? pal[i] : undefined }
     function setPaletteAt(i, v) {
         const seeded = Theme.seedChosen(sourceMode, stOwn)
@@ -337,25 +260,17 @@ MeloWindow {
         stOwn = o
         livePreview()
     }
-    // The wheel edits one colour. A kind with a base shows the entry's colour as the
-    // first swatch; a palette kind shows one swatch per stop (+ adds, − drops the
-    // chosen one), or the kind's classic look with no stops.
     readonly property bool hasBase: sourceMode === "colour" || Theme.fillBase(sourceMode)
     readonly property bool hasPalette: Theme.fillPalette(sourceMode)
-    // Tints (ctx.tints): each colour of the selected layer may follow one,
-    // {id, l, c, h} or a grey's {id, l, dc, hue}; null follows none. A tinted
-    // colour is written with its tint, so it keeps following it.
     property bool tintable: false
     property var baseRef: null
     property var stopRefs: []
-    property bool wholePart: false       // the target is every colour of the part
-    property string wholeTint: ""          // what All colours took last: a tint, or "" (own)
-    // the colour field, hue, alpha and code: only for a colour of its own
+    property bool wholePart: false
+    property string wholeTint: ""
     readonly property bool ownControls: !wholePart && editRef === null
     function refAt(i) { return i < 0 ? baseRef : (stopRefs[i] || null) }
     function target(i) { wholePart = false; editColour(i) }
     function targetAll() { wholePart = true; wholeTint = "" }
-    // the tint itself, in a picker of its own; this one shows the new colour
     property var tintPicker: null
     function editTint(id, at) {
         const t = tintById(id)
@@ -377,8 +292,6 @@ MeloWindow {
             afterCommit: refreshParent }))
     }
     readonly property var editRef: editing < 0 ? baseRef : (stopRefs[editing] || null)
-    // What "Colour from" follows now: a palette key or role (editable: its own colour, everywhere it is used),
-    // a tint (editable), the desktop (fixed), or own (the colour above is the slot's)
     readonly property var source: {
         const dep = typeof ThemeBackend !== "undefined" ? ThemeBackend.revision : 0
         if (paletteKey !== "") return { kind: "key", name: paletteKey, colour: Theme.colorOf(Theme.entryOf(paletteKey), Theme.roleColour(paletteKey)), editable: true }
@@ -388,9 +301,7 @@ MeloWindow {
         if (desktopNow !== "") return { kind: "desktop", name: "", colour: current, editable: false }
         return { kind: "own", name: "", colour: current, editable: false }
     }
-    // the followed palette key or role itself, in a picker of its own, live and undoable; this one follows it
     property var sourcePicker: null
-    // where a source's colour goes: the theme's palette, undoable; tests swap them
     property var sourceWrite: (k, c) => AppearanceDraft.setRole(k, c)
     property var sourcePreview: (k, c) => ThemeBackend.previewPaletteColor(k, c)
     function editSource(at) {
@@ -409,7 +320,6 @@ MeloWindow {
     }
     function tintsList() { return typeof ThemeBackend !== "undefined" ? ThemeBackend.tints : [] }
     function tintById(id) { const ts = tintsList(); for (let i = 0; i < ts.length; ++i) if (ts[i].id === id) return ts[i]; return null }
-    // the selected place's opt-out from its tint's layers, on its ref
     function placeLayers(on) {
         if (!editRef) return
         const r = Object.assign({}, editRef)
@@ -421,9 +331,6 @@ MeloWindow {
         if (editing < 0) baseRef = r
         else { const a = stopRefs.slice(); while (a.length <= editing) a.push(null); a[editing] = r; stopRefs = a }
     }
-    // the selected colour follows a tint from where it is now: nothing moves
-    // With the layer itself selected (not one of its stops), its stops with a
-    // colour of their own follow too: the layer is the thing chosen.
     function followTint(id) {
         if (wholePart) { wholeTint = id; tintWholePart(id); return }
         if (pictureTintable) { followPicture(id); return }
@@ -440,7 +347,6 @@ MeloWindow {
         if (layerWide) stopRefs = stops.map((c, i) => { const q = ThemeBackend.tintRef(id, String(c)); return q.ref && !q.grey ? q.ref : (stopRefs[i] || null) })
         livePreview()
     }
-    // the selected colour is a desktop colour itself, no tint between
     function followDesktop(entry) {
         hexInput.focus = false
         setEditRef(null)
@@ -451,12 +357,8 @@ MeloWindow {
         desktopHex = current.toString()
         syncHex(true); livePreview()
     }
-    // the desktop colour the selected colour is, "" for none
     readonly property string desktopNow: desktopEntry.length > 0 && editing < 0 && editRef === null
                                          && current.toString() === desktopHex ? desktopEntry : ""
-    // An image layer follows a tint through its modifiable colour (params.from):
-    // the picture's pixels near it move as the tint moves (Photoshop's Replace
-    // Color). The layer's colour is that colour, so nothing moves until the tint does.
     readonly property bool pictureTintable: tintable && sourceMode === "image"
     readonly property string pictureFrom: stOwn.from !== undefined ? String(stOwn.from) : ""
     readonly property real pictureRange: stOwn.range !== undefined ? Number(stOwn.range) : 0.35
@@ -480,12 +382,10 @@ MeloWindow {
         const o = Object.assign({}, stOwn); o.from = opaque; stOwn = o
         syncHex(true); livePreview()
     }
-    // an offset moved: the colour is the tint's at that offset
     function setOffset(key, v) {
         const was = editRef
         const r = Object.assign({}, editRef); r[key] = v
         setEditRef(r)
-        // the layer moves as one: its stops on the same tint by the same amount
         if (editing < 0 && stops.length) {
             const old = Number(was[key] !== undefined ? was[key] : (key === "c" ? 1 : 0))
             const st = stops.slice(), rs = stopRefs.slice()
@@ -505,8 +405,6 @@ MeloWindow {
         syncHex(true)
         if (previewCb) previewTick.start()
     }
-    // every colour of every layer with a colour of its own follows the tint;
-    // greys stay as they are
     function tintWholePart(id) {
         const ls = layerEntries()
         const refOf = (c) => { const r = ThemeBackend.tintRef(id, String(c)); return r.ref && !r.grey ? r.ref : null }
@@ -527,8 +425,8 @@ MeloWindow {
         loadLayer(ls[layerAt])
         syncHex(true); livePreview()
     }
-    property var stops: []                        // the palette, strings
-    property int editing: -1                      // -1: the base colour, else a stop
+    property var stops: []
+    property int editing: -1
     property string baseKept: "#ffffff"
     readonly property int colourCount: (hasBase ? 1 : 0) + stops.length
     readonly property bool twoColours: hasPalette || (hasBase && stops.length > 0)
@@ -549,9 +447,7 @@ MeloWindow {
         const st = stops.slice(); st.push(stops.length ? stops[stops.length - 1] : current.toString()); stops = st
         editColour(stops.length - 1); livePreview()
     }
-    // Natural: the fill's own colours, its palette cleared
     readonly property bool natural: hasPalette && stops.length === 0
-    // the layer is marked Natural: stored so, or chosen here; never added to a layer opened without it
     property bool naturalMarked: false
     function setNatural() {
         naturalMarked = true
@@ -568,10 +464,6 @@ MeloWindow {
         loadOnWheel(Theme.colorOf(editing < 0 ? baseKept : st[editing], "#ffffff"))
         syncHex(); livePreview()
     }
-    // Where a stop sits is what it means: a gradient's stops are read in
-    // order, so moving one is an edit of the palette, not of a colour. The
-    // selected stop's colour lives on the wheel rather than in `stops`, so it
-    // is written back before the swap or the move would drop it.
     function moveStop(d) {
         const j = editing + d
         if (editing < 0 || j < 0 || j >= stops.length) return
@@ -588,37 +480,19 @@ MeloWindow {
     function stopColour(i) { return editing === i ? current : Theme.colorOf(stops[i], "#ffffff") }
     readonly property var liveStops: { const out = []; for (let i = 0; i < stops.length; ++i) out.push(stopColour(i).toString()); return out }
     readonly property var liveParams: ({ speed: stSpeed, scale: stScale, angle: stAngle, colours: liveStops, src: stSrc })
-    // hue, luminosity, saturation: -1..1 each, and only adaptive reads them.
     property real adHue: 0
     property real adLum: -1
     property real adSat: 0
-    // 0..1, and the one amount a hardware mode could never have: half an
-    // invert is not a blend factor, but half an adapted colour alpha-overed
-    // onto the backdrop is just alpha.
     property real adOpacity: 1
-    // The stack. Everything above is the SELECTED layer's working state, the
-    // way `stops` and `editing` are one palette stop's: the other layers are
-    // kept as entries and the selected one is written back into the list
-    // whenever the selection moves. Bottom to top, as they are drawn.
     property var layers: []
     property int layerAt: 0
     readonly property int layerCount: Math.max(1, layers.length)
-    // A layer's own opacity, and only where a second layer makes it mean
-    // something: with one layer the colour's own alpha already is this.
     property real layerOpacity: 1
-    // 0..1 of a turn, so two layers of one kind are not the same picture
     property real layerPhase: 0
-    // Where the layer draws: the whole shape, a band within `layerMaskDist` px of
-    // the edge, or everything beyond that band.
     property string layerMask: "all"
     property real layerMaskDist: 3
-    // how far the band's edge fades; 0 is a hard line
     property real layerMaskSoft: 0
-    // What the pattern is anchored to: the window (the default), this item,
-    // or the content of whatever is scrolling it.
     property string layerSpace: "window"
-    // View state, never committed: a layer switched off to see what it does,
-    // or every other layer switched off to see only it.
     property var muted: []
     property int soloAt: -1
     function layerShown(i) { return soloAt >= 0 ? i === soloAt : !muted[i] }
@@ -629,15 +503,10 @@ MeloWindow {
     }
     function toggleSolo() { soloAt = soloAt === layerAt ? -1 : layerAt; livePreview() }
 
-    // the selected layer written back into the list
     function layerEntries() {
         const out = layers.slice()
         if (out.length === 0) return [layerValue()]
         out[Math.max(0, Math.min(out.length - 1, layerAt))] = layerValue()
-        // A stack is usually shades of one idea, so a dye re-tints every layer
-        // that has a base colour and leaves the rest alone. Dyeing only the
-        // selected one would leave the others contradicting it. A layer that
-        // follows a role or a tint keeps following it.
         if (!advanced) {
             const c = baseOut(current)
             for (let i = 0; i < out.length; ++i) {
@@ -657,9 +526,6 @@ MeloWindow {
         loadLayer(ls[i])
         syncHex(true)
     }
-    // A layer arrives still. Speed 0 by default is the whole mitigation for
-    // having no cap: a stack costs what it costs, but the expensive part of it
-    // is asked for rather than handed over.
     function addLayer() {
         if (compact) return
         const ls = layerEntries()
@@ -691,16 +557,11 @@ MeloWindow {
     }
 
     property color original: "#000000"
-    // ctx.own: places inside the reach with a colour of their own, and whether OK covers them:
-    // { label, value, options, index }; OK hands the chosen index to the commit after the value
     property var ownChoice: null
     property int ownIndex: 0
     property var cb: null
-    // Called on every change while open. Optional: unset means no preview, not the
-    // commit callback per mouse move (for the palette, a theme file write per frame).
     property var previewCb: null
     property var originalRaw: ""
-    // ctx.skipUnchanged: OK with the value as it opened commits nothing
     property bool skipUnchanged: false
     property string openedText: ""
     function valueText(v) {
@@ -714,30 +575,14 @@ MeloWindow {
         return JSON.stringify(sorted(v === undefined ? null : v))
     }
     property string openedValue: ""
-    // Blend modes apply to a SURFACE that draws through Surface.qml. A
-    // gradient stop, a visualiser colour or a palette entry nothing has
-    // converted yet cannot be one, and offering the chips there would be a
-    // control that does nothing — so the caller says whether they apply.
     property bool blendable: false
-    // Source only: the entry can be a colour or adaptive but has no blend
-    // axis — the text style, which Qt draws as one colour.
     property bool adaptable: false
 
     readonly property color current: Qt.hsva(hue, sat, val, alpha)
-    // The same colour at full strength, for the strips: an alpha ramp drawn in
-    // the colour it is ramping, and a hue bar that does not fade out with it.
     readonly property color opaque: Qt.hsva(hue, sat, val, 1)
 
-    // One load path. `entry` is a colour string or an entry object; `ctx` is
-    // { commit, preview, blend, adaptive }. Every field is set or reset here
-    // and the code box lets go of focus as part of it, so nothing survives
-    // from the entry opened before this one.
     property bool loading: false
     function load(entry, ctx) {
-        // Let go of the field first, and ignore what that emits. Losing focus
-        // emits editingFinished, which re-applies whatever text the box is
-        // holding — the previous entry's code, or something half-typed — and
-        // it lands on the entry being loaded rather than the one it came from.
         loading = true
         hexInput.focus = false
         const c = ctx || ({})
@@ -759,9 +604,6 @@ MeloWindow {
         openedKey = paletteKey
         keyCb = c.commitKey !== undefined ? c.commitKey : null
         wholePart = false
-        // Layers are kept as written, so options this build does not know survive a round
-        // trip. Theme.isList: an entry from the settings store carries a QVariantList,
-        // which is not an Array.
         layers = (raw !== null && typeof raw === "object" && Theme.isList(raw.layers) && raw.layers.length)
                  ? Array.prototype.slice.call(raw.layers)
                  : filtersOnly && !(raw !== null && typeof raw === "object" && Theme.isFilter(Theme.sourceOf(raw)))
@@ -772,15 +614,10 @@ MeloWindow {
         entryFrom = (raw !== null && typeof raw === "object" && raw.from !== undefined)
                     ? String(raw.from) : ""
         loadLayer(layers[layerAt])
-        // Through Theme.colorOf, not split(): the third field of "blend:adaptive:0,-1,0"
-        // is numbers, and Qt.color() of it warns on every open. White when a blend entry
-        // names no source.
         original = Theme.colorOf(raw, "#ffffff")
         loading = false
         syncHex(true)
     }
-    // One layer onto the controls. load and every selection change go through
-    // this, so the two cannot drift: what a layer is, is what these fields say.
     function loadLayer(raw) {
         const was = loading
         loading = true
@@ -793,7 +630,6 @@ MeloWindow {
         const st = Theme.styledOf(raw)
         stSpeed = st.speed; stScale = st.scale; stAngle = st.angle; stSrc = st.src
         const own = Object.assign({}, st.own); delete own.tints
-        // a volume turn written as `angleFrom` is saved back as a drive
         if (own.angleFrom !== undefined) {
             const d = Theme.driveOf(own)
             if (d) own.drive = ({ by: d.by, effect: d.effect, from: d.from, to: d.to })
@@ -810,9 +646,6 @@ MeloWindow {
                      ? Math.max(0, Math.min(1, parseFloat(raw.phase))) : 0
         const lm = Theme.layersOf(raw)[0]
         layerMask = lm.mask; layerMaskDist = lm.maskDist; layerMaskSoft = lm.maskSoft; layerSpace = lm.space
-        // From the layer being opened, not from `original`, which is still the
-        // PREVIOUS entry here. The styled fill's base reads baseKept, so
-        // `original` would carry the previous role's colour into this one.
         baseKept = Theme.colorOf(raw, "#ffffff").toString()
         const cur = Theme.colorOf(raw, "#ffffff")
         hue = cur.hsvHue < 0 ? 0 : cur.hsvHue
@@ -830,8 +663,6 @@ MeloWindow {
         roleHex = current.toString()
         loading = was
     }
-    // A layer `{ kind, opacity }` draws a role's entry. It stays one until the
-    // wheel moves off the role's colour.
     property string layerRole: ""
     property string roleHex: ""
     property bool roleable: false
@@ -842,7 +673,6 @@ MeloWindow {
     function roleOf(raw) {
         return raw !== null && typeof raw === "object" && typeof raw.kind === "string" ? raw.kind : ""
     }
-    // a role or a node, as it draws now
     function roleShown(k) {
         const names = typeof ThemeBackend !== "undefined" ? ThemeBackend.nodeNames : null
         let r = k
@@ -865,20 +695,13 @@ MeloWindow {
         return Object.keys(names).sort((a, b) => E.roleLabel(a).localeCompare(E.roleLabel(b)))
                      .map(r => ({ label: E.roleLabel(r), check: picker.roleNow && picker.layerRole === r, act: () => picker.followRole(r) }))
     }
-    // A desktop sentinel stays one until the base colour is moved off it, so the
-    // role keeps following the desktop.
     property string desktopEntry: ""
     property string desktopHex: ""
     function baseOut(c) {
         const h = c.toString()
         return desktopEntry.length > 0 && h === desktopHex ? desktopEntry : h
     }
-    // A plain colour stays a string, anything more is an object: the v2 grammar
-    // ("blend:multiply:adaptive:h,l,s,a") makes Qt.color() return invalid and stops
-    // the settings window rendering. The halo belongs to the entry, not a layer.
     function layerValue() {
-        // a tint is a colour: its picker's Colour view writes the colour alone, never a layer's
-        // opacity, blend or mask (they would be lost on reopen)
         if (tintInfo !== null && !tintLayers) return baseOut(current)
         if (roleNow && !isFilterKind) return layerOpacity < 1 ? ({ kind: layerRole, opacity: Number(layerOpacity.toFixed(3)) }) : ({ kind: layerRole })
         if (sourceMode === "colour" && layerOpacity >= 1 && layerPhase <= 0
@@ -899,13 +722,9 @@ MeloWindow {
             o.params = ({ speed: Number(stSpeed.toFixed(3)), scale: Number(stScale.toFixed(2)),
                           angle: Math.round(stAngle), colours: liveStops })
             if (Theme.fillImage(sourceMode)) o.params.src = stSrc
-            // A kind's own options ride back out, including ones this build has
-            // no controls for, so opening a role here cannot flatten what a
-            // later build wrote.
             for (const k in stOwn) o.params[k] = stOwn[k]
             const rs = liveStops.map((c, i) => stopRefs[i] || null)
             if (rs.some(r => r !== null)) o.params.tints = rs
-            // a palette fill with none draws its own colours, and says so: a tint's layer keeps them
             if (hasPalette && liveStops.length === 0) {
                 delete o.params.colours
                 if (naturalMarked) o.natural = true
@@ -923,14 +742,10 @@ MeloWindow {
         }
         return o
     }
-    // The whole entry: the stack, written flat when it has one layer, with the entry's
-    // halo and swatch stamp put back around it. Blend rides on each layer; the bottom
-    // layer's is the entry's (BlendSurface reads it through Theme.blendOf).
     function entryOf(ls) {
         const eff = (originalRaw !== null && typeof originalRaw === "object" && originalRaw.effect)
                     ? originalRaw.effect : undefined
         const fr = entryFrom.length > 0 ? entryFrom : undefined
-        // an edge's width is the entry's
         const wd = (originalRaw !== null && typeof originalRaw === "object" && originalRaw.width !== undefined)
                    ? originalRaw.width : undefined
         if (ls.length === 0) return "#00000000"
@@ -950,23 +765,12 @@ MeloWindow {
         return o
     }
     function currentValue() { return entryOf(layerEntries()) }
-    // What the interface shows while the picker is open. A muted layer is
-    // missing from this and present in what is committed: it is a way of
-    // seeing what a layer does, not an edit.
     function previewValue() {
-        // A/B: what was there when this opened, on the real surface rather
-        // than in a 20px swatch. `originalRaw` is kept for Cancel anyway —
-        // this only makes it visible.
         if (comparing) return originalRaw
         return entryOf(layerEntries().filter((e, i) => layerShown(i)))
     }
     property bool comparing: false
-    // The theme swatch this role uses, if any; drawing ignores it. The shelf uses it
-    // to follow swatch changes, so a hand edit here clears it. A personal-shelf
-    // swatch is applied by value and never stamps.
     property string entryFrom: ""
-    // ctx.keys: the entry may be a palette key instead, committed by name
-    // through ctx.commitKey on OK; "" is Own. Chosen on the Colour from row.
     property var paletteKeys: []
     property string paletteKey: ""
     property string openedKey: ""
@@ -995,56 +799,43 @@ MeloWindow {
         loading = false
     }
     onComparingChanged: if (previewCb) sendPreview(previewValue())
-    // Coalesced: a drag across the SV square emits a change per mouse move,
-    // and repainting the whole interface that often is wasted work even when
-    // nothing is written to disk.
-    // Started, never restarted: a drag that does not pause still previews every 30 ms.
     Timer {
         id: previewTick
         interval: 30
         onTriggered: if (picker.previewCb) picker.sendPreview(picker.previewValue())
     }
     function livePreview() {
-        if (!loading) entryFrom = ""   // an edit by hand: no longer the swatch's
+        if (!loading) entryFrom = ""
         if (!loading) paletteKey = ""
         if (!loading && editRef) {
             const r = ThemeBackend.tintRef(String(editRef.id), current.toString())
-            // a ref with its own alpha takes the picked alpha there
             if (r.ref && editRef.a !== undefined) r.ref.a = current.a
-            // a place's opt-out from its tint's layers stays as the colour moves
             if (r.ref && editRef.layers === false) r.ref.layers = false
             if (r.ref) setEditRef(r.ref)
         }
         if (!loading && endEdit !== null) writeEnd()
         syncHex(); if (previewCb) previewTick.start()
     }
-    // Drop the code box's focus before syncing: syncHex skips a focused field, and
-    // editingFinished would re-apply the pasted text when focus finally left.
     function fromLever() { hexInput.focus = false; syncHex(true); livePreview() }
 
     function accept() {
-        // the code box's text as it stands, an input method's uncommitted text included
         if (hexInput.activeFocus) {
             // qmllint disable missing-property
             if (Qt.inputMethod) Qt.inputMethod.commit()
             // qmllint enable missing-property
             if (!loading && hexInput.text !== hexOf(current) && applyText(hexInput.text)) livePreview()
         }
-        // a preview still due would land after the commit
         previewTick.stop()
         const pv = previewCb
         previewCb = null
         const key = paletteKey, kf = keyCb
         const f = key.length ? null : cb; cb = null; keyCb = null
-        // read before close(): closing drops focus from hexInput, whose editingFinished would re-apply text
         const v = f ? currentValue() : null
         const own = ownChoice !== null ? ownIndex : -1
         picker.close()
         if (key.length && key !== openedKey && kf) kf(key)
         if (!f) return
-        // nothing moved: what was there before the picker opened stays, drawn as it was
         if (skipUnchanged && valueText(v) === openedText && (own < 0 || own === ownChoice.index)) { if (typeof ThemeBackend !== "undefined" && ThemeBackend) ThemeBackend.endPreview(); return }
-        // a filter stack OK'd with nothing moved writes nothing: the preview goes back instead
         if (filtersOnly && openedValue.length && JSON.stringify(v) === openedValue) {
             if (pv) pv(originalRaw)
             return
@@ -1053,13 +844,9 @@ MeloWindow {
         f(v, own)
     }
     property bool previewSent: false
-    // the picker this one was opened from (Colour from), or null; var: a ColorPicker property here is a cycle
     property var openedFrom: null
-    // a sibling picker in the same window (e.g. role picker vs tint picker): opening this
-    // one drops the other's uncommitted preview so two live previews cannot race or revert each other
     property var peer: null
     function sendPreview(v) {
-        // the value as it opened draws as the store does: Cancel and OK leave it so
         const same = skipUnchanged && valueText(v) === openedText
                      && (ownChoice === null || ownIndex === ownChoice.index)
                      && typeof ThemeBackend !== "undefined" && ThemeBackend
@@ -1067,12 +854,9 @@ MeloWindow {
         if (same) ThemeBackend.endPreview()
         else previewCb(v)
     }
-    // A theme preview goes by drawing the store again: the opened value sent back
-    // through the preview would draw it at the reach as if written there.
     function putBack() {
         if (typeof ThemeBackend !== "undefined" && ThemeBackend && typeof ThemeBackend.endPreview === "function"
             && ThemeBackend.endPreview()) {
-            // a picker opened from another: that one's preview is drawn again
             const up = openedFrom
             if (up && up.previewCb) up.sendPreview(up.previewValue())
             return
@@ -1086,31 +870,21 @@ MeloWindow {
         if (sourcePicker && (sourcePicker.visible || sourcePicker.previewCb)) sourcePicker.reject()
         picker.close()
         previewTick.stop()
-        // Put back what was showing before the picker opened. Neither commit
-        // callback ran, so this is the only thing that changed.
         if (previewCb) putBack()
         previewCb = null
         cb = null
         keyCb = null
     }
-    // #RRGGBB, or #AARRGGBB with alpha (Qt's order, which Copy writes, so a Paste
-    // lands here); opaque colours stay six digits. `force` for a load: the field may
-    // still have focus from the previous entry, and the guard below would keep that
-    // entry's colour in the box.
     function hexOf(c) { return c.toString() }
-    // A colour or null. Qt.color() on a string that is not a colour warns and
-    // comes back invalid, so what can be one is decided here first.
     function hexTo(t) {
         if (!/^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(t)) return null
         return Qt.color(t)
     }
     function syncHex(force) {
-        if (!force && hexInput.activeFocus) return   // the field is being typed in
+        if (!force && hexInput.activeFocus) return
         hexInput.text = hexOf(current)
         hexInput.cursorPosition = 0
     }
-    // A hidden editor IS the clipboard: QML has none of its own, and WindowCtl
-    // only writes to it.
     TextEdit { id: clip; visible: false; width: 0; height: 0 }
     function copyEntry() {
         const v = currentValue()
@@ -1122,22 +896,15 @@ MeloWindow {
         clip.paste()
         if (applyText(clip.text)) { syncHex(true); livePreview() }
     }
-    // A bare hex dyes, a code replaces. Typing a colour into a box surrounded
-    // by a fill's controls changes the colour and keeps the fill. A whole code
-    // sets everything; it arrives by Paste rather than by typing.
     function applyText(text) {
         let t = String(text).trim()
         if (t.length > 0 && t[0] !== "#" && /^[0-9a-f]/i.test(t)) t = "#" + t
-        // Length tells them apart. Both start with '#', and the longest colour
-        // a person types is #AARRGGBB, nine characters, so anything longer
-        // is a code and anything up to it is the colour on the wheel: the
-        // selected stop's, or the layer's own.
         if (t.length <= 9) {
             const hc = hexTo(t)
             if (hc === null) return false
             loadOnWheel(hc)
-            entryFrom = ""   // typed: the role's own, as an edit by hand is
-            syncHex()   // a no-op while the field has focus, which is while it is typed in
+            entryFrom = ""
+            syncHex()
             return true
         }
         const v = Theme.codeToEntry(t)
@@ -1145,8 +912,8 @@ MeloWindow {
         if (typeof v === "string") {
             const c = Qt.color(v); if (c.valid === false) return false
             loadOnWheel(c)
-            entryFrom = ""   // typed or pasted: the role's own, as an edit by hand is
-            syncHex()   // a no-op while the field has focus, which is while it is typed in
+            entryFrom = ""
+            syncHex()
             return true
         }
         const was = loading
@@ -1164,11 +931,9 @@ MeloWindow {
     }
 
     function open(entry, ctx) {
-        // nested or sibling pickers drop their uncommitted preview first
         if (tintPicker && (tintPicker.visible || tintPicker.previewCb)) tintPicker.reject()
         if (sourcePicker && (sourcePicker.visible || sourcePicker.previewCb)) sourcePicker.reject()
         if (peer && (peer.visible || peer.previewCb)) peer.reject()
-        // another swatch while one is open: the open one's uncommitted colour goes back first
         if (previewCb) {
             previewTick.stop()
             putBack()
@@ -1177,9 +942,7 @@ MeloWindow {
         }
         picker.tintStack = !!(ctx && ctx.tintStack)
         picker.tintLayers = false
-        // set tint state before load()/openedText so layerValue() never reads stale tintInfo from a previous open
         tintInfo = ctx && ctx.tint ? ctx.tint : null
-        // a tint's own colour (not a scope's): Colour and Layers
         tintModesOk = tintInfo !== null && !(ctx && ctx.layers === false)
         tintColourOpen = tintInfo !== null ? ({ entry: entry, ctx: ctx }) : null
         tintEdit = ({})
@@ -1187,13 +950,9 @@ MeloWindow {
         picker.load(entry, ctx)
         openedText = skipUnchanged ? valueText(currentValue()) : ""
         if (tintModes) wireTintView()
-        // what OK would write with nothing moved, for a filter stack
         openedValue = filtersOnly ? JSON.stringify(currentValue()) : ""
-        // blurred behind, the tint popup too
         applyGlass()
         if (single) {
-            // its content's size, beside the control that opened it; the
-            // compositor keeps a popup on screen
             sizeForMode()
             const at = ctx && ctx.at ? ctx.at : null
             const host = at && at.Window.window ? at.Window.window : transientParent
@@ -1212,49 +971,30 @@ MeloWindow {
         visible = true
         requestActivate()
     }
-    // One size while open. It is set as it opens, to the largest of what the entry needs then
-    // and what the view can grow to (every filter's options with the colour controls on one of
-    // its colours; a fill's levers, palette and colour), and follows the content only while
-    // the first layout settles: a width set in open() reaches the gallery a polish later, so
-    // the first measurement is a column too narrow. After that what grows scrolls inside.
     property bool userSized: false
     property bool settling: false
     Timer { id: settleEnd; interval: 300; onTriggered: picker.settling = false }
     readonly property real viewFloor: filtersOnly ? filterWindowNeeds : openMode === "layers" ? Theme.sp(620) : 0
-    // The Filter window's height: its tallest filter with every option showing, in the right
-    // column; or the stack with a colour on the wheel, in the left
     function filterRows(k) {
         return k === "tint" ? Theme.tintEndOptions.length
              : Theme.fillOptions(k).length + (k === "palette" || k === "posterize" || k === "dither" ? 1 : 0)
     }
     readonly property int filterRowsMost: Theme.filterNames.reduce((m, k) => Math.max(m, filterRows(k)), 0)
     readonly property real filterWindowNeeds: {
-        // the kind, its levers (a filter's opacity), its options
-        // room for two levers: a second layer adds phase to opacity
         const nl = Math.max(2, levers.length)
         const leverRows = nl * Theme.ctl(24) + (nl - 1) * Theme.gap(4)
         const right = Theme.ctl(28) + 2 * dialog.gap + leverRows + filterRowsMost * Theme.ctl(24) + Math.max(0, filterRowsMost - 1) * Theme.gap(2)
-        // the colour controls: four rows of source keys at most, the field, hue, alpha and code
         const colour = 4 * Theme.ctl(22) + 3 * Theme.gap(4) + Theme.ctl(104) + 2 * Theme.ctl(14) + Theme.ctl(24) + 4 * dialog.gap
         const left = Theme.ctl(24) + Theme.gap(10) + colour + Theme.gap(6)
         return Math.ceil(chromeHeight + Math.max(right, left) + footer.height + dialog.gap + dialog.pad + dialog.padB)
     }
-    // What we last asked for, not a flag around the assignment. A window's
-    // height is set through the platform and comes back as a resize event, so
-    // the notification lands well after any flag has been cleared, and every
-    // fit would be read as someone dragging the frame.
     property real fitted: -1
     function fitHeight() {
         const sh = Screen.desktopAvailableHeight > 0 ? Screen.desktopAvailableHeight - Theme.gap(24) : 100000
         fitted = Math.min(sh, Math.max(minimumHeight, Math.round(chromeHeight + dialog.fullHeight), Math.round(viewFloor)))
         height = fitted
     }
-    // Each view has its own size: a plain colour, a tint, and a fill with
-    // layers. The size kept is the one someone dragged that view to, else
-    // the width it is laid out for and the height its content needs.
     readonly property string sizeMode: compact ? "tint" : showSources ? "layers" : "plain"
-    // the view the window is sized for: the larger one where Simple and Advanced both apply,
-    // so switching between them changes nothing about the window
     readonly property string openMode: filtersOnly ? "filters" : !compact && canDye && (blendable || adaptable) ? "layers" : sizeMode
     function sizeForMode() {
         const all = typeof Settings !== "undefined" ? Settings.uiGet("colourPickerSize", null) : null
@@ -1267,11 +1007,9 @@ MeloWindow {
         if (userSized) height = Math.max(minimumHeight, kept.h)
         else fitHeight()
     }
-    // Coalesced: a drag on the frame resizes per motion event, and the point
-    // is the size it is let go at.
     onWidthChanged: if (visible) sizeKeep.restart()
     onHeightChanged: {
-        if (visible && Math.abs(height - fitted) > 1) userSized = true   // a drag on the frame
+        if (visible && Math.abs(height - fitted) > 1) userSized = true
         if (visible) sizeKeep.restart()
     }
     Timer {
@@ -1280,34 +1018,23 @@ MeloWindow {
         onTriggered: {
             if (typeof Settings === "undefined") return
             const was = Settings.uiGet("colourPickerSize", null)
-            // by view; a size from before views had their own is dropped
             const all = was && typeof was === "object" && was.w === undefined ? Object.assign({}, was) : ({})
-            // only a height someone chose: one this fitted would stop it fitting again
             all[picker.openMode] = ({ w: Math.round(picker.width), h: picker.userSized ? Math.round(picker.height) : 0 })
             Settings.uiSet("colourPickerSize", all)
         }
     }
     onVisibleChanged: {
         Theme.previewing += visible ? 1 : -1
-        // a popup closed by a click elsewhere: as Cancel
         if (!visible && single && cb) reject()
     }
-    // A popup does not dismiss itself: it is its own window, so a click inside
-    // this one is not an outside click as far as the popup grab is concerned.
-    // This eats the first press anywhere while it is open, as a menu does, and
-    // losing focus closes it too.
     MouseArea {
         anchors.fill: parent
         z: 500
         visible: pickerMenu.visible
         onPressed: pickerMenu.close()
     }
-    // a grace period: opening the popup itself shuffles activation
     onActiveChanged: if (!active && pickerMenu.visible
                          && Date.now() - pickerMenu.openedAt > 200) pickerMenu.close()
-    // The window this was opened from closing takes it along, with the
-    // preview put back — an orphan picker over the main window commits to a
-    // settings page nobody can see.
     Connections {
         target: picker.visible ? picker.transientParent : null
         function onVisibleChanged() { if (!picker.transientParent.visible) picker.reject() }
@@ -1318,7 +1045,6 @@ MeloWindow {
         objectName: "pickerMode"
         parent: picker.titleTools
         anchors.verticalCenter: parent.verticalCenter
-        // hidden where Simple could not edit the entry anyway
         visible: picker.canDye && !picker.compact && !picker.tintModes && (picker.blendable || picker.adaptable)
         model: ["simple", "advanced"]
         prefix: "pickerMode_"
@@ -1327,8 +1053,6 @@ MeloWindow {
         rowHeight: Theme.ctl(18)
         onPicked: (choice) => picker.setAdvanced(choice === "advanced")
     }
-    // Everything below the title bar. Only a container: the picker's own
-    // state is on the window, which is what a call site holds.
     Item {
         id: body
         objectName: "pickerBody"
@@ -1343,32 +1067,19 @@ MeloWindow {
         readonly property real padB: Theme.inset("tool", "bottom")
         readonly property real gap: Theme.gap(6)
         readonly property real logicalWidth: body.width
-        // From the width, not the height. The height is derived from this, so
-        // reading the height here would make the two define each other.
         readonly property bool compact: body.width < Theme.sp(420)
-        // What everything needs, which is what the window is asked to be —
-        // and NOT what the body has, which is whatever is left after the
-        // footer once someone has dragged the window taller.
         readonly property real bodyNeeds: Math.max(layerPane.implicitHeight,
             picker.showSources ? railRows.implicitHeight + Theme.gap(8) + railTools.implicitHeight : 0)
         readonly property real fullHeight: bodyNeeds + footer.height + gap + pad + padB
                                            + (picker.tintModes ? tintModeRow.height + gap : 0)
-        // a tint's Layers view follows its content (a fill's levers come and go), as the
-        // Filter window fits its tallest; the screen caps it, and only then it scrolls
         onFullHeightChanged: if (picker.visible && !picker.userSized && (picker.settling || picker.tintLayers)) picker.fitHeight()
 
-        // Anchored, not a column: the window can be dragged taller, and the footer
-        // belongs at the bottom with the body taking what is between.
         Item {
             id: pickCol
             anchors.fill: parent
             anchors.leftMargin: Theme.inset("tool", "left"); anchors.rightMargin: Theme.inset("tool", "right")
             anchors.topMargin: dialog.pad; anchors.bottomMargin: dialog.padB
 
-            // Colour and adjustment controls share a row; the footer is outside both. The
-            // stack goes down the left, top layer first, since upper rows draw over lower
-            // ones; the selected layer's properties, colour included, go down the right.
-            // a tint: its colour, or the layers its places draw
             ChoiceStrip {
                 id: tintModeRow
                 objectName: "pickerTintMode"
@@ -1390,11 +1101,8 @@ MeloWindow {
                 anchors.right: parent.right
                 anchors.bottom: footer.top
                 anchors.bottomMargin: dialog.gap
-                // the Filter window's left column is the stack and the picture it makes
-                readonly property real railW: picker.filtersOnly ? Theme.sp(236) : picker.showSources ? Theme.sp(112) : 0
+                readonly property real railW: picker.railW
 
-                // Stack actions sit at the foot of the rail, where they stay put while layers
-                // are added and removed.
                 Item {
                     id: layerRail
                     objectName: "pickerLayers"
@@ -1412,15 +1120,12 @@ MeloWindow {
                             Item {
                                 id: lrow
                                 required property int index
-                                // the format is bottom-to-top; the list is not
                                 readonly property int at: picker.layerCount - 1 - index
                                 objectName: "pickerLayer_" + at
                                 readonly property bool on: picker.layerAt === at
                                 readonly property bool off: !picker.layerShown(at)
                                 width: railRows.width
                                 height: Theme.ctl(24)
-                                // A selected row is the selected surface only, as in every melo
-                                // list; the theme decides the look.
                                 Surface {
                                     anchors.fill: parent
                                     radius: Theme.radii.small
@@ -1432,7 +1137,6 @@ MeloWindow {
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: Theme.ctl(26); height: Theme.ctl(16)
                                     entry: picker.overSample(lrow.on ? picker.layerValue() : picker.layers[lrow.at])
-                                    // a filter is shown over what it filters
                                     under: lrow.at > 0 ? picker.layerEntries()[lrow.at - 1] : null
                                     fallback: picker.colour1
                                     opacity: lrow.off ? 0.25 : 1
@@ -1471,8 +1175,6 @@ MeloWindow {
                             }
                         }
                     }
-                    // the Filter window: the sample picture through the whole stack, or the
-                    // colour on the wheel while one of a filter's colours is edited
                     EntryChip {
                         objectName: "pickerFilterPreview"
                         visible: picker.filtersOnly && picker.endEdit === null
@@ -1505,13 +1207,12 @@ MeloWindow {
                     }
                 }
 
-                // The selected layer's controls, scrolled when they outgrow the window: the
-                // window keeps the size it opened at whatever is selected or opened in it
                 Flickable {
                     id: paneScroll
                     objectName: "pickerPaneScroll"
-                    x: editorBody.railW + (picker.showSources ? Theme.gap(10) : 0)
-                    width: parent.width - x
+                    readonly property real ringRoom: Theme.focusRingOn ? Math.max(0, Theme.focusRingOffset + Theme.focusRingWidth) + 1 : 1
+                    x: editorBody.railW + (picker.showSources ? Theme.gap(10) : 0) - ringRoom
+                    width: parent.width - x + ringRoom
                     height: parent.height
                     contentWidth: width
                     contentHeight: layerPane.implicitHeight
@@ -1520,10 +1221,10 @@ MeloWindow {
                     clip: interactive
                     Column {
                         id: layerPane
-                        width: paneScroll.width
+                        x: paneScroll.ringRoom
+                        width: paneScroll.width - 2 * paneScroll.ringRoom
                         spacing: dialog.gap
 
-                                // ---- this layer's fill: what it is, and the way to change it ----
                                 Surface {
                                     id: fillRow
                                     objectName: "pickerFill"
@@ -1571,9 +1272,6 @@ MeloWindow {
                                         anchors.fill: parent; hoverEnabled: true
                                         onClicked: fillSelect.visible ? fillSelect.visible = false : fillSelect.openBeside()
                                     }
-                                    // Only where there is something to set. Most kinds have only
-                                    // the three levers every kind understands, and a button that
-                                    // opens an empty window is worse than no button.
                                     Surface {
                                         id: fillCog
                                         objectName: "pickerFillSettings"
@@ -1599,7 +1297,6 @@ MeloWindow {
                                     }
                                 }
 
-                                // ---- which colour the wheel edits: the base, then the palette's stops ----
                                 Flow {
                                     id: palette
                                     objectName: "paletteStops"
@@ -1615,7 +1312,6 @@ MeloWindow {
                                         property int at: -1
                                         property string tag: ""
                                         readonly property bool on: !picker.wholePart && picker.editing === at
-                                        // a colour that follows a tint: a dot in the tint's colour
                                         readonly property var ref: picker.refAt(at)
                                         readonly property var refTint: ref ? picker.tintById(ref.id) : null
                                         width: Math.max(parent.swatchW, chipRow.implicitWidth + Theme.gap(10)); height: Theme.ctl(24)
@@ -1633,7 +1329,6 @@ MeloWindow {
                                                 color: Theme.onFill(swc.color)
                                                 font { pixelSize: Theme.fs(11); family: Theme.fontFamily; weight: Theme.weightMedium; capitalization: Theme.labelCaps }
                                             }
-                                            // follows a tint: a dot in its colour
                                             Rectangle {
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 visible: swc.refTint !== null
@@ -1644,7 +1339,6 @@ MeloWindow {
                                         }
                                         MouseArea { anchors.fill: parent; onClicked: picker.target(parent.at) }
                                     }
-                                    // every colour of the part, greys left as they are
                                     Rectangle {
                                         objectName: "chipAll"
                                         visible: picker.tintable
@@ -1658,14 +1352,12 @@ MeloWindow {
                                         MouseArea { id: allMa; anchors.fill: parent; hoverEnabled: true; onClicked: picker.targetAll() }
                                     }
                                     Swatch { objectName: "chipBase"; visible: picker.hasBase; at: -1; tag: "base" }
-                                    // the fill's own colours: no palette
                                     PushButton { objectName: "chipNatural"; visible: picker.hasPalette; height: Theme.ctl(24); fontSize: 10
                                                  label: "Natural"; active: picker.natural; onClicked: picker.setNatural() }
                                     Repeater {
                                         model: picker.stops.length
                                         Swatch { required property int index; objectName: "chip" + (index + 1); at: index; tag: String(index + 1) }
                                     }
-                                    // a stop at the end of the row has nowhere to move: the key is off
                                     component Tool: GlyphKey { width: Theme.ctl(24); height: Theme.ctl(24) }
                                     Tool {
                                         objectName: "stopLeft"
@@ -1683,8 +1375,6 @@ MeloWindow {
                                     Tool { visible: picker.hasPalette && picker.editing >= 0; glyph: "minus"; onGo: picker.removeStop() }
                                 }
 
-                        // The colour controls: here, or in the Filter window's left column, where they
-                        // take the preview's place while one of a filter's colours is on the wheel
                         Item {
                             id: colourSlot
                             width: parent.width
@@ -1696,7 +1386,6 @@ MeloWindow {
                             width: parent ? parent.width : 0
                             spacing: dialog.gap
 
-                        // ---- the places inside the reach with their own colour: covered or kept ----
                         Column {
                             objectName: "pickerOwn"
                             width: parent.width
@@ -1726,13 +1415,11 @@ MeloWindow {
                             }
                         }
 
-                        // ---- where the selected colour comes from: its own, or a tint ----
                         Flow {
                             id: sourceRow
                             objectName: "pickerSource"
                             width: parent.width
                             spacing: Theme.gap(4)
-                            // the role button's own test, not its visible: that is false while this row is hidden
                             visible: (!picker.isFilterKind || picker.endEdit !== null)
                                      && (tinting || picker.paletteKeys.length > 0 || (picker.roleable && !picker.wholePart && picker.editing < 0))
                             readonly property bool tinting: picker.tintable && (picker.needsColour || picker.pictureTintable)
@@ -1744,7 +1431,6 @@ MeloWindow {
                                          onClicked: {
                                              if (picker.roleNow) picker.followRole("")
                                              if (picker.paletteKey !== "") picker.chooseKey("")
-                                             // off the desktop: the colour it is now, its own
                                              if (picker.desktopNow !== "") { picker.desktopEntry = ""; picker.livePreview() }
                                              picker.followTint("")
                                          } }
@@ -1762,27 +1448,25 @@ MeloWindow {
                                                 color: parent.modelData.colour; border.width: 1; border.color: Theme.border }
                                 }
                             }
-                            // a role (ctx.roles): the selected layer draws that role's entry
                             PushButton {
                                 id: roleHead
                                 objectName: "fromRole"
                                 visible: picker.roleable && !picker.wholePart && picker.editing < 0
                                 height: Theme.ctl(22); fontSize: 10
                                 active: picker.roleNow
-                                label: (active ? E.roleLabel(picker.layerRole) : "Role") + "  " + Theme.mark("caret")
+                                label: active ? E.roleLabel(picker.layerRole) : "Role"; caret: true
                                 onClicked: {
                                     const p = roleHead.mapToItem(null, 0, roleHead.height + 2)
                                     pickerMenu.openAt(picker, p.x, p.y, picker.roleChoices(), roleHead)
                                 }
                             }
-                            // a palette entry by name (ctx.keys): the whole entry, so the base colour only
                             PushButton {
                                 id: pkHead
                                 objectName: "paletteKey"
                                 visible: picker.paletteKeys.length > 0 && !picker.wholePart && picker.editing < 0
                                 height: Theme.ctl(22); fontSize: 10
                                 active: picker.paletteKey !== ""
-                                label: (active ? picker.paletteKey : "Palette") + "  " + Theme.mark("caret")
+                                label: active ? picker.paletteKey : "Palette"; caret: true
                                 onClicked: {
                                     const p = pkHead.mapToItem(null, 0, pkHead.height + 2)
                                     pickerMenu.openAt(picker, p.x, p.y, picker.keyChoices(), pkHead)
@@ -1794,7 +1478,7 @@ MeloWindow {
                                 visible: sourceRow.tinting && !picker.wholePart && !picker.pictureTintable && picker.editing < 0
                                 height: Theme.ctl(22); fontSize: 10
                                 active: picker.desktopNow !== "" && picker.paletteKey === ""
-                                label: (active ? Theme.desktopWords(picker.desktopNow).replace(/^d/, "D") : "Desktop") + "  " + Theme.mark("caret")
+                                label: active ? Theme.desktopWords(picker.desktopNow).replace(/^d/, "D") : "Desktop"; caret: true
                                 onClicked: {
                                     const p = fromDesktop.mapToItem(null, 0, fromDesktop.height + 2)
                                     pickerMenu.openAt(picker, p.x, p.y, swatchShelf.desktopSwatches.map(d => ({
@@ -1803,7 +1487,6 @@ MeloWindow {
                                         act: () => picker.followDesktop(d.entry) })), fromDesktop)
                                 }
                             }
-                            // what the slot draws from now: a followed source opens its own picker
                             Rectangle {
                                 id: sourceSwatch
                                 objectName: "sourceSwatch"
@@ -1820,7 +1503,6 @@ MeloWindow {
                                          onClicked: picker.followTint(ThemeBackend.addTint(picker.pictureTintable && picker.pictureFrom.length
                                                                                            ? picker.pictureFrom : picker.current.toString(), "")) }
                         }
-                        // a place on a tint with layers draws them or its own entry
                         Row {
                             id: tintLayersRow
                             objectName: "pickerTintLayers"
@@ -1836,7 +1518,6 @@ MeloWindow {
                             PushButton { objectName: "tintLayersOff"; height: Theme.ctl(22); fontSize: 10; label: "Off"
                                          active: !tintLayersRow.on; onClicked: picker.placeLayers(false) }
                         }
-                        // ---- a colour from a tint: the tint, the offsets, the colour they give ----
                         Column {
                             objectName: "pickerTinted"
                             width: parent.width
@@ -1855,7 +1536,6 @@ MeloWindow {
                                 PushButton { objectName: "editTint"; anchors.verticalCenter: parent.verticalCenter; height: Theme.ctl(22); fontSize: 10
                                              label: "Edit tint…"; onClicked: picker.editTint(String(parent.t.id), this) }
                             }
-                            // the selected colour against its tint
                             Repeater {
                                 model: picker.editRef === null || picker.wholePart ? [] : (picker.editRef.dc !== undefined
                                        ? [{ k: "l", t: "Lightness", f: -0.6, to: 0.6, st: 0.01 }, { k: "dc", t: "Saturation", f: -0.2, to: 0.2, st: 0.002 }]
@@ -1883,7 +1563,6 @@ MeloWindow {
                                               font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
                                 }
                             }
-                            // the colour this gives, to read, not to set
                             Row {
                                 objectName: "tintResult"
                                 visible: !picker.wholePart
@@ -1894,7 +1573,6 @@ MeloWindow {
                                           font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
                             }
                         }
-                        // ---- a picture following a tint: the colour in it that moves, and the range round it ----
                         Column {
                             id: picCol
                             objectName: "pickerPictureColour"
@@ -1919,7 +1597,6 @@ MeloWindow {
                                              height: Theme.ctl(22); fontSize: 10; label: "Pick"
                                              active: picCol.picking; onClicked: picCol.picking = !picCol.picking }
                             }
-                            // the picture to pick from, its pixels square
                             Surface {
                                 objectName: "pictureFromSample"
                                 visible: picCol.picking
@@ -1969,7 +1646,6 @@ MeloWindow {
                                           font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
                             }
                         }
-                        // ---- SV square: hue base + white->transparent + transparent->black ----
                         Rectangle {
                             id: svBox
                             objectName: "saturationValue"
@@ -1995,7 +1671,7 @@ MeloWindow {
                                     GradientStop { position: 1.0; color: "#000000" }
                                 }
                             }
-                            Rectangle {   // cursor ring
+                            Rectangle {
                                 x: picker.sat * parent.width - 6
                                 y: (1 - picker.val) * parent.height - 6
                                 width: Theme.ctl(12); height: Theme.ctl(12); radius: 6
@@ -2015,7 +1691,6 @@ MeloWindow {
                             }
                         }
 
-                        // ---- hue strip ----
                         Rectangle {
                             objectName: "hueStrip"
                             visible: picker.needsColour && picker.ownControls
@@ -2032,7 +1707,7 @@ MeloWindow {
                                 GradientStop { position: 5/6;   color: "#ff00ff" }
                                 GradientStop { position: 1.0;   color: "#ff0000" }
                             }
-                            Rectangle {   // cursor
+                            Rectangle {
                                 x: picker.hue * parent.width - 2
                                 width: 4; height: parent.height
                                 color: "transparent"
@@ -2049,7 +1724,6 @@ MeloWindow {
                             }
                         }
 
-                        // ---- alpha strip ----
                         Item {
                             objectName: "alphaStrip"
                             visible: picker.needsColour && picker.ownControls
@@ -2075,7 +1749,7 @@ MeloWindow {
                                     GradientStop { position: 1.0; color: Qt.rgba(picker.opaque.r, picker.opaque.g, picker.opaque.b, 1) }
                                 }
                             }
-                            Rectangle {   // cursor
+                            Rectangle {
                                 x: alphaBar.x + picker.alpha * alphaBar.width - 2
                                 width: 4; height: parent.height
                                 color: "transparent"
@@ -2091,10 +1765,8 @@ MeloWindow {
                                 onPositionChanged: (m) => { if (pressed) pick(m) }
                             }
                         }
-                        InputField {   // the colour as hex, beside the colour it is
+                        InputField {
                             textInput: hexInput
-                            // ...and gone where there is no colour: a rainbow, an
-                            // adaptive surface and a filter have none
                             visible: picker.needsColour && picker.ownControls
                             width: parent.width
                             height: Theme.ctl(24)
@@ -2109,23 +1781,18 @@ MeloWindow {
                                 font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
                                 clip: true
                                 selectByMouse: true
-                                // any change while it has focus, not only textEdited: text an input method commits
-                                // (Wayland's text-input) can arrive without it
                                 onTextChanged: if (hexInput.activeFocus && !picker.loading && hexInput.text !== picker.hexOf(picker.current)
                                                    && picker.applyText(hexInput.text)) picker.livePreview()
                                 onEditingFinished: {
                                     if (picker.loading) return
-                                    // not fromLever: focus is already leaving, and taking
-                                    // it again here would emit editingFinished a second time
                                     if (picker.applyText(text)) { picker.syncHex(true); picker.livePreview() }
                                     else picker.syncHex()
                                 }
-                                Keys.onReturnPressed: picker.accept()   // accept takes the field's text first
+                                Keys.onReturnPressed: picker.accept()
                                 Keys.onEscapePressed: picker.reject()
                             }
                         }
 
-                        // a tint: its name, how many places follow it, its own shift
                         Column {
                             id: tintInfoCol
                             objectName: "pickerTintInfo"
@@ -2150,14 +1817,12 @@ MeloWindow {
                                 }
                             }
                         }
-                        // a tint: the desktop's colours, one click to follow one
                         Column {
                             id: tintDesktop
                             objectName: "pickerDesktopColours"
                             width: parent.width
                             spacing: Theme.gap(4)
                             visible: tintInfoCol.visible && !picker.tintLayers
-                            // the desktop role the entry follows, "" for its own colour
                             readonly property string following: {
                                 const v = picker.currentValue()
                                 const s = typeof v === "string" ? v : (v && typeof v.colour === "string" ? v.colour : "")
@@ -2223,7 +1888,6 @@ MeloWindow {
                             fallback: picker.colour1
                         }
 
-                        // ---- the picture, for the image fill ----
                         Row {
                             width: parent.width
                             spacing: Theme.gap(8)
@@ -2254,7 +1918,6 @@ MeloWindow {
                             }
                         }
 
-                // ---- a fill's levers ----
                         Column {
                             id: leverCol
                             width: parent.width
@@ -2308,7 +1971,6 @@ MeloWindow {
                             }
                         }
 
-                        // ---- a filter's own options, in the window's own column ----
                         FillOptionRows {
                             objectName: "pickerFilterOptions"
                             width: parent.width
@@ -2319,9 +1981,6 @@ MeloWindow {
                             menu: pickerMenu
                         }
 
-                        // ---- what the pattern is anchored to. Only for a kind that has
-                        // a pattern: a flat colour and a contrast look the same wherever
-                        // they are measured from.
                         Item {
                             objectName: "pickerSpace"
                             width: parent.width
@@ -2350,7 +2009,6 @@ MeloWindow {
                             }
                         }
 
-                        // ---- a tint's layer: its opacity, a row as Lightness and Saturation are ----
                         Row {
                             objectName: "pickerLayerOpacity"
                             visible: picker.tintLayers
@@ -2369,10 +2027,6 @@ MeloWindow {
                                       font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
                         }
 
-                        // ---- where this layer draws: all of the shape, a band at its
-                        // edge, or everything inside that band. The distance is measured
-                        // from the drawn coverage, so it follows a glyph or a rounded
-                        // corner rather than the item's rectangle.
                         Item {
                             objectName: "pickerMask"
                             width: parent.width
@@ -2401,14 +2055,10 @@ MeloWindow {
                             }
                         }
 
-                        // ---- blend, as a select: the list is too long for a row of chips.
-                        // The call site says whether the entry may blend against what is behind it; a
-                        // layer above the bottom blends against the layers under it instead.
                         Item {
                             objectName: "pickerBlends"
                             width: parent.width
                             height: Theme.ctl(24)
-                            // and a filter has no blend: it replaces what is under it
                             visible: (picker.blendable || picker.layerAt > 0) && !picker.isFilterKind
                             InkText {
                                 id: blName
@@ -2438,12 +2088,11 @@ MeloWindow {
                                     ink: "text"
                                     font { pixelSize: Theme.fs(10); family: Theme.fontFamily }
                                 }
-                                InkText {
+                                Caret {
                                     id: blArrow
                                     anchors.right: parent.right; anchors.rightMargin: Theme.gap(6)
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: Theme.mark("caret"); ink: "textFaint"
-                                    font { pixelSize: Theme.fs(9); family: Theme.fontFamily }
+                                    ink: "textDim"; fontSize: 10
                                 }
                                 MouseArea {
                                     id: blMa
@@ -2464,8 +2113,6 @@ MeloWindow {
                 }
             }
 
-            // The code can pan horizontally while editing; the dialog itself
-            // never scrolls, and confirmation stays beside the field.
             Row {
                 id: footer
                 objectName: "pickerFooter"
@@ -2473,21 +2120,16 @@ MeloWindow {
                 anchors.left: parent.left
                 anchors.right: parent.right
                 spacing: dialog.gap
-            // The layer keys, under the rail and in the footer's row: one key height and
-            // frame with the keys on the right
             Row {
                 id: railKeys
                 objectName: "pickerLayerTools"
                 visible: picker.showSources
                 width: visible ? editorBody.railW : 0
                 spacing: Theme.gap(3)
-                // nothing to add, drop, move or solo: the key is off, because one that
-                // lights up under the pointer promises a press that does nothing
                 component LTool: GlyphKey { width: (railKeys.width - Theme.gap(12)) / 5 }
                 LTool { objectName: "pickerLayerAdd"; glyph: "plus"; onGo: picker.addLayer() }
                 LTool { objectName: "pickerLayerDrop"; glyph: "minus"
                         on: picker.layerCount > 1; onGo: picker.removeLayer() }
-                // up the list is up the stack: the arrows mean what they point at
                 LTool { objectName: "pickerLayerUp"; glyph: "up"
                         on: picker.layerAt < picker.layerCount - 1; onGo: picker.moveLayer(1) }
                 LTool { objectName: "pickerLayerDown"; glyph: "down"
@@ -2495,7 +2137,6 @@ MeloWindow {
                 LTool { objectName: "pickerLayerSolo"; glyph: "solo"
                         on: picker.soloAt === picker.layerAt; onGo: picker.toggleSolo() }
             }
-            // the tools keep the right; the stack's cost sits on the keys' line, at the options' column
             Item {
                 width: parent.width - actions.width - railKeys.width - dialog.gap * (railKeys.visible ? 2 : 1)
                 height: Theme.btnH
@@ -2512,23 +2153,14 @@ MeloWindow {
             Row {
                 id: actions
                 spacing: Theme.gap(4)
-                // the original and the new colour as one swatch, split down the middle, as Photoshop's
-                // picker pairs them; held, the original stands in for the new to compare
                 component Half: Rectangle {
                     property string tipText
                     width: Theme.ctl(18); height: parent.height
                     HoverHandler { id: halfHover; onHoveredChanged: hovered ? Tip.later(parent, () => Tip.show(parent.tipText, parent, parent.Window.window)) : (Tip.cancel(parent), Tip.hide(parent)) }
                 }
                 component CodeTool: GlyphKey { width: Math.round(Theme.btnH * 1.15) }
-                // The whole entry, where its length costs nothing: the box
-                // beside these holds a colour, and a stack of fills with their
-                // own options does not fit in a text box anyone can read.
                 CodeTool { objectName: "pickerCopy"; glyph: "copy"; tip: "Copy colour"; onGo: picker.copyEntry() }
                 CodeTool { objectName: "pickerPaste"; glyph: "paste"; tip: "Paste colour"; onGo: picker.pasteEntry() }
-                // the swatch shelf: a stack is a lot of work to build, and this
-                // moves one between roles
-                // not in a tint's popup: a tint is one colour, the shelf holds whole surfaces, and
-                // the shelf taking the focus would close the popup under it
                 CodeTool {
                     id: swatchKey
                     objectName: "pickerSwatches"
@@ -2536,9 +2168,6 @@ MeloWindow {
                     glyph: "swatches"; tip: "Swatches"
                     onGo: swatchShelf.openBeside(swatchKey)
                 }
-                // Held, not toggled. Comparing is a glance, and a toggle you
-                // can walk away from leaves the interface showing a value
-                // nobody chose.
                 Item {
                     objectName: "pickerCompare"
                     visible: picker.needsColour
@@ -2574,9 +2203,6 @@ MeloWindow {
         }
     }
 
-    // The gallery, beside this rather than inside it: a window can host
-    // another.
-    // a menu of its own: the settings window's belongs to the settings window
     DropMenu { id: pickerMenu }
     FillSelect { id: fillSelect; objectName: "fillSelect"; picker: picker; transientParent: picker }
     FillSettings { id: fillSettings; objectName: "fillSettings"; picker: picker; transientParent: picker }

@@ -3,21 +3,17 @@ import QtQuick.Controls as QQC
 import ".."
 import "discography.js" as Disco
 import "downloads.js" as Dl
+import "albumrun.js" as AlbumRun
+import "names.js" as Names
 
-// The channel page's Discography mode: the whole discography as one list of
-// releases that open in place to their tracks, newest first; a channel's
-// uploads by month. ChannelView hands it the creator and its sections, and
-// its header, which sits at the top of this list.
 Item {
     id: view
-    property var trackMenu: null      // Main.openTrackMenu(t, sx, sy)
-    // a release or playlist row's menu: Main.openPlaylistMenu
+    property var trackMenu: null
     signal playlistMenu(string playlistId, string title, var album, real sceneX, real sceneY, var creator)
     signal openPlaylist(string playlistId, string title, var album)
-    // the sidecar call; a test hands in its own
     property var rpc: (method, params, cb) => sidecar.rpc(method, params, cb)
+    property var playQueue: (...args) => Player.playQueue(...args)
     readonly property bool hasPlayer: typeof PlayerState !== "undefined"
-    // the slot the channel's header goes in, and how tall it is
     property Item listSlot: null
     property Item gridSlot: null
     readonly property Item headSlot: asGrid ? gridSlot : listSlot
@@ -25,27 +21,35 @@ Item {
     readonly property Flickable scroller: asGrid ? cardGrid : list
 
     property var creator: null
-    property var sections: ({})       // key -> section
+    property var sections: ({})
     property var modes: []
     property string mode: ""
     property string sort: "newest"
     property string filter: "all"
     property string error: ""
-    // per mode: { rows, continuation, loaded, failed }
     property var modeData: ({})
     property var openKeys: ({})
     property var tracksOf: ({})
-    property int serial: 0             // a newer creator drops older replies
+    property int serial: 0
     property double now: Date.now()
 
+
+    property var presses: Names.shownPresses()
+    function applyShown(changes) { Names.takeShown(presses, changes, showNow) }
+    function rowPress(id, down) { Names.rowPress(presses, id, down, showNow) }
+    function showNow(changes) {
+        for (const m in modeData) Names.showInItems(modeData[m].rows, changes, "vid")
+        for (const k in tracksOf) Names.showInItems(tracksOf[k], changes, "id")
+        Names.showIn(rows, changes, "vid")
+        Names.showIn(cards, changes, "vid")
+    }
+
     ListModel { id: rows }
-    // the grid's cards: the releases and videos of `rows`, no headings or tracks
     ListModel { id: cards }
     function put(list) {
         Disco.applyRows(rows, list)
         Disco.applyRows(cards, list.filter((r) => r.rk === "release" || r.rk === "video"))
     }
-    // "library-layout": list | compact rows, or grid cards
     property string layout: "list"
     readonly property bool compact: layout === "compact"
     readonly property bool asGrid: layout === "grid"
@@ -58,7 +62,6 @@ Item {
         now = Date.now()
     }
 
-    // the header in view; a new order or mode keeps the toolbar in view
     function toTop() { list.contentY = list.originY; cardGrid.contentY = cardGrid.originY }
     function toList() {
         for (const v of [list, cardGrid]) {
@@ -67,7 +70,6 @@ Item {
         }
     }
 
-    // skeletons while the creator loads
     function clear() {
         reset()
         rows.clear(); cards.clear()
@@ -75,7 +77,6 @@ Item {
         view.toTop()
         view.put(skeletons("releases"))
     }
-    // the creator and creator/sections' sections, as ChannelView has them
     function show(c, secList) {
         if (!c) return
         if (creator && creator.id === c.id && modes.length) return
@@ -87,7 +88,6 @@ Item {
         modes = Disco.modesFor(c.kind, c.sections, c.tabs)
         setMode(modes.length ? modes[0].key : "")
     }
-    // ---- modes ----
 
     function skeletons(m) {
         const n = Math.max(6, Math.ceil(Math.max(list.height, 600) / Theme.sp(60)))
@@ -124,7 +124,6 @@ Item {
         const c = creator
         modeData[m] = { rows: [], continuation: "", loaded: false }
         if (m === "releases" && Disco.isMusic(c.kind)) {
-            // both lists whole, then shown at once, so nothing reorders under the reader
             const got = { albums: null, singles: null }
             const done = () => {
                 if (s !== view.serial || got.albums === null || got.singles === null) return
@@ -149,7 +148,6 @@ Item {
             return
         }
         if ((c.tabs || []).indexOf(m === "releases" ? "releases" : m) < 0) {
-            // a Topic channel has no tabs: YouTube Music's own Videos shelf
             store(m, { rows: sectionRows(m), continuation: "", loaded: true })
             return
         }
@@ -178,7 +176,6 @@ Item {
             Qt.callLater(view.maybeMore)
         })
     }
-    // atYEnd fires only on a change: a page that does not fill the view asks again
     function maybeMore() {
         const v = view.asGrid ? cardGrid : list
         if (v.count > 0 && (v.contentHeight <= v.height || v.atYEnd)) loadMore()
@@ -200,11 +197,8 @@ Item {
     }
     property bool empty: false
     property bool failed: false
-    // a new order starts from its top
     onSortChanged: if (modeData[mode] && modeData[mode].loaded) { render(); view.toList() }
     onFilterChanged: if (modeData[mode] && modeData[mode].loaded) { render(); view.toList() }
-
-    // ---- releases ----
 
     function indexOfKey(key) {
         for (let i = 0; i < rows.count; i++) if (rows.get(i).key === key) return i
@@ -213,7 +207,6 @@ Item {
     function releaseRef(m) {
         return { browseId: m.browseId, playlistId: m.playlistId, title: m.title, type: m.type, year: m.year }
     }
-    // a release's tracks, cached for the page
     function fetchTracks(rel, cb) {
         if (tracksOf[rel.key]) { cb(tracksOf[rel.key]); return }
         const call = rel.browseId ? ["yt/getAlbum", { browseId: rel.browseId, playlistId: rel.playlistId }]
@@ -251,22 +244,22 @@ Item {
             let n = 0
             while (at + 1 + n < rows.count && rows.get(at + 1 + n).owner === key) n++
             const real = Disco.trackRows(key, ts)
-            // skeletons become their tracks in place; the rest goes in or out after them
             for (let i = 0; i < Math.min(n, real.length); i++) rows.set(at + 1 + i, real[i])
             for (let i = n; i < real.length; i++) rows.insert(at + 1 + i, real[i])
             if (n > real.length) rows.remove(at + 1 + real.length, n - real.length)
         })
     }
+    function releaseKey(m) { return AlbumRun.albumKey(m.playlistId, m.browseId ? { browseId: m.browseId } : null) }
     function playRelease(m, shuffle) {
         fetchTracks({ key: m.key, browseId: m.browseId, playlistId: m.playlistId }, (ts) => {
-            if (ts.length) Player.playQueue(shuffle ? Disco.shuffled(ts) : ts, 0)
+            if (ts.length) view.playQueue(shuffle ? Disco.shuffled(ts) : AlbumRun.tagged(ts, view.releaseKey(m)), 0)
         })
     }
     function playTrack(m) {
-        const ts = tracksOf[m.owner]
-        if (ts && ts.length) Player.playQueue(ts, Math.max(0, m.num - 1))
+        const ts = (tracksOf[m.owner] || []).map(Names.playerTrack)
+        const at = indexOfKey(m.owner)
+        if (ts && ts.length) view.playQueue(at >= 0 ? AlbumRun.tagged(ts, releaseKey(rows.get(at))) : ts, Math.max(0, m.num - 1))
     }
-    // the playable uploads on screen, from this one
     function playVideo(index) {
         const ts = []
         let at = 0
@@ -274,14 +267,13 @@ Item {
             const r = rows.get(i)
             if (r.rk !== "video" || r.placeholder || !r.playable) continue
             if (i === index) at = ts.length
-            ts.push(Disco.trackOf(r))
+            ts.push(Names.playerTrack(Disco.trackOf(r)))
         }
         if (ts.length) Player.playQueue(ts, at)
     }
 
 
     readonly property bool music: creator !== null && Disco.isMusic(creator.kind)
-    // ---------- toolbar: what is listed, and how ----------
     component Chip: SelectTab {
         property string value
         property string current
@@ -293,11 +285,9 @@ Item {
         width: implicitWidth; height: Theme.chipCell(22)
         MouseArea { id: chipMa; anchors.fill: parent; hoverEnabled: true; onClicked: parent.pick(parent.value) }
     }
-    // headerGrid: the page runs to the frame; the toolbar is a ruled row of cells, the cards butt it
     readonly property bool ruled: Theme.headerGrid
     readonly property real rule: Theme.gridRule
     readonly property color ruleColour: Theme.roleColour(Theme.scoped("border", view))
-    // the channel's header keeps the page inset
     readonly property real inset: ruled ? GridUi.padLeft : 0
     component Toolbar: Flow {
         id: toolbar
@@ -350,11 +340,9 @@ Item {
             }
         }
     }
-    // the list's header: the channel's header, then the toolbar
     component ListHead: Column {
         id: lh
         property bool forGrid: false
-        // in the grid the cards' header sits under the frame's rule: its own inset is that much more
         readonly property real shift: view.ruled && forGrid ? view.rule : 0
         spacing: view.ruled ? 0 : Theme.gap(14)
         bottomPadding: view.ruled ? (forGrid ? -view.rule : 0) : Theme.gap(10)
@@ -372,18 +360,14 @@ Item {
         Item {
             width: parent.width; height: tb.height
             Toolbar { id: tb; x: view.ruled && !lh.forGrid ? -view.rule : 0; width: parent.width + (view.ruled ? view.rule * (lh.forGrid ? 1 : 2) : 0) }
-            // in the grid the toolbar's row runs between two rules, frame to frame
             Rectangle { visible: view.ruled; x: tb.x; width: tb.width; height: view.rule; color: view.ruleColour }
             Rectangle { visible: view.ruled; x: tb.x; y: tb.height - view.rule; width: tb.width; height: view.rule; color: view.ruleColour }
         }
     }
 
-    // ---------- the list ----------
     ListView {
         id: list
         objectName: "creatorList"
-        // the header sits at negative content y; while at the top, the top
-        // follows it as the header grows (as SearchView's lists do)
         property bool atTop: true
         onContentYChanged: atTop = contentY <= originY + 1
         function holdTop() { if (visible && !moving && !dragging && (atTop || contentY < originY)) contentY = originY }
@@ -394,7 +378,6 @@ Item {
         anchors.fill: parent
         visible: !view.asGrid
         header: ListHead { width: list.width - Theme.mainScrollGutter }
-        // the empty and failed states, under the header
         footer: Item {
             width: list.width - Theme.mainScrollGutter
             height: emptyText.visible ? Theme.sp(80) : 0
@@ -407,11 +390,9 @@ Item {
                 fault: view.error.length > 0 || view.failed
                 ink: fault ? "highlight" : "textFaint"
                 size: 12
-                // the footer already stops at the scroll column
                 gutter: 0
             }
         }
-        // the layout's other view holds no delegates: it would build and keep a screenful unseen
         model: view.asGrid ? null : rows
         clip: true
         spacing: Theme.gap(2)
@@ -423,7 +404,6 @@ Item {
         delegate: Surface {
             id: r
             objectName: "discoRow-" + index
-            // pooled at whatever a transition left; back at full on reuse
             ListView.onPooled: visible = false
             ListView.onReused: { visible = true; opacity = 1 }
             required property int index
@@ -436,21 +416,18 @@ Item {
             readonly property bool ph: model.placeholder === true
             readonly property bool current: (trk || vid) && view.hasPlayer && PlayerState.hasTrack
                                             && PlayerState.currentTrack.id === model.vid
-            // a track by others than the creator names them on a second line
             readonly property bool byOthers: trk && !!model.channel && model.channel.length > 0 && view.creator !== null
                                              && model.channel !== view.creator.name
             width: Math.max(0, list.width - Theme.mainScrollGutter)
             height: view.compact ? Theme.sp(head ? 30 : 26)
                   : head ? Theme.sp(34) : trk ? Theme.sp(byOthers ? 42 : 30) : rel ? Theme.sp(58) : Theme.sp(GridUi.rowH(width))
-            // compact: one line, the release's or video's meta after its title
             readonly property string meta: rel ? Disco.releaseMeta(model)
-                                         : Downloads.prefix(model.vid) + (vid ? Disco.videoMeta(model) : byOthers ? model.channel : "")
+                                         : Downloads.prefix(model.vid) + (vid ? Disco.videoMeta(model) : byOthers ? Names.artist(model) : "")
             radius: (Theme.radii.row < 0 ? height / 2 : Theme.radii.row)
             HoverMark { on: !r.head && !r.ph && !r.current && (ma.containsMouse || playMa.containsMouse) }
             role: head ? "" : current ? "selected" : ma.containsMouse || playMa.containsMouse ? "hover" : ""
             opacity: vid && !model.playable ? 0.6 : 1
 
-            // heading: a year, a type or a month
             SkeletonText {
                 font.capitalization: Theme.labelCaps
                 visible: r.head
@@ -475,7 +452,7 @@ Item {
                 anchors.bottomMargin: r.trk ? 0 : Theme.rowInset("bottom", 0)
                 spacing: Theme.gap(10)
 
-                Icon {   // an open release points down
+                Icon {
                     visible: r.rel
                     anchors.verticalCenter: parent.verticalCenter
                     name: "chevron"; size: Theme.glyph(12)
@@ -484,7 +461,7 @@ Item {
                     rotation: r.model.expanded && !Theme.glyphIsText("chevron") ? 90 : 0
                     Behavior on rotation { NumberAnimation { duration: 120 } }
                 }
-                InkText {   // track number
+                InkText {
                     visible: r.trk
                     width: Theme.sp(22)
                     anchors.verticalCenter: parent.verticalCenter
@@ -506,11 +483,10 @@ Item {
                     Image {
                         id: artImg
                         anchors.fill: parent
-                        // not fetched while the page is hidden, kept once shown (see MediaTile)
                         property bool everShown: false
                         onVisibleChanged: if (visible) everShown = true
                         Component.onCompleted: if (visible) everShown = true
-                        source: !(visible || everShown) || !(r.rel || r.vid) ? "" : GridUi.art(r.model.thumbnail, visible, parent); retainWhileLoading: GridUi.retain; smooth: !GridUi.cellPictures
+                        source: !(visible || everShown) || !(r.rel || r.vid) ? "" : GridUi.art(r.model.thumbnail, visible, parent, GridUi.srcOf(r.model)); retainWhileLoading: GridUi.retain; smooth: !GridUi.cellPictures
                         fillMode: Image.PreserveAspectCrop; asynchronous: true
                         sourceSize: GridUi.cellPictures ? GridUi.decodeSize(width, height, Screen.devicePixelRatio, GridUi.rowPx) : Qt.size(GridUi.rowPx, 0)
                         opacity: status === Image.Ready || GridUi.held(status, implicitWidth) ? 1 : 0
@@ -524,7 +500,7 @@ Item {
                     SkeletonText {
                         font.capitalization: Theme.contentCaps
                         width: parent.width
-                        text: view.compact && r.meta.length ? r.model.title + "  ·  " + r.meta : r.model.title
+                        text: view.compact && r.meta.length ? Names.title(r.model) + "  ·  " + r.meta : Names.title(r.model)
                         ink: r.current ? "highlight" : "text"
                         hoverSource: ma
                         loading: r.ph
@@ -540,7 +516,7 @@ Item {
                         onTextChanged: function() { Dl.pulse(r, dMeta.text) }
                         Component.onCompleted: if (text.charAt(0) === "\u2060") Dl.pulse(r, text)
                         text: r.rel ? Disco.releaseMeta(r.model)
-                              : Downloads.prefix(r.model.vid) + (r.vid ? Disco.videoMeta(r.model) : r.model.channel)
+                              : Downloads.prefix(r.model.vid) + (r.vid ? Disco.videoMeta(r.model) : Names.artist(r.model))
                         ink: "textDim"
                         hoverSource: ma
                         loading: r.ph && !r.trk
@@ -549,7 +525,7 @@ Item {
                     }
                 }
             }
-            SkeletonValue {   // duration, right-aligned
+            SkeletonValue {
                 id: value
                 visible: r.trk || r.vid
                 anchors.right: parent.right
@@ -563,22 +539,23 @@ Item {
                 color: Theme.textSoft
                 font { pixelSize: Theme.fs(11); family: Theme.fontFamily; features: Theme.figures }
             }
-            IconButton {   // play a release whole
+            IconButton {
                 id: playBtn
                 visible: r.rel && !r.ph
-                opacity: ma.containsMouse || playMa.containsMouse ? 1 : 0
+                opacity: ma.containsMouse || playMa.containsMouse || activeFocus ? 1 : 0
                 anchors.right: parent.right
                 anchors.rightMargin: Theme.rowInset("right", 0)
                 anchors.verticalCenter: parent.verticalCenter
                 z: 2
-                // a bare glyph where push buttons are link words
-                framed: !Theme.linkButtons
+                push: true
                 name: "play"
                 ink: "text"
                 hovered: playMa.containsMouse
                 pressed: playMa.pressed
+                activeFocusOnTab: true
+                onActivated: view.playRelease(r.model, false)
                 MouseArea { id: playMa; anchors.fill: parent; hoverEnabled: true
-                            onClicked: view.playRelease(r.model, false) }
+                            onClicked: parent.activated() }
             }
 
             MouseArea {
@@ -587,6 +564,7 @@ Item {
                 enabled: !r.head
                 hoverEnabled: true
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
+                onPressedChanged: view.rowPress(r.model.vid || "", pressed)
                 onClicked: (m) => {
                     if (r.ph) return
                     const p = ma.mapToItem(null, m.x, m.y)
@@ -610,7 +588,6 @@ Item {
     }
     MScrollBar { readonly property string themeScope: "channel.discographyScrollbar"; readonly property string themeLabel: "Discography scrollbar"; id: listBar; scroller: list; mainWindow: true }
 
-    // ---------- grid: releases and videos as cards ----------
     function releaseAlbum(m) {
         return m.browseId ? { browseId: m.browseId, kind: m.type, year: m.year, artist: view.creator ? view.creator.name : "" } : null
     }
@@ -629,8 +606,6 @@ Item {
     GridView {
         id: cardGrid
         objectName: "creatorCards"
-        // the header sits at negative content y; while at the top, the top
-        // follows it as the header grows (as SearchView's lists do)
         property bool atTop: true
         onContentYChanged: atTop = contentY <= originY + 1
         function holdTop() { if (visible && !moving && !dragging && (atTop || contentY < originY)) contentY = originY }
@@ -669,12 +644,14 @@ Item {
                 transform: Translate { x: GridUi.slackX(card.index % cardGrid.cols, cardGrid.slack) }
                 selected: card.model.rk === "video" && view.hasPlayer && PlayerState.hasTrack
                           && PlayerState.currentTrack.id === card.model.vid
-                title_: card.model.title
+                title_: Names.title(card.model)
                 meta_: card.model.rk === "release" ? Disco.releaseMeta(card.model) : Disco.videoMeta(card.model)
                 art: card.model.thumbnail || ""
+                artSource: GridUi.srcOf(card.model)
                 duration: card.model.rk === "video" ? (card.model.duration || 0) : 0
                 loading: card.model.placeholder === true
                 tipTitle: true
+                onPressed_: (down) => view.rowPress(card.model.vid || "", down)
                 onClicked_: if (card.model.placeholder !== true) view.cardClicked(card.model)
                 onMenu: (sx, sy) => { if (card.model.placeholder !== true) view.cardMenu(card.model, sx, sy) }
             }

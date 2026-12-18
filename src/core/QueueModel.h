@@ -2,10 +2,9 @@
 #include <QRandomGenerator>
 #include <QAbstractListModel>
 #include <QList>
+#include <functional>
 #include "Track.h"
 
-// The play queue. currentIndex marks the playing item; rows expose
-// active/played state for the queue panel's styling.
 class QueueModel : public QAbstractListModel {
     Q_OBJECT
     Q_PROPERTY(int currentIndex READ currentIndex NOTIFY currentIndexChanged)
@@ -13,7 +12,9 @@ class QueueModel : public QAbstractListModel {
 
 public:
     enum Roles { IdRole = Qt::UserRole + 1, TitleRole, ChannelRole, DurationRole,
-                 ThumbnailRole, ActiveRole, PlayedRole, ChannelIdRole, ArtistsRole, ArtistIdsRole };
+                 ThumbnailRole, ActiveRole, PlayedRole, ChannelIdRole, ArtistsRole, ArtistIdsRole,
+                 SourceRole, PageUrlRole, SongIdRole, PlayableRole, PrivateLinkRole, LiveRole,
+                 ShownTitleRole, ShownArtistRole };
 
     explicit QueueModel(QObject* parent = nullptr) : QAbstractListModel(parent) {}
 
@@ -27,6 +28,8 @@ public:
         switch (role) {
             case IdRole: return t.id;
             case TitleRole: return t.title;
+            case ShownTitleRole: return t.shownTitle;
+            case ShownArtistRole: return t.shownArtist;
             case ChannelRole: return t.channel;
             case DurationRole: return t.duration;
             case ThumbnailRole: return t.thumbnail;
@@ -35,6 +38,12 @@ public:
             case ChannelIdRole: return t.channelId;
             case ArtistsRole: return t.artists;
             case ArtistIdsRole: return t.artistIds;
+            case SourceRole: return t.source;
+            case PageUrlRole: return t.pageUrl;
+            case SongIdRole: return t.songId;
+            case PlayableRole: return playable_ ? playable_(t) : t.playable;
+            case PrivateLinkRole: return t.privateLink;
+            case LiveRole: return t.live;
         }
         return {};
     }
@@ -43,11 +52,17 @@ public:
         return {{IdRole, "trackId"}, {TitleRole, "title"}, {ChannelRole, "channel"},
                 {DurationRole, "duration"}, {ThumbnailRole, "thumbnail"},
                 {ActiveRole, "active"}, {PlayedRole, "played"},
-                {ChannelIdRole, "channelId"}, {ArtistsRole, "artists"}, {ArtistIdsRole, "artistIds"}};
+                {ChannelIdRole, "channelId"}, {ArtistsRole, "artists"}, {ArtistIdsRole, "artistIds"},
+                {SourceRole, "source"}, {PageUrlRole, "pageUrl"}, {SongIdRole, "songId"},
+                {PlayableRole, "playable"}, {PrivateLinkRole, "privateLink"}, {LiveRole, "live"},
+                {ShownTitleRole, "shownTitle"}, {ShownArtistRole, "shownArtist"}};
 
     }
 
-    // --- coordinator/QML surface ---
+    void setPlayable(std::function<bool(const Track&)> fn) { playable_ = std::move(fn); }
+    void playableChanged() {
+        if (!items_.isEmpty()) emit dataChanged(index(0), index(int(items_.size()) - 1), {PlayableRole});
+    }
     const QList<Track>& tracks() const { return items_; }
     Track at(int i) const { return (i >= 0 && i < items_.size()) ? items_[i] : Track{}; }
 
@@ -67,7 +82,6 @@ public:
         emit currentIndexChanged();
         refreshRow(old);
         refreshRow(current_);
-        // played flags flip for everything between old and new
         if (old >= 0 && current_ >= 0)
             emit dataChanged(index(qMin(old, current_)), index(qMax(old, current_)), {PlayedRole});
     }
@@ -94,10 +108,6 @@ public:
         endRemoveRows();
         if (i < current_) { current_--; emit currentIndexChanged(); }
         else if (i == current_) {
-            // The caller still decides what plays, but current_ has to stay a
-            // valid row. Left equal to size(), upcomingIndex() would compare
-            // cur + 1 < n against an index past the end and answer -1 forever,
-            // stopping playback with playable rows still in the queue.
             current_ = qMin(current_, int(items_.size()) - 1);
             emit currentIndexChanged();
         }
@@ -108,6 +118,7 @@ public:
         if (from == to || from < 0 || to < 0 || from >= items_.size() || to >= items_.size()) return;
         beginMoveRows({}, from, from, {}, to > from ? to + 1 : to);
         items_.move(from, to);
+        items_[to].albumKey.clear();
         endMoveRows();
         if (from == current_) current_ = to;
         else if (from < current_ && to >= current_) current_--;
@@ -124,10 +135,6 @@ public:
         emit currentIndexChanged();
     }
 
-    // Shuffle only the upcoming portion (after currentIndex).
-    //
-    // QRandomGenerator, not rand(): rand() is unseeded here, so every process
-    // would produce the same permutation of the same queue.
     Q_INVOKABLE void shuffleUpcoming() {
         if (current_ + 1 >= items_.size() - 1) return;
         beginResetModel();
@@ -136,7 +143,18 @@ public:
             const int j = lo + int(QRandomGenerator::global()->bounded(i - lo + 1));
             items_.swapItemsAt(i, qBound(lo, j, i));
         }
+        for (int i = current_ + 1; i < items_.size(); ++i) items_[i].albumKey.clear();
         endResetModel();
+    }
+
+    void setShown(const QString& id, const QString& title, const QString& artist) {
+        for (int i = 0; i < items_.size(); ++i) {
+            Track& t = items_[i];
+            if (t.id != id || (t.shownTitle == title && t.shownArtist == artist)) continue;
+            t.shownTitle = title;
+            t.shownArtist = artist;
+            emit dataChanged(index(i), index(i), {ShownTitleRole, ShownArtistRole});
+        }
     }
 
 signals:
@@ -151,4 +169,5 @@ private:
 
     QList<Track> items_;
     int current_ = -1;
+    std::function<bool(const Track&)> playable_;
 };

@@ -2,10 +2,6 @@ import QtQuick
 import QtTest
 import "../../src/qml/components"
 
-// Straight-line glyphs land on whole pixels: every line pixel is full ink, none
-// half, and the EQ's three sliders sit the same distance apart.
-//
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_glyphhint.qml
 Rectangle {
     id: top
     width: 80; height: 30; color: "white"
@@ -17,7 +13,6 @@ Rectangle {
     Glyph { id: eq; x: 4; y: 4; name: "eq"; size: 16; color: "black"; glyphs: top.table }
     Glyph { id: queue; x: 30; y: 4; name: "queue"; size: 16; color: "black"; glyphs: top.table }
     Glyph { id: close; x: 56; y: 4; name: "close"; size: 16; color: "black"; glyphs: top.table }
-    // the same glyph again, and at another size: off screen, for the shared snapping
     Glyph { id: eq2; visible: false; name: "eq"; size: 16; color: "red"; glyphs: top.table }
     Glyph { id: eqBig; visible: false; name: "eq"; size: 24; color: "black"; glyphs: top.table }
 
@@ -31,14 +26,12 @@ Rectangle {
             verify(queue.hinted !== null)
         }
 
-        // one snapping per glyph, size and screen: a second instance reads the first's
         function test_the_same_glyph_shares_its_snapping() {
             verify(eq2.hinted === eq.hinted)
             verify(eqBig.hinted !== null && eqBig.hinted !== eq.hinted)
             verify(JSON.stringify(eqBig.hinted) !== JSON.stringify(eq.hinted))
         }
 
-        // the middle row of a 1 px line crosses no half-covered pixel
         function test_eq_lines_are_whole_pixels() {
             wait(100)
             const img = grabImage(top)

@@ -1,6 +1,4 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const handlers = new Map<string, (p: any) => any>();
@@ -21,12 +19,13 @@ import { setEnv } from "./env";
 import * as feed from "./feed";
 import * as subs from "./subscriptions";
 import { registerSubscriptionHandlers } from "./handlers/subscriptions";
+import { tempDir } from "./test-temp";
 
 const ch = (n: number) => "UC" + String(n).padStart(22, "x");
 const flush = () => new Promise((ok) => setTimeout(ok, 0));
 
 beforeEach(() => {
-  const dir = mkdtempSync(join(tmpdir(), "melo-subs-h-"));
+  const dir = tempDir("melo-subs-h-");
   setEnv({ dataDir: dir, musicDir: dir, ytdlpPath: "", osPrefersDark: false, appVersion: "test" });
   subs.forgetListsForTest();
   feed.forgetFeedStateForTest();

@@ -5,11 +5,8 @@ import "../../src/qml/components/barstyles"
 import "../../src/qml/components/barkeys.js" as Keys
 import "../../src/qml/components/creatormenu.js" as CreatorMenu
 import "../../src/qml/components/shortcuts.js" as SC
+import "../../src/qml/components/names.js" as Names
 
-// The shelf's buttons: every one named and drawn, Like and Dislike only for a
-// signed-in account, on the shelf and on the bar alike, and Go to channel and
-// Subscribe acting on the playing track's creator.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_barbuttons.qml
 Item {
     id: scene
     width: 400; height: 60
@@ -22,6 +19,7 @@ Item {
         property bool miniActive: false
         property bool lyricsActive: false
         property bool lyricsMissing: false
+        property var pluginSources: []
         property bool customising: false
         signal visToggle()
         signal eqToggle()
@@ -40,8 +38,7 @@ Item {
     readonly property var creatorA: ({ id: "UCaaaaaaaaaaaaaaaaaaaaaa", name: "A" })
     readonly property var added: ["shuffle", "lyrics", "mini", "download", "link", "like", "dislike",
                                   "channel", "subscribe"]
-    BarGroup { id: group; bar: stubBar; explicitIds: added; signedIn: false; subs: store }
-    // the player's state as MPRIS and the plugin bridge write it: repeat 0 off, 1 one, 2 all
+    BarGroup { id: group; bar: stubBar; explicitIds: added; subs: store }
     QtObject {
         id: stubState
         property int repeat: 0
@@ -51,7 +48,16 @@ Item {
         property bool radioActive: false
         signal trackChanged()
     }
-    Component { id: groupC; BarGroup { bar: stubBar; signedIn: false; subs: store } }
+    QtObject {
+        id: stubLibrary
+        property var added: []
+        signal countsChanged()
+        function isInLibrary(id) { return false }
+        function isDownloaded(id) { return false }
+        function addTrack(t, download) { added = added.concat([{ title: t.title, channel: t.channel }]) }
+        function removeTrack(id, del) {}
+    }
+    Component { id: groupC; BarGroup { bar: stubBar; subs: store } }
     SignalSpy { id: navSpy; target: CreatorNav; signalName: "creatorRequested" }
 
     TestCase {
@@ -59,7 +65,7 @@ Item {
         when: windowShown
 
         function cleanup() {
-            group.signedIn = false; stubBar.lyricsActive = false; stubBar.miniActive = false
+            stubBar.lyricsActive = false; stubBar.miniActive = false
             group.creator = null; store.subscribed = ({}); store.calls = []; navSpy.clear()
         }
         function button(id) {
@@ -80,27 +86,9 @@ Item {
             }
         }
 
-        function test_like_and_dislike_are_on_the_shelf_only_when_signed_in() {
-            for (const id of ["like", "dislike"]) {
-                verify(Keys.buttonsFor(Theme.buttonIds, false).indexOf(id) < 0)
-                verify(Keys.buttonsFor(Theme.buttonIds, true).indexOf(id) >= 0)
-            }
-            // nothing else depends on the account
-            compare(Keys.buttonsFor(Theme.buttonIds, false).length, Theme.buttonIds.length - 2)
-        }
-
-        function test_like_and_dislike_are_not_drawn_when_signed_out() {
-            for (const id of ["like", "dislike"]) {
-                tryCompare(button(id), "width", 0)
-                verify(!button(id).visible)
-            }
-            for (const id of ["shuffle", "lyrics", "mini", "download", "link", "channel", "subscribe"])
+        function test_like_and_dislike_are_drawn_signed_out() {
+            for (const id of ["like", "dislike", "shuffle", "lyrics", "mini", "download", "link", "channel", "subscribe"])
                 tryCompare(button(id), "width", group.size)
-            group.signedIn = true
-            // they unfold in place, as a hidden button does
-            verify(button("like").width < group.size)
-            tryCompare(button("like"), "width", group.size)
-            tryCompare(button("dislike"), "width", group.size)
         }
 
         function test_lyrics_and_mini_follow_the_bar() {
@@ -110,7 +98,6 @@ Item {
             stubBar.miniActive = true
             verify(group.enabledOf("mini"))
         }
-        // the mini button restores the full window: inside the mini player it is not on
         function test_the_mini_button_is_not_active_in_the_mini_player() {
             stubBar.miniActive = true
             verify(!group.activeOf("mini"))
@@ -160,18 +147,13 @@ Item {
         }
 
         function test_button_shortcuts_are_gated_as_the_buttons() {
-            // signed out, Like and Dislike are hidden, so their shortcuts do nothing
-            verify(group.hides("like"))
-            verify(group.hides("dislike"))
-            group.signedIn = true
             verify(!group.hides("like"))
-            // no creator, no Subscribe
+            verify(!group.hides("dislike"))
             verify(!group.enabledOf("subscribe"))
             group.creator = creatorA
             verify(group.enabledOf("subscribe"))
         }
 
-        // Repeat cycles off, all, one, as Winamp's; one draws repeatOne
         function test_repeat_cycles_off_all_one() {
             compare(Keys.cellLabel({ type: "button", id: "repeat" }, null), "Repeat")
             verify(Theme.buttonIds.indexOf("repeat") >= 0)
@@ -192,7 +174,6 @@ Item {
                 compare(stubState.repeat, 0); compare(glyph.name, "repeat"); verify(!glyph.active)
             } finally { g.destroy(); stubState.repeat = 0 }
         }
-        // a change from outside (MPRIS LoopStatus, a plugin) shows on the button
         function test_repeat_follows_the_player() {
             Function("return this")().PlayerState = stubState
             const g = groupC.createObject(scene, { explicitIds: ["repeat"] })
@@ -205,6 +186,58 @@ Item {
                 stubState.repeat = 0
                 verify(!glyph.active)
             } finally { g.destroy(); stubState.repeat = 0 }
+        }
+
+        function test_download_follows_the_plugin_source() {
+            Function("return this")().PlayerState = stubState
+            stubState.hasTrack = true
+            stubState.currentTrack = { id: "sc:1", source: "soundcloud", title: "T" }
+            const g = groupC.createObject(scene, { explicitIds: ["download"], inLibrary: true, downloaded: false })
+            try {
+                stubBar.pluginSources = []
+                verify(!g.enabledOf("download"), "plugin turned off")
+                stubBar.pluginSources = [{ id: "soundcloud", name: "SoundCloud", download: false }]
+                verify(!g.enabledOf("download"), "source opts out")
+                stubBar.pluginSources = [{ id: "soundcloud", name: "SoundCloud", download: true }]
+                verify(g.enabledOf("download"), "source allows")
+                g.bar = null
+                verify(!g.enabledOf("download"), "no source list")
+            } finally {
+                g.destroy(); stubBar.pluginSources = []
+                stubState.hasTrack = false; stubState.currentTrack = null
+            }
+        }
+
+        function test_download_is_off_for_an_import() {
+            Function("return this")().PlayerState = stubState
+            stubState.hasTrack = true
+            stubState.currentTrack = { id: "local-1", title: "T", youtubeId: "abcdefghijk" }
+            const g = groupC.createObject(scene, { explicitIds: ["download"], inLibrary: true, downloaded: false })
+            try {
+                verify(!g.enabledOf("download"))
+                stubState.currentTrack = { id: "abcdefghijk", title: "T" }
+                verify(g.enabledOf("download"), "a YouTube track still downloads")
+            } finally {
+                g.destroy(); stubState.hasTrack = false; stubState.currentTrack = null
+            }
+        }
+
+        function test_add_to_library_takes_the_original_names() {
+            Function("return this")().PlayerState = stubState
+            Function("return this")().Library = stubLibrary
+            stubState.hasTrack = true
+            stubState.currentTrack = Names.playerTrack({ id: "v1", title: "Histrionic", channel: "Kikuo",
+                                                         shownTitle: "舞台性ナニカ", shownArtist: "きくお" })
+            const g = groupC.createObject(scene, { explicitIds: ["library"] })
+            try {
+                g.press("library")
+                compare(stubLibrary.added.length, 1)
+                compare(stubLibrary.added[0].title, "Histrionic")
+                compare(stubLibrary.added[0].channel, "Kikuo")
+            } finally {
+                g.destroy(); stubState.hasTrack = false; stubState.currentTrack = null; stubLibrary.added = []
+                delete Function("return this")().Library
+            }
         }
 
         function test_the_bar_acts_on_the_first_of_several_creators() {

@@ -1,0 +1,158 @@
+{
+ "albums": [],
+ "artists": [
+  {
+   "categories": "Other",
+   "effectiveRoles": "Instrumentalist",
+   "id": 547861,
+   "isCustomName": true,
+   "isSupport": false,
+   "name": "伊澤 一葉",
+   "roles": "Instrumentalist"
+  },
+  {
+   "artist": {
+    "additionalNames": "堀正輝, Masaki Hori",
+    "artistType": "Instrumentalist",
+    "deleted": false,
+    "id": 15724,
+    "name": "Hori Masaki",
+    "pictureMime": "image/jpeg",
+    "status": "Finished",
+    "version": 4
+   },
+   "categories": "Other",
+   "effectiveRoles": "Instrumentalist",
+   "id": 547862,
+   "isCustomName": false,
+   "isSupport": false,
+   "name": "Hori Masaki",
+   "roles": "Instrumentalist"
+  },
+  {
+   "categories": "Other",
+   "effectiveRoles": "Mixer",
+   "id": 547863,
+   "isCustomName": true,
+   "isSupport": false,
+   "name": "小森雅仁",
+   "roles": "Mixer"
+  },
+  {
+   "artist": {
+    "additionalNames": "須藤優",
+    "artistType": "Instrumentalist",
+    "deleted": false,
+    "id": 15723,
+    "name": "Yu Suto",
+    "pictureMime": "image/jpeg",
+    "status": "Finished",
+    "version": 6
+   },
+   "categories": "Other",
+   "effectiveRoles": "Instrumentalist",
+   "id": 547864,
+   "isCustomName": false,
+   "isSupport": false,
+   "name": "Yu Suto",
+   "roles": "Instrumentalist"
+  },
+  {
+   "artist": {
+    "additionalNames": "HACHI, 米津玄師, Yonezu Kenshi, 蛙屋, Kawazuya",
+    "artistType": "Producer",
+    "deleted": false,
+    "id": 49,
+    "name": "ハチ",
+    "pictureMime": "image/jpeg",
+    "status": "Approved",
+    "version": 31
+   },
+   "categories": "Vocalist, Producer",
+   "effectiveRoles": "Composer, Vocalist",
+   "id": 1836565,
+   "isCustomName": false,
+   "isSupport": false,
+   "name": "ハチ",
+   "roles": "Composer, Vocalist"
+  }
+ ],
+ "artistString": "ハチ",
+ "createDate": "2018-11-05T23:20:17.527",
+ "defaultName": "Lemon",
+ "defaultNameLanguage": "English",
+ "favoritedTimes": 8,
+ "id": 212421,
+ "lengthSeconds": 275,
+ "name": "Lemon",
+ "names": [
+  {
+   "language": "English",
+   "value": "Lemon"
+  }
+ ],
+ "publishDate": "2018-02-26T00:00:00Z",
+ "pvServices": "Youtube",
+ "ratingScore": 34,
+ "songType": "Original",
+ "status": "Finished",
+ "tags": [
+  {
+   "count": 4,
+   "tag": {
+    "additionalNames": "範囲外 (カバー統一用)",
+    "categoryName": "Editor notes",
+    "id": 6751,
+    "name": "out of scope (cover unifier)",
+    "urlSlug": "out-of-scope-cover-unifier"
+   }
+  },
+  {
+   "count": 2,
+   "tag": {
+    "additionalNames": "Kenshi Yonezu",
+    "categoryName": "Copyrights",
+    "id": 7779,
+    "name": "米津玄師",
+    "urlSlug": "kenshi-yonezu"
+   }
+  },
+  {
+   "count": 3,
+   "tag": {
+    "additionalNames": "レモン",
+    "categoryName": "Themes",
+    "id": 7970,
+    "name": "lemon",
+    "urlSlug": "lemon"
+   }
+  },
+  {
+   "count": 1,
+   "tag": {
+    "additionalNames": "TV show soundtrack",
+    "categoryName": "Sources",
+    "id": 9034,
+    "name": "TV show official soundtrack release",
+    "urlSlug": "tv-show-official-soundtrack-re"
+   }
+  }
+ ],
+ "version": 8,
+ "webLinks": [
+  {
+   "category": "Reference",
+   "description": "UtaiteDB",
+   "disabled": false,
+   "id": 77398,
+   "url": "https://utaitedb.net/S/38273"
+  },
+  {
+   "category": "Reference",
+   "description": "Wikipedia (JP)",
+   "disabled": false,
+   "id": 195651,
+   "url": "https://ja.wikipedia.org/wiki/Lemon_(%E7%B1%B3%E6%B4%A5%E7%8E%84%E5%B8%AB%E3%81%AE%E6%9B%B2)"
+  }
+ ]
+}

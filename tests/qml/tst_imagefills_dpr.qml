@@ -4,7 +4,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// Registered twice: at the default scale and at QT_SCALE_FACTOR=2.
 Item {
     id: scene
     width: 200; height: 120
@@ -46,14 +45,12 @@ Item {
                 compare(layer.imageGeometry.y, 18)
             }
         }
-        // the picture delegate is kept, so its source changes under it
         function test_svg_after_a_raster_in_the_same_layer() {
             setImage(ramp, 4)
             const layer = setImage(grid, 4)
             compare(layer.imageGeometry.x, 24)
             compare(layer.imageGeometry.y, 18)
         }
-        // oversized cuts are clamped to one pixel short of the picture
         function test_slice_preview_clamps_to_the_svg_size() {
             const preview = findChild(settings, "imagePlacementPreview")
             for (const src of [ramp, grid]) settings.picker.stSrc = src
@@ -61,7 +58,6 @@ Item {
             fuzzyCompare(preview.cutsX[0] + preview.cutsX[1], 23, 0.001)
             fuzzyCompare(preview.cutsY[0] + preview.cutsY[1], 17, 0.001)
         }
-        // an @2x file is read at half its pixels, so its cuts and scale are the 1x picture's
         function test_at2x_reads_at_half_size() {
             const ramp = setImage(test.ramp, 5)
             const w = ramp.imageGeometry.x, h = ramp.imageGeometry.y

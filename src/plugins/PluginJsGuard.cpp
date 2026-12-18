@@ -11,7 +11,6 @@
 #endif
 
 namespace {
-// GUI thread only, as every QML engine in melo is
 QSet<QJSEngine*>& engines() {
     static QSet<QJSEngine*> set;
     return set;
@@ -28,7 +27,6 @@ void meloUnregisterPluginEngine(QJSEngine* engine) {
 
 bool meloPluginJsOnStack() {
 #ifdef MELO_HAVE_QML_PRIVATE
-    // an engine's current frame is null whenever none of its JS is running
     for (QJSEngine* e : std::as_const(engines()))
         if (e->handle() && e->handle()->currentStackFrame) return true;
 #endif

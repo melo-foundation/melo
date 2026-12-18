@@ -2,8 +2,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// Fixtures are guest album pages from music.youtube.com (browse MPREb_Szd8UWfH1xz,
-// an album, and MPREb_Txr054MMTCD, a single), trimmed, with no cookies, visitor ids or tracking.
 const h = vi.hoisted(() => ({
   settings: { cookieSource: "guest", browser: "", cookieProfile: "test", homeSource: "ytmusic",
               ui: { thumbQuality: "medium" } } as Record<string, unknown>,
@@ -34,7 +32,6 @@ const fixture = (name: string) =>
 
 const ok = (body: unknown) => ({ ok: true, status: 200, statusText: "OK", headers: new Headers(), json: async () => body });
 
-// a one-page playlist as youtubei.js returns it: no continuation
 function onePagePlaylist(ids: string[]) {
   return {
     info: { title: "Fallback" },
@@ -56,7 +53,6 @@ describe("YouTube Music album page", () => {
                                         views: "13K plays", album: "BOLO: Book II", albumId: "MPREb_Szd8UWfH1xz",
                                         year: 2026, thumbnail: a.thumbnail });
     expect(a.tracks[13].duration).toBe(279);
-    // the tagging cache learns the album from the page
     expect(knownMusicInfo("je-Ex5XF5kI")).toMatchObject({ album: "BOLO: Book II", year: 2026 });
   });
 

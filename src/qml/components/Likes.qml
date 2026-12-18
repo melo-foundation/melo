@@ -3,14 +3,9 @@ import QtQuick
 import "accounts.js" as Accounts
 import "likes.js" as L
 
-// YouTube likes and dislikes, for a signed-in account only: whether the
-// account in use is signed in, how each video is rated, and the calls. A
-// video's rating is the one set in this session, else the playing video's
-// from YouTube's /next, else neither.
 QtObject {
     id: likes
 
-    // the identity in use, as cookies/status last answered for it; No account is never signed in
     readonly property string activeKey: Settings.cookieSource === "browser" ? Accounts.statusKey("browser", Settings.browser)
                                       : Settings.cookieSource === "guest" ? Accounts.statusKey("guest", Settings.cookieProfile)
                                       : ""
@@ -18,40 +13,53 @@ QtObject {
         const st = activeKey.length ? AccountStore.status[activeKey] : null
         return !!(st && st.signedIn)
     }
-    // another account has other ratings
-    onActiveKeyChanged: known = ({})
+    onActiveKeyChanged: { known = ({}); settled = ({}) }
 
-    // video id -> rating, for every change made this session
     property var known: ({})
-    readonly property string playingId: PlayerState.hasTrack ? L.videoIdOf(PlayerState.currentTrack) : ""
+    property var settled: ({})
+    property var stored: ({})
+    property bool mapRead: false
+    function takeMap(ratings) {
+        known = L.pruned(known, settled, ratings)
+        const left = ({})
+        for (const k in settled) if (known[k] !== undefined) left[k] = true
+        settled = left
+        stored = ratings
+        mapRead = true
+    }
+    readonly property string playingId: PlayerState.hasTrack ? L.keyOf(PlayerState.currentTrack) : ""
+    function readMap() {
+        if (typeof sidecar === "undefined" || !sidecar || !sidecar.ready) return
+        sidecar.rpc("likes/map", {}, (r) => { if (r && r.ok && r.result) likes.takeMap(r.result.ratings || ({})) })
+    }
+    property Connections sidecarLink: Connections {
+        target: typeof sidecar !== "undefined" ? sidecar : null
+        function onReadyChanged() { likes.readMap() }
+        function onNotified(method, params) { if (method === "likes/changed") likes.takeMap(params.ratings || ({})) }
+    }
+    Component.onCompleted: readMap()
     readonly property string playingRating: ratingOf(playingId)
-    readonly property bool playingLiked: playingRating === "LIKE"
-    readonly property bool playingDisliked: playingRating === "DISLIKE"
-    function ratingOf(id) { return L.ratingOf(known, id, playingId, PlayerState.trackInfo) }
+    readonly property bool playingLiked: mapRead && playingRating === "LIKE"
+    readonly property bool playingDisliked: mapRead && playingRating === "DISLIKE"
+    function ratingOf(id) { return L.ratingOf(known, id, playingId, PlayerState.trackInfo, stored) }
 
-    signal failed(string videoId, string rating, string error)
-    // The one place a rating is set: shown at once, put back if YouTube refuses.
-    // A dislike of the playing track skips it unless "Skip on dislike" is off.
-    function rate(id, rating) {
-        if (!id || !signedIn) return
+    signal failed(string videoId, string rating, string error, var track)
+    function rate(id, rating, track) {
+        if (!id) return
         const had = known[id]
+        const shown = ratingOf(id)
         known = L.withRating(known, id, rating)
+        if (settled[id]) { const s = Object.assign({}, settled); delete s[id]; settled = s }
         if (L.skips(rating, id, playingId, Settings.uiGet("dislikeSkips", true))) Player.next()
-        sidecar.rpc(L.method(rating), { videoId: id }, (r) => {
-            if (r && r.ok) return
+        L.send((m, p, cb) => sidecar.rpc(m, p, cb), id, rating, track, (error) => {
             likes.known = L.reverted(likes.known, id, rating, had)
-            likes.failed(id, rating, r && r.error ? String(r.error) : "")
-        })
+            likes.failed(id, rating, error, track || null)
+        }, () => { if (likes.known[id] === rating) likes.settled = L.withRating(likes.settled, id, true) }, shown)
     }
-    // a rating YouTube already took elsewhere (an edit to Liked videos)
     function note(id, rating) { if (id) known = L.withRating(known, id, rating) }
-    // the bar's buttons: Like or Dislike, on when off and off when on
-    function toggle(id, wanted) { rate(id, L.toggled(ratingOf(id), wanted)) }
-
-    // a track's menu entries, Like then Dislike; none where there is nothing to rate
-    function menuEntries(t) {
-        const id = L.videoIdOf(t)
-        if (!signedIn || !id) return []
-        return L.entries(ratingOf(id)).map((e) => ({ label: e.label, act: () => likes.rate(id, e.rating) }))
+    function toggle(id, wanted, track) {
+        rate(id, L.toggled(ratingOf(id), wanted), L.trackFor(track, id, playingId, PlayerState.currentTrack))
     }
+
+    function menuEntries(t) { return L.menu(t, ratingOf(L.keyOf(t)), likes.rate, mapRead) }
 }

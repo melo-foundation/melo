@@ -3,10 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// Edit appearance from the mini player: the editor opens there, and a pick in
-// a player bar selects the slot that bar draws. The editor arranges the bar
-// while it is open. Each control sits in the header or behind its rail icon.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -import tests/qml/stubs -input tests/qml/tst_editappearance.qml
 // ctest: melo stubs
 Item {
     id: root
@@ -38,7 +34,6 @@ Item {
             }
             return null
         }
-        // every control's home, and the pick that builds it
         readonly property var controls: ({
             editorTheme: "header", editorEdited: "header", editorUndo: "header", editorRedo: "header",
             editorMore: "header", editorDone: "header", editorPick: "header", editorKeep: "header",
@@ -71,8 +66,6 @@ Item {
                                          "num:gapBefore": "arr:volume", "num:padTop": "arr:more", "reach:Off": "arr:more",
                                          "num:dy": "arr:more", "num:insetTop": "arr:looked", "num:knob": "arr:scrub",
                                          "menu:sizeStep": "arr:title" })
-        // The arranger as the Layout and Look panels read it, set to a pick: the stubs have no
-        // ThemeBackend to lay out a bar
         QtObject {
             id: arr
             property string picked: ""
@@ -111,7 +104,6 @@ Item {
             find(editor().contentItem, "panel:layout").arranger = arr
             find(editor().contentItem, "arrangerLookRows").arranger = arr
         }
-        // a named item shown in a box
         function shownIn(box, name) {
             let hit = null
             const walk = (it) => { if (hit || !it.visible) return; if (it.objectName === name) { hit = it; return } for (const c of it.children) walk(c) }
@@ -151,7 +143,6 @@ Item {
             ThemeEdit.lastPanel = "look"
             Theme.arrangeSlot = "barMain"
             arr.more = false
-            // the panels read the editor's arranger again
             if (ed) {
                 find(ed.contentItem, "panel:layout").arranger = Qt.binding(() => ed.arranger)
                 find(ed.contentItem, "arrangerLookRows").arranger = Qt.binding(() => ed.arranger)
@@ -168,21 +159,17 @@ Item {
                 const it = find(editor().contentItem, name), home = CONTROLS[name]
                 verify(it !== null, name + " is gone")
                 verify(within(it, find(editor().contentItem, home === "header" ? "editorHeader" : "panel:" + home)), name + " not in " + home)
-                // an arranger knob shows in its panel with its pick
                 if (String(PICKED[name] || "").indexOf("arr:") === 0) {
                     ThemeEdit.panel = home
                     verify(shownIn(find(editor().contentItem, "panel:" + home), name) !== null, name + " not shown in " + home + " with " + PICKED[name])
                 }
             }
             verify(find(editor().contentItem, "editorArrange") === null)
-            // the shelf is the Layout panel's; nothing is left over the bar
             verify(within(find(editor().contentItem, "chip:Volume"), find(editor().contentItem, "layoutShelf")), "chip:Volume not in the shelf")
             verify(editor().arranger !== null, "no arranger")
             for (const n of ["barKnobs", "doneButton", "chip:Volume"])
                 verify(find(editor().arranger, n) === null, n + " over the bar")
         }
-        // no row label is cut short, on any panel at the editor's own width, in each built-in's
-        // type (one in capitals), for the picks that fill the panels
         function test_no_row_label_is_elided() {
             main.editAppearance(undefined, undefined, false)
             const ed = editor()
@@ -191,12 +178,12 @@ Item {
             const walk = (it, where) => {
                 if (!it || it.visible === false) return
                 if (it.labelElided === true) cut.push(where + ": " + it.label)
+                if (it.valueElided === true) cut.push(where + ": " + it.label + " = " + it.value)
                 for (const c of it.children) walk(c, where)
             }
             const types = [{ font: "Selawik" }, { font: "Liberation Sans" }, { font: "Inter" }, { font: "Liberation Mono" },
                            { font: "Inter Display", textCase: { labels: "upper" }, typeRamp: { settingsLabel: { tracking: 0.5 } } }]
             const keep = { font: Theme.ts.font, textCase: Theme.ts.textCase, typeRamp: Theme.ts.typeRamp }
-            // a tint's layer rows (the stubs have no tints): under the Tints row, as Layers… shows them
             ThemeEdit.panel = "theme"
             wait(0)
             const tintsRow = find(ed.contentItem, "rowTints")
@@ -206,27 +193,30 @@ Item {
             const layerRows = lc.createObject(tintsRow.parent, { width: tintsRow.width,
                 tint: { id: "ground", name: "Paper", layers: [{ source: "comic" }], apply: "forced", position: "over" } })
             verify(layerRows !== null)
-            for (const ty of types) {
-                Theme.ts.font = ty.font; Theme.ts.textCase = ty.textCase; Theme.ts.typeRamp = ty.typeRamp; Theme.tsChanged()
-                for (const pick of ["", "window", "bar", "arr:root", "arr:stack", "arr:looked"]) {
-                    pickFor(pick)
-                    for (const panel of ["look", "theme", "layout", "glyphs", "layers"]) {
-                        ThemeEdit.panel = panel
-                        wait(0)
-                        walk(find(ed.contentItem, "panel:" + panel), ty.font + (ty.textCase ? " caps" : "") + " / " + panel)
+            const opened = ed.width
+            for (const w of [opened, ed.minimumWidth]) {
+                ed.width = w
+                for (const ty of types) {
+                    Theme.ts.font = ty.font; Theme.ts.textCase = ty.textCase; Theme.ts.typeRamp = ty.typeRamp; Theme.tsChanged()
+                    for (const pick of ["", "window", "bar", "arr:root", "arr:stack", "arr:looked"]) {
+                        pickFor(pick)
+                        for (const panel of ["look", "theme", "layout", "glyphs", "layers"]) {
+                            ThemeEdit.panel = panel
+                            wait(0)
+                            walk(find(ed.contentItem, "panel:" + panel), Math.round(w) + " px " + ty.font + (ty.textCase ? " caps" : "") + " / " + panel)
+                        }
                     }
                 }
             }
+            ed.width = opened
             Theme.ts.font = keep.font; Theme.ts.textCase = keep.textCase; Theme.ts.typeRamp = keep.typeRamp; Theme.tsChanged()
             ThemeEdit.panel = "look"
             layerRows.destroy()
-            compare(cut.filter((x, i) => cut.indexOf(x) === i), [], "elided labels at " + Math.round(ed.width) + " px")
+            compare(cut.filter((x, i) => cut.indexOf(x) === i), [], "elided labels")
         }
-        // the editor closed with a drag in flight: nothing placed, nothing left previewed
         function test_closing_mid_drag_places_nothing() {
             main.editAppearance()
             let a = editor().arranger
-            // the stubs have no ThemeBackend: the arranger reads a bar of two rows
             const bar = { dir: "down", items: [ { type: "panel", dir: "across", items: [ { type: "play" }, { type: "next" } ] },
                                                 { type: "panel", dir: "across", items: [ { type: "scrub" } ] } ] }
             a.slotDocOf = (key, mini) => JSON.parse(JSON.stringify(bar))
@@ -241,7 +231,6 @@ Item {
             compare(a.previewDoc, null)
             compare(JSON.stringify(a.doc), doc0)
             verify(!Theme.arranging)
-            // a tree drag
             main.editAppearance()
             a = editor().arranger
             const first = (a.root.items || []).length ? [0] : null
@@ -257,7 +246,6 @@ Item {
             verify(!Theme.arranging)
             a.slotDocOf = (key, mini) => Theme.slotDoc(key, mini)
         }
-        // nothing picked: the bar's own rows, as a page's settings with nothing selected
         function test_nothing_picked_shows_the_bars_rows() {
             main.editAppearance()
             arrange("none")
@@ -292,7 +280,6 @@ Item {
             ThemeEdit.panel = "theme"
             ThemeEdit.pick(barNamed("playerBar").bar, main)
             compare(ThemeEdit.panel, "theme")
-            // a tree pick, a title-bar pick and a mini-window bar pick
             const layers = find(editor().contentItem, "panel:layers")
             verify(layers !== null, "no Layers panel")
             layers.pickRow({ root: "barMain", path: [] })
@@ -310,8 +297,6 @@ Item {
             compare(ThemeEdit.panel, "theme")
             main.miniPlayer = false
         }
-        // a glyph picked is the Glyphs panel's; the open panel stays
-        // a glyph drawn in the main window other than `not` (the stubs lay out no bar: the title bar's do)
         function aGlyph(not) {
             let hit = null
             const walk = (it) => { if (hit || !it.visible) return
@@ -336,7 +321,6 @@ Item {
             const panel = find(editor().contentItem, "panel:glyphs")
             verify(panel.visible)
             compare(find(panel, "glyphRows").name, icon.name)
-            // a pick that is not a glyph leaves the selection
             ThemeEdit.pick(windowGround(), main)
             compare(ThemeEdit.glyph, icon.name)
             verify(!link.visible)
@@ -359,8 +343,6 @@ Item {
             verify(!find(editor().contentItem, "panel:layers").visible)
         }
 
-        // the pin: the window grows by the column, the tree stays where it was, the last panel opens beside it
-        // the editor's window laid out at its size: Qt 6.12 offscreen sizes it a frame after it shows
         function laidOut() { tryVerify(() => editor() !== null && editor().contentItem.width === editor().width, 2000, "the editor is not laid out") }
         function test_pin_widens_and_keeps_the_panel() {
             main.editAppearance()
@@ -382,7 +364,6 @@ Item {
             verify(layers.visible)
             compare(col.mapToItem(null, 0, 0).x, x0)
             compare(layers.mapToItem(null, 0, 0).x, x0)
-            // one tree, moved: its open rows kept
             verify(find(ed.contentItem, "panel:layers") === layers)
             verify(layers.open === open0, "the tree was rebuilt")
             const lay = find(ed.contentItem, "panel:layout")
@@ -399,7 +380,6 @@ Item {
             compare(layers.mapToItem(null, 0, 0).x, x0)
             verify(!lay.visible)
         }
-        // the editor opens at its own size, never the main window's height; a size the user leaves it at is kept
         function availH(ed) { return ed.screen ? ed.screen.desktopAvailableHeight : 0 }
         function test_the_editor_opens_at_its_own_size() {
             main.height = 900
@@ -423,7 +403,6 @@ Item {
             ed.width = Theme.sp(420); ed.height = Theme.sp(400)
             tryVerify(() => saved.editorSize !== undefined && saved.editorSize.h === Math.round(Theme.sp(400)), 2000)
             compare(saved.editorSize.w, Math.round(Theme.sp(420)))
-            // pinned, the size kept is the window less the Layers column
             ThemeEdit.pin()
             compare(ed.width, Theme.sp(420) + Theme.sp(220))
             wait(600)
@@ -435,7 +414,6 @@ Item {
             ed = editor()
             compare(ed.height, Theme.sp(400))
             compare(ed.width, Theme.sp(420))
-            // a saved size past the screen opens within it
             if (availH(ed) > 0) {
                 ed.visible = false
                 tryVerify(() => editor() === null)
@@ -447,7 +425,6 @@ Item {
         }
         function test_panel_and_pin_survive_reopen() {
             const saved = ({})
-            // the stubs have no Settings: a stand-in store
             ThemeEdit.store = { uiGet: (k, d) => saved[k] !== undefined ? saved[k] : d,
                                 uiSet: (k, v) => saved[k] = JSON.parse(JSON.stringify(v)) }
             main.editAppearance()
@@ -464,7 +441,6 @@ Item {
             verify(ThemeEdit.pinned)
             compare(editor().width, Theme.sp(380) + Theme.sp(220))
             verify(find(editor().contentItem, "layersColumn").visible)
-            // a new session reads the store
             editor().visible = false
             tryVerify(() => editor() === null)
             ThemeEdit.restored = false
@@ -474,7 +450,6 @@ Item {
             verify(ThemeEdit.pinned)
             compare(editor().width, Theme.sp(380) + Theme.sp(220))
         }
-        // a right-click menu in melo's window ends in Edit appearance, which opens the editor
         function barMenu() {
             for (const o of main.data) if (o && o.extraAct !== undefined && typeof o.menuItemCount === "function") return o
             return null
@@ -487,7 +462,6 @@ Item {
             edit.act()
             verify(editor() !== null && editor().visible, "the editor did not open")
         }
-        // a picked glyph: its rows in Look under its colours, the open panel kept
         function test_a_picked_glyph_shows_its_rows_in_look() {
             main.editAppearance()
             ThemeEdit.panel = "look"
@@ -505,7 +479,6 @@ Item {
             verify(!ThemeEdit.inGlyph)
             verify(!rows.visible)
         }
-        // a glyph row's menu writes through the Glyphs panel's rows
         function test_glyph_row_menus_write_through_the_glyphs_panel() {
             main.editAppearance()
             verify(editor().glyphRows !== null && editor().glyphRows !== undefined)
@@ -518,9 +491,6 @@ Item {
             verify(find(editor().contentItem, "panel:layout").visible)
         }
 
-        // the bar is arranged (its clicks pick) only while Pick is on or Layout is shown; open with
-        // Pick off on another panel, melo plays as with the editor closed. Pick by real input is
-        // not checked here (no PickBridge)
         function test_the_bar_is_arranged_only_on_layout_or_pick() {
             main.editAppearance()
             ThemeEdit.panel = "look"
@@ -555,7 +525,6 @@ Item {
             ThemeEdit.pick(mini.bar, mini.win)
             compare(ed.slot, "barMini")
 
-            // closed and opened again, as Settings' Edit… does: the pick, and its slot, stay
             ed.visible = false
             tryVerify(() => editor() === null)
             main.editAppearance()
@@ -567,10 +536,8 @@ Item {
             main.miniPlayer = false
             const full = barNamed("playerBar")
             verify(full !== null, "no main bar")
-            // with Pick off the main bar draws its own slot; the editor keeps the picked one
             compare(full.bar.layout.split(":")[0], "barMain")
             compare(ed.slot, "barMini")
-            // on Layout the picked slot is arranged
             ThemeEdit.panel = "layout"
             verify(Theme.arranging)
             compare(Theme.arrangeSlot, "barMini")

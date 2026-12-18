@@ -21,7 +21,6 @@ import { setYtNetForTest } from "./yt-subscriptions";
 import { parseHistory, fetchHistoryPage, historyCard, HISTORY_ID } from "./account-history";
 import { fetchPlaylistTracks, moreList, setSessionBuilderForTest } from "./streams";
 
-// Hand-built in YouTube.js's shapes, every value fake (test-fixtures/signed-in/README.txt)
 const fx = (n: string) => JSON.parse(readFileSync(join(__dirname, "..", "test-fixtures", "signed-in", n + ".json"), "utf-8"));
 const who: ["browser", string, string] = ["browser", "firefox", ""];
 const A = "UCaaaaaaaaaaaaaaaaaaaaaa", B = "UCbbbbbbbbbbbbbbbbbbbbbb";
@@ -69,7 +68,6 @@ describe("watch history: requests", () => {
       },
       sleep: async () => {},
     });
-    // History must never need the youtubei.js session
     setSessionBuilderForTest(async () => { throw new Error("no session for History"); });
   });
   afterAll(() => { setYtNetForTest(null); setSessionBuilderForTest(null); });
@@ -93,7 +91,6 @@ describe("watch history: requests", () => {
     const cursor = (first as any).cursor as string;
     expect(cursor).not.toBe("");
     const more = await moreList(cursor);
-    // a video watched again shows once, at its latest
     expect(more).toMatchObject({ ok: true, cursor: "" });
     expect((more as any).tracks.map((t: any) => t.id)).toEqual(["fakevideo04"]);
     expect(sent.map((s) => s.body.browseId ?? s.body.continuation)).toEqual(["FEhistory", "HISTORY_PAGE_2"]);

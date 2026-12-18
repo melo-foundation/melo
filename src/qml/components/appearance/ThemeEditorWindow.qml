@@ -10,8 +10,6 @@ import "../shortcuts.js" as SC
 import "../bararrange.js" as B
 import "editorwin.js" as W
 
-// The appearance editor: its own window beside melo. Pick anything in any
-// melo window; a header, then a rail of panels: Layers, Look, Layout, Glyphs and Theme.
 MeloWindow {
     id: ed
     objectName: "themeEditor"
@@ -25,8 +23,8 @@ MeloWindow {
     height: Theme.sp(640)
     minimumWidth: ed.wide ? W.widthFor(Theme.sp(320), ed.column, true) : Theme.sp(320)
     minimumHeight: Theme.sp(360)
-    property var hostWindow: null      // melo's main window, for placing beside it
-    property var openSample: null      // fn(kind): shows a sample of a thing that cannot be shown at will
+    property var hostWindow: null
+    property var openSample: null
     property string notice: ""
     property int importTicket: 0
     property string importPath: ""
@@ -34,26 +32,20 @@ MeloWindow {
         : ThemeBackend.importTicket === importTicket && ThemeBackend.importTotal > 0
           ? "Importing… " + ThemeBackend.importDone + "/" + ThemeBackend.importTotal : "Importing…"
     onImportLabelChanged: if (importTicket) { noticeTimer.stop(); ed.notice = importLabel }
-    property var arranger: null         // the bar's arranger (BarArrange), once built
+    property var arranger: null
     readonly property string slot: Theme.arrangeSlot
-    // a pick in a player bar edits the slot that bar draws; the pick outlives a closed editor
     function slotFromPick() { const s = PickJs.slotOf(ThemeEdit.item); if (s.length) Theme.arrangeSlot = s }
     Component.onCompleted: { ThemeEdit.recall(); slotFromPick() }
 
-    // ---- the pin: the window grows to the right by the Layers column, x unchanged ----
     readonly property real column: Theme.sp(220)
-    // the window holds the column
     property bool wide: false
-    // the width before the minimum, so the minimum never grows the window first
     function fitPin() {
         if (ThemeEdit.pinned === ed.wide) return
         if (ThemeEdit.pinned) { ed.width = W.widthFor(ed.width, ed.column, true); ed.wide = true }
         else { ed.wide = false; ed.width = W.widthFor(ed.width, ed.column, false) }
     }
     Connections { target: ThemeEdit; function onPinnedChanged() { ed.fitPin() } }
-    // a drag held over a rail icon, at a point in the window, null none
     function springAt(p) { const q = p ? rail.mapFromItem(null, p.x, p.y) : null; rail.springOver(q ? rail.idAt(q.x, q.y) : "") }
-    // a drag in flight places nothing as the window goes
     onCloseRequested: { if (arranger) arranger.cancelDrag(); ThemeEdit.open = false }
     onVisibleChanged: {
         if (!visible && arranger) arranger.cancelDrag()
@@ -64,8 +56,6 @@ MeloWindow {
         if (typeof PickBridge !== "undefined") PickBridge.editor = visible ? ed : null
         if (!visible && typeof PickBridge !== "undefined") PickBridge.active = false
     }
-    // The bar is arranged (its clicks pick and drag) while Pick is on or Layout is shown;
-    // with Pick off elsewhere melo plays as with the editor closed
     readonly property bool arrangeNow: ed.visible && (ThemeEdit.panel === "layout"
                                                       || (typeof PickBridge !== "undefined" && PickBridge.active))
     onArrangeNowChanged: {
@@ -73,7 +63,6 @@ MeloWindow {
         Theme.arranging = ed.arrangeNow
     }
 
-    // ---- its own size: a default, then the size the user left it at (Layers unpinned) ----
     property bool sizing: false
     function restoreSize() {
         const st = ThemeEdit.store
@@ -98,7 +87,6 @@ MeloWindow {
     onWidthChanged: if (ed.visible && !ed.sizing) sizeSave.restart()
     onHeightChanged: if (ed.visible && !ed.sizing) sizeSave.restart()
 
-    // above a bar window, else beside the host, at its own size
     function openBeside(pickNow, bar) {
         ed.restoreSize()
         if (bar) {
@@ -113,14 +101,11 @@ MeloWindow {
     }
     function say(text) { ed.notice = text; noticeTimer.restart() }
     Connections { target: ed.arranger; function onNoticed(text) { ed.say(text) } }
-    // a knob's slider or the Layers tree holds the keys: melo's bare-key shortcuts yield to them
     Binding { target: ed.arranger; property: "editorKeys"; value: B.holdsKeys(ed.activeFocusItem, deck); when: !!ed.arranger }
     Timer { id: noticeTimer; interval: 4000; onTriggered: ed.notice = "" }
 
-    // ---- what is picked, and the reach ----
     readonly property var names: typeof ThemeBackend !== "undefined" ? ThemeBackend.nodeNames : ({})
     readonly property string baseNode: Reach.baseNode(ThemeEdit.nodeOf(ThemeEdit.role))
-    // the node edited: the kind at the chosen state
     readonly property string node: ThemeEdit.stateName.length ? ed.baseNode + ":" + ThemeEdit.stateName
                                                               : ThemeEdit.nodeOf(ThemeEdit.role)
     readonly property var chain: ThemeEdit.scopes
@@ -128,17 +113,11 @@ MeloWindow {
     readonly property var reach: ed.reaches.length ? ed.reaches[Math.min(ThemeEdit.reachIndex, ed.reaches.length - 1)]
                                                    : ({ label: "", scope: "", everything: false })
     readonly property string surfaceNode: Reach.baseNode(ThemeEdit.nodeOf(ThemeEdit.surfaceRole))
-    // the element whose rows show: nothing picked is the whole theme
     readonly property string elementId: ThemeEdit.element.length ? ThemeEdit.element : ThemeEdit.role.length ? "" : "theme"
-    // ---- Find ----
-    // every themeable thing (findindex.js): what is on screen in every melo window,
-    // one row per kind and innermost scope with its parts, then the rest by name.
-    // Indexed as the list opens, never in a binding: it walks every window
     property var findOptions: []
     property var found: ({})
     property var findBy: ({})
     property var seen: ({ elements: {}, glyphs: {}, bars: {}, ground: null })
-    // the tables Find is built from and every entry not tied to the screen: once a session
     property var findModel: null
     property var findStatics: []
     function buildFind() {
@@ -152,7 +131,6 @@ MeloWindow {
             const host = ThemeEdit.hosts[h]
             if (host.editorOwned || !host.scene) continue
             if (!seen.ground && host.win === ed.hostWindow) seen.ground = { item: ThemeEdit.groundOf(host.scene), win: host.win }
-            // the scopes come down the walk (Theme.scopesOf's, innermost first) instead of a climb per item
             const visit = (it, up) => {
                 if (!it.visible || it.opacity <= 0 || it === host) return
                 const own = it.themeScope
@@ -173,7 +151,6 @@ MeloWindow {
                     if (!g.edgeItem && !g.ink && it.borderWidth > 0) g.edgeItem = it
                     if (g.ink && typeof it.name === "string" && !seen.glyphs[it.name] && ThemeEdit.isGlyph(it)) seen.glyphs[it.name] = { item: it, win: host.win }
                 }
-                // a clipping item with nothing on screen hides all it holds
                 if (it.clip && !host.onScreen(it)) return
                 const kids = it.children
                 for (let i = 0; i < kids.length; ++i) visit(kids[i], sc)
@@ -185,7 +162,7 @@ MeloWindow {
         ed.seen = seen
         const kinds = order.map(k => {
             const g = groups[k], node = ThemeEdit.nodeOf(g.role)
-            const where = g.scopes.filter(s => s !== "window").slice(0, 2).reverse().map(s => Reach.scopeWords(s, g.labels)[0]).join(" › ")
+            const where = g.scopes.filter(s => s !== "window").slice(0, 2).reverse().map(s => Reach.scopeWords(s, g.labels)[0]).join(" " + Theme.mark("forward") + " ")
             return Object.assign({ key: k, role: g.role, label: Reach.kindWords(node)[0], where: where, count: g.items.length,
                                    element: g.element, scopes: g.scopes.join(" ") }, FindIdx.parts(m, g.role, g.edgeItem !== null))
         })
@@ -200,12 +177,10 @@ MeloWindow {
         ThemeEdit.outlineRoles = g ? [g.role] : o && o.go.kind === "role" ? [o.go.role] : []
         ThemeEdit.outlineScope = g ? g.scope : ""
     }
-    // an element's first instance on screen, the window's ground for the window; null none
     function elementAt(id) {
         if (id === "window") return ed.seen.ground
         return id.length ? ed.seen.elements[id] || null : null
     }
-    // the panel a choice shows, and its row once laid out
     property string revealName: ""
     Timer { id: revealTimer; interval: 50; onTriggered: ThemeEdit.showRow(ed.revealName) }
     function showIn(panel, row) {
@@ -213,7 +188,6 @@ MeloWindow {
         ed.revealName = row || ""
         if (ed.revealName.length) revealTimer.restart()
     }
-    // a found thing picked as a click on it would be, with the row it names in view
     function pickFound(v) {
         const o = ed.findBy[v]
         ThemeEdit.outlineRoles = []
@@ -259,7 +233,6 @@ MeloWindow {
         editorMenu.openAt(ed, p.x, p.y, rows, from)
     }
 
-    // ---- the theme's acts ----
     function themeMenu(from) {
         ed.openAt(from, ThemeBackend.themes.map(t => ({ label: t.name, check: t.id === ThemeBackend.activeId,
                                                         act: () => AppearanceDraft.pick(t.id, dlg, null, "editor") })))
@@ -290,7 +263,6 @@ MeloWindow {
         function onImportFinished(ticket, id) {
             if (ticket !== ed.importTicket) return
             ed.importTicket = 0
-            // said again once worn: the wait's label takes the notice meanwhile
             const said = () => ed.say("Imported " + AppearanceDraft.themeName(id))
             said()
             AppearanceDraft.pick(id, dlg, said, "editor")
@@ -321,7 +293,6 @@ MeloWindow {
         parent: ed.body
         anchors.fill: parent
 
-        // the header: the theme, Pick, Find and the theme's acts; the notice and the recording under it
         Column {
             id: head
             objectName: "editorHeader"
@@ -381,7 +352,6 @@ MeloWindow {
                     InkText { anchors.verticalCenter: parent.verticalCenter; text: "Keep"; ink: "textDim"
                               font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
                 }
-                // every pickable thing on screen, by name: a kind, where it is, an element
                 SearchSelect {
                     id: findSel
                     objectName: "editorFind"
@@ -395,7 +365,6 @@ MeloWindow {
                     onPicked: (v) => ed.pickFound(v)
                 }
             }
-            // the Theme panel shows the recording itself
             ARow {
                 objectName: "rowRecording"
                 visible: ThemeBackend.recordAdvanced && ThemeEdit.panel !== "theme"
@@ -427,14 +396,12 @@ MeloWindow {
             width: parent.width; height: Theme.hairline
         }
 
-        // the rail, the pinned Layers column, then the open panel; every panel is built with the window
         EditorRail {
             id: rail
             anchors.top: headRule.bottom; anchors.left: parent.left; anchors.leftMargin: Theme.gap(4)
             open: ThemeEdit.panel
             pinned: ThemeEdit.pinned
             onChosen: (id) => ThemeEdit.choose(id)
-            // a panel already shown stays as it is
             onSprung: (id) => { if (id !== ThemeEdit.panel && !(id === "layers" && ThemeEdit.pinned)) ThemeEdit.choose(id) }
         }
         Rule { role: "divider";
@@ -447,7 +414,6 @@ MeloWindow {
             id: deck
             anchors.top: headRule.bottom; anchors.topMargin: Theme.gap(4)
             anchors.left: railRule.right; anchors.right: parent.right; anchors.bottom: parent.bottom
-            // where the unpinned Layers panel is, the column is
             Item {
                 id: layersColumn
                 objectName: "layersColumn"
@@ -465,7 +431,6 @@ MeloWindow {
                 id: panels
                 x: Theme.gap(4) + (ThemeEdit.pinned ? ed.column : 0)
                 width: parent.width - x - Theme.gap(6); height: parent.height
-                // one instance, moved: its open rows and scroll survive the pin
                 LayersPanel {
                     parent: ThemeEdit.pinned ? layersColumn : panels
                     anchors.fill: parent
@@ -479,10 +444,8 @@ MeloWindow {
         }
         ChoiceDialog { id: dlgItem; objectName: "editorDialog" }
         EffectPicker { id: effectPickerItem; objectName: "editorEffectPicker" }
-        // the Layers rows' and the glyph cells' right-click menu
         ContextMenu { id: rowMenuItem; objectName: "layersMenu" }
 
-        // an item dragged off the bar onto this window comes off it
         DropArea {
             id: offBar
             anchors.fill: parent
@@ -501,14 +464,11 @@ MeloWindow {
             border.color: Theme.danger
         }
     }
-    // the roles an edit of the node at the reach changes: the node's own and
-    // every role below it that takes its value from the node or above it
     function affectedRoles() {
         if (!ThemeEdit.role.length || ed.reach.everything) return []
         const parents = ThemeBackend.nodeParents, names = ed.names
         const ids = {}
         for (const r in names) ids[String(names[r])] = r
-        // the nodes an unset one draws from: a role's chain (a state's part, then the same state above), then its groups
         const chainOf = (n) => {
             const out = ids[n] !== undefined ? Theme.chainOf(ids[n]).map(r => String(names[r])) : [n]
             for (let x = parents[out[out.length - 1]]; x && out.length < 32; x = parents[x]) out.push(x)
@@ -518,7 +478,6 @@ MeloWindow {
         for (const r in names) {
             const n = String(names[r])
             const ch = chainOf(n)
-            // the member of the edited family this role is under, if any
             const target = Reach.membersOf(ed.node).find(m => ch.indexOf(m) >= 0)
             if (target === undefined) continue
             const above = chainOf(target)
@@ -526,7 +485,7 @@ MeloWindow {
                 const from = String(ThemeBackend.nodeValue(n, ed.reach.scope, "", ed.chain).from || "")
                 let k = from.split("@")[0].split("::")[0]
                 k = names[k] !== undefined ? String(names[k]) : k
-                if (k.length && above.indexOf(k) < 0) continue   // it has a value of its own below the node
+                if (k.length && above.indexOf(k) < 0) continue
             }
             out.push(r)
         }
@@ -550,11 +509,9 @@ MeloWindow {
         function onPickGenChanged() {
             selTimer.restart()
             ed.slotFromPick()
-            // a tint waiting for a pick takes the picked part, everywhere it is that kind
             if (ThemeEdit.pendingTint.length && ThemeEdit.role.length) {
                 const t = ThemeEdit.pendingTint
                 ThemeEdit.pendingTint = ""
-                // every slot (-1) leaves greys out: a part with no colour of its own takes it slot by slot
                 const sel = Reach.selectorFor(ed.node, ({ everything: false }), "")
                 const slots = ThemeBackend.nodeValue(ed.node, "", "", ed.chain).slots || []
                 if (slots.length && slots.every(s => s.grey))
@@ -567,37 +524,29 @@ MeloWindow {
     }
 
     DropMenu { id: editorMenu }
-    function menuWindow() { return editorMenu }   // test hooks
+    function menuWindow() { return editorMenu }
     readonly property var rowMenu: rowMenuItem
-    // the Glyphs panel's rows: a glyph row's menu writes through them, its import's error is the notice
     readonly property var glyphRows: glyphsPanel.rows
     Connections {
         target: glyphsPanel.rows
         function onErrorsChanged() { const r = glyphsPanel.rows, e = r.errors[r.importFor]; if (e && ThemeEdit.panel !== "glyphs") ed.say(e) }
     }
-    // the row menu's Add: the elements beside it, at a point on the screen; the menu goes with it
     DropMenu { id: addMenuItem; objectName: "layersAdd"; maxRows: 0; onVisibleChanged: if (!visible) rowMenuItem.subGone() }
     readonly property var addMenu: addMenuItem
     function openAdd(gx, gy, rows) { addMenuItem.openAt(ed, gx - ed.x, gy - ed.y, rows) }
     Connections { target: rowMenuItem; function onSubClosed() { addMenuItem.close() } }
     function pickerWindow() { return pickerItem }
-    // a tint's ⋯ › Places…: its own window
     PlacesWindow { id: placesItem; objectName: "editorPlaces"; transientParent: ed; editor: ed }
     function openPlaces(t) { placesItem.openFor(t) }
-    function placesWindow() { return placesItem }   // test hook
+    function placesWindow() { return placesItem }
     ColorPicker { id: pickerItem; objectName: "editorPicker"; transientParent: ed; peer: tintPickerItem }
     ColorPicker { id: tintPickerItem; objectName: "editorTintPicker"; single: true; transientParent: ed; peer: pickerItem }
-    function tintPickerWindow() { return tintPickerItem }   // test hook
+    function tintPickerWindow() { return tintPickerItem }
 
-    // the arranger's Undo and Redo as Settings › Shortcuts binds them, none when unbound; they also
-    // fire over the host window (a transient's shortcut does), where Main's own yield to them.
-    // Off while a drag is in flight: its drop or Esc ends it first
     readonly property var keyBinds: hostWindow && hostWindow.sc ? hostWindow.sc : SC.merged(null)
     readonly property bool dragging: !!ed.arranger && ed.arranger.dragItem !== null
     Shortcut { sequence: SC.toQt(ed.keyBinds.editUndo || ""); enabled: !!ed.keyBinds.editUndo && !ed.dragging; onActivated: ThemeBackend.undo() }
     Shortcut { sequence: SC.toQt(ed.keyBinds.editRedo || ""); enabled: !!ed.keyBinds.editRedo && !ed.dragging; onActivated: ThemeBackend.redo() }
     escCloses: false
-    // only while this window has the keys (Qt counts every window of a transient family active)
-    // and no drag is in flight: the arranger's Escape cancels that
     Shortcut { sequence: "Escape"; enabled: !dlgItem.visible && !rowMenuItem.visible && ed.contentItem.focus && !(ed.arranger && ed.arranger.dragItem !== null); onActivated: { if (PickBridge.active) PickBridge.active = false; else ed.closeRequested() } }
 }

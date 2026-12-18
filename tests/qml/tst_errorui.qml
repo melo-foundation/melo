@@ -3,9 +3,6 @@ import QtTest
 import "../../src/qml/components"
 import "../../src/qml/components/errorui.js" as ErrorUi
 
-// One error look: Report… on the left, the other answers, the main one on the
-// right, in the dialog and the bar alike; bars stack upward from above the
-// player bar and never reach it.
 Item {
     id: root
     width: 520; height: 600
@@ -19,7 +16,6 @@ Item {
         messageName: "dialogText"
         actions: [{ id: "retry", label: "Retry" }, { id: "skip", label: "Skip" }, { id: "report", label: "Report…" }]
     }
-    // an update notice: no alert glyph, Release notes left of Update
     ErrorPanel {
         id: updateBar
         y: 200
@@ -29,7 +25,6 @@ Item {
         namePrefix: "u_"
         actions: [{ id: "update", label: "Update" }, { id: "notes", label: "Release notes" }]
     }
-    // a message that wraps to three lines in a bar as narrow as the mini player's
     readonly property string wrapping: "YouTube is blocking guest playback from your network. Use your browser's YouTube account."
     ErrorPanel {
         id: narrowBar
@@ -39,7 +34,6 @@ Item {
         messageName: "narrowText"
         actions: [{ id: "retry", label: "Try again" }, { id: "skip", label: "Skip" }]
     }
-    // the test theme's words are light ink, so the page under them is dark
     Rectangle { x: 305; y: 245; width: 215; height: inline.height + 10; color: inline.face }
     InlineError {
         id: inline
@@ -70,7 +64,6 @@ Item {
         name: "ErrorUi"
         when: windowShown
 
-        // laid out: no polish pending anywhere under it (the scene is static, so no frame comes)
         function polishPending(it) {
             if (isPolishScheduled(it)) return true
             for (const c of it.children) if (polishPending(c)) return true
@@ -114,7 +107,6 @@ Item {
             verify(upd.accent && !notes.accent)
         }
 
-        // rows of `img` with ink in columns [x0, x1) of `rect` (root coordinates, dpr 1)
         function inkRows(img, x0, x1, y0, y1) {
             const bg = img.pixel(Math.round(x0) - 2, Math.round(y0))
             const far = (c) => Math.abs(c.r - bg.r) + Math.abs(c.g - bg.g) + Math.abs(c.b - bg.b) > 0.45
@@ -125,7 +117,6 @@ Item {
             return (top + bot) / 2
         }
 
-        // the glyph's ink centres on the first line's capital, in the bar, the dialog and a page
         function test_the_glyph_lines_up_with_the_first_line_data() {
             return [{ tag: "bar", host: narrowBar, text: "narrowText" },
                     { tag: "dialog", host: dialogSize, text: "dialogText" },
@@ -140,7 +131,6 @@ Item {
             const g = glyph.mapToItem(root, 0, 0), t = words.mapToItem(root, 0, 0)
             const firstLine = words.contentHeight / words.lineCount
             const glyphMid = inkRows(img, g.x, g.x + glyph.width, g.y - 4, g.y + glyph.height + 4)
-            // the "Y" that opens the message
             const capMid = inkRows(img, t.x, t.x + words.font.pixelSize * 0.55, t.y, t.y + firstLine)
             verify(Math.abs(glyphMid - capMid) <= 1, data.tag + ": glyph " + glyphMid + ", capital " + capMid)
         }
@@ -155,7 +145,7 @@ Item {
             compare(gone.signalArguments[0][0], "one")
             const two = findChild(stack, "notice_two")
             mouseClick(two, 10, two.height / 2)
-            compare(gone.count, 1)   // a sticky one stays
+            compare(gone.count, 1)
         }
     }
 }

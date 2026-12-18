@@ -9,13 +9,9 @@
 #include <QRawFont>
 #include <QTextLayout>
 
-// Titles spelled in regional indicators, one per letter with U+200C between,
-// draw from the emoji font, as in browsers; so do faces, hearts and flags.
-// Card and bar text is Qt Quick's distance-field Text.
 class TestEmojiText : public QObject {
     Q_OBJECT
 
-    // "NIGHT GLOW" (YouTube U3uwZ0IK0UA)
     static QString nightGlow() {
         return QString::fromUtf8("🇳‌🇮‌🇬‌🇭‌🇹‌ 🇬‌🇱‌🇴‌🇼‌");
     }
@@ -25,7 +21,6 @@ class TestEmojiText : public QObject {
     }
 
     struct Glyph { QString family; quint32 index; };
-    // the glyphs of each code point that is not a space or a joiner, in order
     static QList<Glyph> shape(const QString& text) {
         QFont font(QStringLiteral("Red Hat Display"));
         font.setPixelSize(24);
@@ -73,7 +68,6 @@ private slots:
         }
     }
 
-    // joiners and bidi marks take no font of their own, so the line stays the font's line
     void invisibleCharactersKeepTheLineHeight_data() {
         QTest::addColumn<QString>("text");
         QTest::newRow("night glow") << nightGlow();
@@ -95,8 +89,6 @@ private slots:
         QCOMPARE(lineOf(text), lineOf(QStringLiteral("Abc")));
     }
 
-    // ink, and colour where fontconfig's emoji font is a colour font: a font
-    // engine without its colour table draws nothing at all
     void theTitleDrawsInColourInQtQuickText() {
         QProcess fc;
         fc.start(QStringLiteral("fc-match"), {QStringLiteral("-f"), QStringLiteral("%{color}"), emoji_});

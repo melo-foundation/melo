@@ -26,7 +26,7 @@ A bypass of any of these is a vulnerability:
 | Skin archives (`ZipReader`, `SkinArchive`) | A crafted skin causing memory corruption or reading a file outside the archive |
 | Plugin without `ui` | Running code in melo's process |
 | melo's own folders | Writing anywhere outside them |
-| Your credentials | Disclosing your cookies or Last.fm API key |
+| Your credentials | Disclosing your cookies or API keys |
 | Your YouTube history | A plugin's track being reported to YouTube as watched |
 | Remote input | Input an attacker can craft to crash melo |
 
@@ -50,12 +50,13 @@ melo has no telemetry, analytics or crash reporting. It contacts these hosts:
 
 | Host | When | What |
 |---|---|---|
-| `youtube.com`, `music.youtube.com`, `googlevideo.com` | Search, browsing, playback | Your query, the video id, and your profile's cookies. With **Improve recommendations** on (the default), what you play |
+| `youtube.com`, `music.youtube.com`, `googlevideo.com` | Search, browsing, playback | Your query, the video id, and your profile's cookies. With **Send plays to YouTube** on (Settings → General, the default), what you play |
 | `i.ytimg.com`, `yt3.ggpht.com`, `*.googleusercontent.com` | Artwork and avatars | The image request |
 | `jnn-pa.googleapis.com` | Playback, about every 12 hours | A BotGuard attestation |
 | `musicbrainz.org`, `api.deezer.com` | Auto-tagging | Artist and title |
+| `ws.audioscrobbler.com`, `www.last.fm` | While the Last.fm plugin is on: sign-in, plays, likes, Look up and auto-tagging | Your plays and likes, artist and title, your API key and session key |
+| `vocadb.net` | While the VocaDB plugin is on (the default): a track added, Look up and auto-tagging | The video id, artist, title and length |
 | `coverartarchive.org`, `archive.org`, `cdn-images.dzcdn.net` | Album art | The MusicBrainz release id, or the image request |
-| `ws.audioscrobbler.com` | Auto-tagging, when a Last.fm API key is set | Artist, title and your API key |
 | `lrclib.net` | Lyrics | Artist, title, album, duration |
 | `github.com`, `release-assets.githubusercontent.com` | Start, when yt-dlp is missing; a yt-dlp update check at most once a day | The download request |
 | `nodejs.org` | First start, when the system has no Node 22.22.2 or newer (every Linux package except the full AppImage) | The download request |

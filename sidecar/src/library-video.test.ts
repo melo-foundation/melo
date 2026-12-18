@@ -1,9 +1,7 @@
-import { describe, expect, it, beforeEach, vi } from "vitest";
-import { mkdtempSync, existsSync, readFileSync, writeFileSync, mkdirSync, rmSync } from "fs";
-import { tmpdir } from "os";
+import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
+import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync } from "fs";
 import { join } from "path";
 
-// yt-dlp writes what -o names, with the extension it chose
 const calls: string[][] = [];
 vi.mock("./ytdlp", () => ({
   updateOnEvidence: async () => "skipped",
@@ -16,31 +14,36 @@ vi.mock("./ytdlp", () => ({
   }),
 }));
 
+const probeVideo = vi.hoisted(() => vi.fn(async (_file: string): Promise<object | null | undefined> =>
+  ({ codec: "vp9", height: 1080, estimated: false })));
+vi.mock("./file-tags", async (orig) => ({ ...(await orig<typeof import("./file-tags")>()), probeVideo }));
+
 import { setEnv } from "./env";
 import {
   initLibrary, addTrack, getLibrary, removeTrack, downloadVideo, removeVideoDownload, removeAudioDownload,
-  setLocalVideo, clearLocalVideo, setVideoOffset, videoFormat, VIDEO_DIR, closeLibrary,
+  setLocalVideo, clearLocalVideo, setVideoOffset, videoFormat, VIDEO_DIR, closeLibrary, backfillVideoQuality,
+  videoProbesSettled, videoFileError, videoFileHeight, songStore,
 } from "./library";
+import { tempDir } from "./test-temp";
 
 const ID = "F5V5fxKVLXo";
 const noCookies = () => [async () => [] as string[]];
 const track = (id = ID) => ({ id, title: "t", channel: "c", duration: 200, thumbnail: "" });
-// what is on disk, read the way a restart reads it
-const saved = (dir: string) => { closeLibrary(); initLibrary(join(dir, "dl")); return getLibrary(); };
-// a library.v2.json written now is one from before library.db: the database goes
-const forgetDb = (dir: string) => { closeLibrary(); for (const f of ["library.db", "library.db-wal", "library.db-shm"]) rmSync(join(dir, f), { force: true }); };
+const saved = async (dir: string) => { await videoProbesSettled(); closeLibrary(); initLibrary(join(dir, "dl")); return getLibrary(); };
+const forgetDb = async (dir: string) => { await videoProbesSettled(); closeLibrary(); for (const f of ["library.db", "library.db-wal", "library.db-shm"]) rmSync(join(dir, f), { force: true }); };
 
 describe("track videos", () => {
   let dir = "";
   let dl = "";
   beforeEach(() => {
     calls.length = 0;
-    dir = mkdtempSync(join(tmpdir(), "melo-video-"));
+    dir = tempDir("melo-video-");
     dl = join(dir, "dl");
     setEnv({ dataDir: dir, musicDir: dir, ytdlpPath: "/bin/false", osPrefersDark: false, appVersion: "t" } as any);
     initLibrary(dl);
     addTrack(track());
   });
+  afterEach(() => videoProbesSettled());
 
   it("asks yt-dlp for a video-only stream in the codecs melo decodes, under the height", () => {
     expect(videoFormat(720, ["vp9", "h264"])).toBe(
@@ -54,10 +57,62 @@ describe("track videos", () => {
     expect(t.videoFile).toBe(`${ID}.webm`);
     expect(existsSync(join(dl, VIDEO_DIR, `${ID}.webm`))).toBe(true);
     expect(t.downloaded).toBe(true);
-    expect(t.fileName).toBe(`${ID}.opus`);                    // the audio is not the video file
+    expect(t.fileName).toBe(`${ID}.opus`);
     expect(calls.map((a) => a[a.indexOf("-o") + 1])).toEqual(
       [join(dl, `${ID}.%(ext)s`), join(dl, VIDEO_DIR, `${ID}.%(ext)s`)]);
-    expect(saved(dir).tracks[0].videoFile).toBe(`${ID}.webm`);
+    expect((await saved(dir)).tracks[0].videoFile).toBe(`${ID}.webm`);
+  });
+
+  it("a downloaded video keeps its probed quality, and loses it with the file", async () => {
+    await downloadVideo(ID, noCookies, 1080, ["vp9"]);
+    expect(probeVideo).toHaveBeenCalledWith(join(dl, VIDEO_DIR, `${ID}.webm`));
+    expect((await saved(dir)).tracks[0].videoQuality).toEqual({ codec: "vp9", height: 1080, estimated: false });
+    expect(removeVideoDownload(ID)).toBe(true);
+    expect((await saved(dir)).tracks[0].videoQuality).toBeUndefined();
+    await downloadVideo(ID, noCookies, 1080, ["vp9"]);
+    rmSync(join(dl, VIDEO_DIR, `${ID}.webm`));
+    expect((await saved(dir)).tracks[0].videoQuality).toBeUndefined();
+  });
+
+  it("a video file's height is probed, and one that is no video file is refused", async () => {
+    const clip = join(dir, "clip.mkv"), txt = join(dir, "notes.txt");
+    writeFileSync(clip, "x"); writeFileSync(txt, "x");
+    expect(videoFileError(clip)).toBe("");
+    expect(videoFileError(txt)).toBe("not a video file");
+    expect(videoFileError(join(dir, "gone.mp4"))).toBe("file not found");
+    expect(await videoFileHeight(clip)).toBe(1080);
+    expect(probeVideo).toHaveBeenCalledWith(clip);
+  });
+
+  it("video files kept before their quality was probed are probed once", async () => {
+    mkdirSync(join(dl, VIDEO_DIR), { recursive: true });
+    writeFileSync(join(dl, VIDEO_DIR, `${ID}.webm`), "x");
+    Object.assign(getLibrary().tracks[0], { videoFile: `${ID}.webm` });
+    probeVideo.mockClear();
+    expect(await backfillVideoQuality()).toBe(1);
+    expect(probeVideo.mock.calls.map((c) => (c as unknown as string[])[0])).toEqual([join(dl, VIDEO_DIR, `${ID}.webm`)]);
+    expect((await saved(dir)).tracks[0].videoQuality?.height).toBe(1080);
+    expect(await backfillVideoQuality()).toBe(0);
+  });
+
+  it("a missing file is not probed, and one ffmpeg cannot read is probed once", async () => {
+    mkdirSync(join(dl, VIDEO_DIR), { recursive: true });
+    writeFileSync(join(dl, VIDEO_DIR, `${ID}.webm`), "x");
+    Object.assign(getLibrary().tracks[0], { videoFile: `${ID}.webm`, localVideo: join(dir, "away.mkv") });
+    probeVideo.mockClear();
+    probeVideo.mockResolvedValueOnce(null);
+    expect(await backfillVideoQuality()).toBe(0);
+    expect(probeVideo.mock.calls.map((c) => c[0])).toEqual([join(dl, VIDEO_DIR, `${ID}.webm`)]);
+    const t = (await saved(dir)).tracks[0];
+    expect(t.videoQuality).toEqual({ estimated: true });
+    expect(t.localVideoQuality).toBeUndefined();
+    probeVideo.mockClear();
+    expect(await backfillVideoQuality()).toBe(0);
+    expect(probeVideo).not.toHaveBeenCalled();
+    delete getLibrary().tracks[0].videoQuality;
+    probeVideo.mockResolvedValueOnce(undefined);
+    await backfillVideoQuality();
+    expect(getLibrary().tracks[0].videoQuality).toBeUndefined();
   });
 
   it("keeps an audio download as it is and fetches only the picture", async () => {
@@ -69,8 +124,8 @@ describe("track videos", () => {
     expect(t.fileName).toBe(`${ID}.m4a`);
   });
 
-  it("forgets a downloaded video whose file is gone", () => {
-    forgetDb(dir);
+  it("forgets a downloaded video whose file is gone", async () => {
+    await forgetDb(dir);
     writeFileSync(join(dir, "library.v2.json"), JSON.stringify({ tracks: [
       { ...track(), downloaded: false, videoFile: `${ID}.webm` }], playlists: [] }));
     initLibrary(dl);
@@ -83,45 +138,45 @@ describe("track videos", () => {
     expect(existsSync(join(dl, VIDEO_DIR, `${ID}.webm`))).toBe(false);
     expect(getLibrary().tracks[0].videoFile).toBeUndefined();
     await downloadVideo(ID, noCookies, 720, ["vp9"]);
-    removeTrack(ID, true);
+    await removeTrack(ID, true);
     expect(existsSync(join(dl, VIDEO_DIR, `${ID}.webm`))).toBe(false);
   });
 
-  it("deletes the audio download and keeps the track, never a file the person chose", () => {
+  it("deletes the audio download and keeps the track, never a file the person chose", async () => {
     mkdirSync(dl, { recursive: true });
     const t = getLibrary().tracks[0];
     writeFileSync(join(dl, `${ID}.opus`), "x");
     Object.assign(t, { downloaded: true, fileName: `${ID}.opus` });
-    expect(removeAudioDownload(ID)).toBe(true);
+    expect(await removeAudioDownload(ID)).toBe(true);
     expect(existsSync(join(dl, `${ID}.opus`))).toBe(false);
-    const after = saved(dir).tracks.find((x: { id: string }) => x.id === ID)!;
+    const after = (await saved(dir)).tracks.find((x: { id: string }) => x.id === ID)!;
     expect(after.downloaded).toBe(false);
     expect(after.fileName).toBeUndefined();
-    expect(removeAudioDownload(ID)).toBe(false);              // nothing left to delete
+    expect(await removeAudioDownload(ID)).toBe(false);
     writeFileSync(join(dl, `${ID}.flac`), "mine");
     Object.assign(t, { downloaded: true, fileName: `${ID}.flac`, ownFile: true });
-    expect(removeAudioDownload(ID)).toBe(false);
+    expect(await removeAudioDownload(ID)).toBe(false);
     expect(existsSync(join(dl, `${ID}.flac`))).toBe(true);
   });
 
-  it("links a local video by its path, and the link survives a restart", () => {
+  it("a track's linked video is its song's video file after a restart, linked, never copied or moved", async () => {
     const clip = join(dir, "My Clip.mkv");
     writeFileSync(clip, "x");
     expect(setLocalVideo(ID, clip)).toEqual({ ok: true });
-    expect(setVideoOffset(ID, 1234.4)).toBe(true);
-    initLibrary(dl);                                          // a restart reads the file again
+    await videoProbesSettled();
+    initLibrary(dl);
     const t = getLibrary().tracks.find((x) => x.id === ID)!;
-    expect(t.localVideo).toBe(clip);
-    expect(t.videoOffsetMs).toBe(1234);
-    expect(existsSync(clip)).toBe(true);                     // linked, never copied or moved
+    expect(t.localVideo).toBeUndefined();
+    expect(songStore().videoLinks(`song:${ID}`).map((l) => [l.source, l.id, l.data.how])).toEqual([["file", clip, "file"]]);
+    expect(existsSync(clip)).toBe(true);
   });
 
-  it("keeps a link to a file that is away, for a drive that comes back", () => {
+  it("keeps a song's video file that is away, for a drive that comes back", async () => {
     const clip = join(dir, "away.mp4");
-    writeFileSync(clip, "x");
-    setLocalVideo(ID, clip);
+    songStore().putVideoLink({ songId: `song:${ID}`, source: "file", id: clip, map: [], data: { how: "file", state: "linked", at: 1 } });
+    await videoProbesSettled();
     initLibrary(dl);
-    expect(getLibrary().tracks[0].localVideo).toBe(clip);
+    expect(songStore().videoLinks(`song:${ID}`).map((l) => l.id)).toEqual([clip]);
   });
 
   it("refuses what is not a video file, a missing file and a track not in the library", () => {

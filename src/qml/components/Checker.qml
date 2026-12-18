@@ -1,9 +1,5 @@
 import QtQuick
 
-// What "transparent" looks like: a checkerboard. A light/dark split reads as
-// part of the colour ramp rather than as the surface behind it; with a dark
-// colour picked, the strip looks like white fading to black and says nothing
-// about alpha.
 Item {
     id: chk
     property int cell: 6

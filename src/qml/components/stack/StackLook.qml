@@ -4,9 +4,6 @@ import ".."
 import "../.."
 import "plate.js" as Plate
 
-// A container's look: a surface inside its insets, or with `shape: "circles"`
-// a plate round its laid children. No look builds no look item. The box gives
-// doc, layGen, scaled(px) and laidParts().
 Loader {
     id: lk
     required property Item box
@@ -37,7 +34,6 @@ Loader {
                   : lk.doc.corners !== undefined ? Math.max(0, lk.box.scaled(Number(lk.doc.corners))) : Theme.radii.medium
         }
     }
-    // circles: one round each laid child, `inset` negative grows them
     Component {
         id: plateC
         Shape {
@@ -65,7 +61,6 @@ Loader {
                 fillGradient: plate.stops.length === 0 ? null : plateRamp
                 PathSvg { path: plate.outline }
             }
-            // every stop the role has, where the role puts it
             readonly property var ramp: {
                 const cols = [plate.flat].concat(plate.stops)
                 const prm = plate.roleR && plate.roleR.params ? plate.roleR.params : ({})

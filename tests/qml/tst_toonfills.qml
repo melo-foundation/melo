@@ -18,8 +18,6 @@ Rectangle {
         mask: shape
         kind: "toon"
         colourA: "#f7c0d8"
-        // Surface/BlendSurface ask for this optimization. Thin drawn ink
-        // must opt out, rather than tracing the half-resolution stair steps.
         coarseField: true
     }
     TestCase {

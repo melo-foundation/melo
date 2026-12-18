@@ -2,9 +2,6 @@
 #include "VideoFrame.h"
 #include <array>
 
-// Row-major YUV→RGB for a frame's matrix and range, from Kr/Kb (BT.601
-// 0.299/0.114, BT.709 0.2126/0.0722, BT.2020 0.2627/0.0593). Limited range
-// scales Y by 255/219 and chroma by 255/224 from 16 and 128. Input is (Y, Cb, Cr, 1).
 inline std::array<float, 16> videoColorMatrix(VideoColor c) {
     double kr = 0.2126, kb = 0.0722;
     if (c.matrix == VideoMatrix::BT601) { kr = 0.299; kb = 0.114; }

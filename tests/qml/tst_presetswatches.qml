@@ -5,9 +5,6 @@ import "../../src/qml/components"
 import "../../src/qml/components/appearance"
 import "../../src/qml/components/appearance/presetrows.js" as Rows
 
-// A theme's presets as swatches: each draws its colours, the first largest, the
-// current one marked; a click reports the id; no text on any swatch.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_presetswatches.qml
 Item {
     id: root
     width: 400; height: 80
@@ -25,7 +22,6 @@ Item {
         onMenuRequested: (id, from, point) => root.menus.push(id)
     }
 
-    // a theme's lists, as ThemeBackend hands them over, and rows bound to them
     QtObject {
         id: worn
         property var colourPresets: []
@@ -66,8 +62,6 @@ Item {
             walk(item); return out
         }
 
-        // nothing to choose, no row: a Solid-only theme hides Transparency, one with three
-        // shows it; one swatch a kind hides its row; switching themes flips each at once
         function test_rows_with_one_choice_hide() {
             const solidOnly = { colours: [{ id: "light", mode: "light" }, { id: "dark", mode: "dark" }],
                                 glass: [{ id: "solid", name: "Solid" }] }
@@ -103,7 +97,7 @@ Item {
             const s = swatches()
             mouseClick(s[1])
             compare(root.picks, ["midnight"])
-            verify(s[0].current); verify(!s[1].current)   // the owner moves `current`
+            verify(s[0].current); verify(!s[1].current)
             ps.current = "midnight"
             verify(s[1].current); verify(!s[0].current); verify(!s[2].current)
         }
@@ -130,7 +124,6 @@ Item {
             for (const c of ps.children) if (c.objectName === "addSwatch") return c
             return null
         }
-        // the + sits after the swatches only while asked for, and its room goes with it
         function test_add_shown_only_when_asked() {
             const a = addButton()
             verify(a !== null)
@@ -146,7 +139,6 @@ Item {
             tryCompare(ps, "width", w + a.width + ps.spacing)
             compare(texts(a), 0)
         }
-        // past `columns` cells the swatches wrap, the + with them
         function test_wraps_past_columns() {
             const s = swatches()
             const one = s[0].height
@@ -174,7 +166,6 @@ Item {
         }
     }
 
-    // a row lists its Custom swatch last and marks it while picked; a click on it wears it
     TestCase {
         name: "PresetRowsCustom"
         readonly property var colours: [{ id: "dark", name: "Dark", mode: "dark", swatch: ["#202326"] },
@@ -211,7 +202,6 @@ Item {
             Rows.pick(tb, "dark", list, "dark")
             compare(calls, ["custom:dark", "dark:dark"])
         }
-        // the theme editor's one list carries the Custom Settings shows for the worn row
         function test_editor_offers_the_worn_rows_custom() {
             let tb = backend(true)
             compare(Rows.wornCustom(tb, colours).name, "Custom")

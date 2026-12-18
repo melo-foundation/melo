@@ -1,16 +1,11 @@
-// imports are prepended by tst_themefuzz: QtQuick, src/qml, its components and appearance
-// The theme fuzzer's hands in the editor: the colour picker opened as the editor opens it
-// (LookPanel.editColour, TintRows.editTint, MediaFilterRows' Edit), driven by its own
-// functions, and what it shows read back as plain JSON.
 Item {
     id: drv
     ColorPicker { id: picker; objectName: "fuzzPicker"; peer: tintPicker }
     ColorPicker { id: tintPicker; objectName: "fuzzTintPicker"; single: true; peer: picker }
     property var active: null
-    property string target: ""      // node | tint | media
+    property string target: ""
     property var where: ({})
 
-    // keys sorted, so two values compare by their text
     function sorted(v) {
         if (v === null || v === undefined || typeof v !== "object") return v
         if (Theme.isList(v)) return Array.prototype.map.call(v, sorted)
@@ -69,7 +64,6 @@ Item {
         return false
     }
 
-    // what the picker shows: its value, and for a tint its view and Apply and Position
     function shown() {
         const p = active
         if (!p) return "null"
@@ -82,12 +76,9 @@ Item {
         }
         return text(out)
     }
-    // the preview the picker's timer would send now
     function flush() { const p = active; if (p && p.previewCb) p.sendPreview(p.previewValue()) }
-    // reopened as it was left: a tint in the view OK was pressed in
     function ok() { const p = active; if (!p) return; if (target === "tint") where = ({ id: where.id, layers: p.tintLayers }); p.accept() }
     function cancel() { const p = active; if (p) p.reject() }
-    // A code is quantised and carries no tints, but a pasted code copied again is the same code
     function codeStable() {
         const p = active
         const v = p.currentValue()
@@ -96,10 +87,8 @@ Item {
         const c2 = Theme.entryToCode(Theme.codeToEntry(c1))
         return c1 === c2 ? "" : c1 + "  ->  " + c2
     }
-    // the part the picker opened on is set somewhere, not a fallback
     function openedSet() { return target !== "node" || String(ThemeBackend.nodeValue(where.sel, where.scope, where.part).from || "").length > 0 }
 
-    // one of the picker's own actions; false when it does not apply here
     function act(a) {
         const p = active
         if (!p) return false
@@ -163,7 +152,6 @@ Item {
         }
         return false
     }
-    // Nested "Edit tint…" from inside a role picker: edits the followed tint and accepts it
     function editNestedTint(hex) {
         if (!picker.editRef) return ""
         picker.editTint(String(picker.editRef.id), null)

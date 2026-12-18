@@ -4,8 +4,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// One coverage mask and one edge field per shape per window: what the cache
-// hands out, how long it holds it, and when it lets go.
 Item {
     id: scene
     width: 200; height: 200
@@ -14,8 +12,6 @@ Item {
                                     topLeftRadius: 8, topRightRadius: 8,
                                     bottomLeftRadius: 8, bottomRightRadius: 8 })
 
-    // A shape-aware fill over a rounded rectangle, drawn twice: once with its
-    // own field and once through the cache's. The picture is the assertion.
     Item {
         width: 0; height: 0; clip: true
         Rectangle { id: roundedMask; width: 80; height: 60; radius: 14
@@ -66,11 +62,9 @@ Item {
             verify(c.entries[scene.key] !== undefined, "and a grace after the last one lets go")
             wait(2200)
             verify(c.entries[scene.key] !== undefined, "held through the grace")
-            // ...and swept once after it, with no new shape asked for (a theme that drew it is gone)
             tryVerify(() => c.entries[scene.key] === undefined, 1500, "then it goes")
         }
 
-        // A different shape is a different item, which is the whole of the key.
         function test_a_different_size_is_a_different_mask() {
             const c = cache()
             const a = c.mask("m:40:40:0:0:0:0", ({ width: 40, height: 40 }))
@@ -80,10 +74,6 @@ Item {
             c.release("m:40:40:0:0:0:0"); c.release("m:41:40:0:0:0:0")
         }
 
-        // The shared field is the same field. A fill that names a mask key
-        // reads the window's copy instead of building its own, and the
-        // distances (the whole picture for a shape kind) come out the same to
-        // the pixel.
         function test_a_shared_field_draws_what_an_own_field_draws() {
             if (scene.GraphicsInfo.api === GraphicsInfo.Software)
                 skip("Edge fields require an RHI shader backend")
@@ -94,9 +84,6 @@ Item {
                 tryVerify(() => sharedFieldFill.sharedField !== null, 2000)
                 compare(sharedFieldFill.edgePart, null, "and it builds none of its own")
                 verify(ownField.edgePart !== null, "while this one does")
-                // under a loaded ctest run the shared field can land a few
-                // frames late, so wait for the two to agree before checking
-                // every sample
                 const same = () => {
                     const o = grabImage(ownField), s = grabImage(sharedFieldFill)
                     for (let y = 2; y < 58; y += 7)
@@ -112,8 +99,6 @@ Item {
             } finally { Theme.held = false }
         }
 
-        // A surface that goes and comes back within the grace — a list
-        // recycling its delegates — finds what it just let go of.
         function test_the_grace_survives_a_release_and_a_re_acquire() {
             const c = cache()
             const a = c.mask(scene.key, scene.shape)

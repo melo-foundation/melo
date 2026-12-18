@@ -12,10 +12,6 @@
 #include "ThemeFormat.h"
 #include "ThemeStore.h"
 
-// ui.themeSwatches overrides a theme's stamped swatches, like paletteOverrides:
-// it answers while set, Save writes it union the stamped ones, Discard restores
-// the theme's own. A real ThemeStore over a temp MELO_CONFIG_DIR with the
-// sidecar never started, so a settings write is the optimistic local apply.
 class TestThemeSwatches : public QObject {
     Q_OBJECT
 
@@ -43,7 +39,6 @@ private slots:
         QVERIFY(dir_.isValid());
         qputenv("MELO_CONFIG_DIR", dir_.path().toLocal8Bit());
         QVERIFY(QDir().mkpath(dir_.path() + "/themes"));
-        // a user theme that already travels with one swatch
         const QJsonObject t{
             {"version", ThemeFormat::kThemeVersion}, {"id", "t1"}, {"name", "One"},
             {"builtIn", false},
@@ -55,7 +50,6 @@ private slots:
         QVERIFY(f.open(QIODevice::WriteOnly));
         f.write(QJsonDocument(t).toJson());
         f.close();
-        // one written before tints: the desktop accent and window as sentinels
         const QJsonObject legacy{
             {"version", ThemeFormat::kThemeVersion}, {"id", "legacy"}, {"name", "Legacy"},
             {"builtIn", false},
@@ -84,25 +78,18 @@ private slots:
     void theOverrideAnswersInstead() {
         store_->setThemeSwatches({swatch("a", "added")});
         QCOMPARE(idsOf(store_->themeSwatches()), QStringList{QStringLiteral("a")});
-        // and by id, for the active theme, the same answer
         QCOMPARE(idsOf(store_->themeSwatches(QStringLiteral("t1"))),
                  QStringList{QStringLiteral("a")});
-        // an empty override is still an override: the theme's own do not
-        // come back through a removal made on purpose
         store_->setThemeSwatches({});
         QCOMPARE(store_->themeSwatches().size(), 0);
         store_->setThemeSwatches({swatch("a", "added")});
     }
 
     void anotherThemesOwnAreUntouched() {
-        // the override is the ACTIVE theme's; a built-in asked by id answers
-        // with its own (none)
         QCOMPARE(store_->themeSwatches(QStringLiteral("modern")).size(), 0);
     }
 
     void saveWritesTheUnion() {
-        // one on the profile's shelf, stamped onto a role: the other half of
-        // what a saved theme travels with
         settings_->uiSet(QStringLiteral("swatches"), QVariantList{swatch("s1", "shelf")});
         store_->setPaletteColor(QStringLiteral("card"),
                                 QVariantMap{{"colour", "#334455"}, {"from", "s1"}});
@@ -116,18 +103,14 @@ private slots:
         QStringList got = idsOf(saved["swatches"].toArray());
         got.sort();
         QCOMPARE(got, (QStringList{QStringLiteral("a"), QStringLiteral("s1")}));
-        // the edited list won: the theme's own is not smuggled back in
         QVERIFY(!got.contains(QStringLiteral("own1")));
     }
 
-    // a section knows whether it is the theme's, and can go back to it
-    // without touching the others
     void aPartIsDirtyOnItsOwnAndGoesBackOnItsOwn() {
         store_->setActive(QStringLiteral("t1"));
         store_->discard();
         QVERIFY(!store_->partDirty(QStringLiteral("controls")));
         QVERIFY(!store_->partDirty(QStringLiteral("window")));
-        // the theme lacks controls: an edit is measured against the default
         store_->setThemeSetting(QStringLiteral("buttonGap"), 7);
         QVERIFY(store_->partDirty(QStringLiteral("controls")));
         QVERIFY(!store_->partDirty(QStringLiteral("window")));
@@ -149,7 +132,6 @@ private slots:
         QVERIFY(store_->rolesDirty({QStringLiteral("card")}));
         QVERIFY(!store_->rolesDirty({QStringLiteral("text")}));
         QVERIFY(store_->rolesDirty({QStringLiteral("text")}, true));
-        // the theme's own value written back is no edit
         store_->setPaletteColor(QStringLiteral("card"), QStringLiteral("#202020"));
         QVERIFY(!store_->rolesDirty({QStringLiteral("card")}));
         store_->setPaletteColor(QStringLiteral("card"), QVariantMap{{"colour", "#445566"}});
@@ -162,8 +144,6 @@ private slots:
         QVERIFY(!store_->dirty());
     }
 
-    // the sidecar can answer an earlier write with a snapshot that still
-    // carries the removed key
     void aRemovedOverrideStaysRemovedThroughAStaleReply() {
         store_->setActive(QStringLiteral("t1"));
         store_->discard();
@@ -177,12 +157,9 @@ private slots:
         QVERIFY(!store_->partDirty(QStringLiteral("controls")));
     }
 
-    // saving over the active theme writes the edits into its own file and
-    // clears them; a built-in refuses
     void saveActiveWritesTheEditsIntoTheThemesFile() {
         store_->setActive(QStringLiteral("t1"));
         store_->setPaletteColor(QStringLiteral("card"), QVariantMap{{"colour", "#445566"}});
-        // the theme's own swatch, re-set as an edit: the later cases read own1
         store_->setThemeSwatches({swatch("own1", "own")});
         QVERIFY(store_->dirty());
         QVERIFY(store_->saveActive());
@@ -235,8 +212,6 @@ private slots:
         return {};
     }
 
-    // A Desktop swatch puts the desktop colour on the role: it moves when the
-    // desktop does, no tint is made, and Save keeps it.
     void aDesktopColourFollowsTheDesktop() {
         store_->setActive(QStringLiteral("t1"));
         setDesktop("#3366ff", "#202830");
@@ -262,7 +237,6 @@ private slots:
         QVERIFY(tintOf(t["tints"].toArray(), "desktop-window").isEmpty());
     }
 
-    // A place with its own offset from the desktop accent keeps it when the accent moves.
     void anOffsetFollowerKeepsItsOffset() {
         store_->setActive(QStringLiteral("t1"));
         setDesktop("#3366ff", "#202830");
@@ -285,8 +259,6 @@ private slots:
         store_->discardRoles({}, true);
     }
 
-    // Modern's Dark and Light, solid and frosted, keep their accent on any desktop;
-    // System's is the desktop's
     void onlySystemFollowsTheDesktopAccent() {
         setDesktop("#3daee9", "#202830");
         store_->setActive(QStringLiteral("modern"));
@@ -311,7 +283,6 @@ private slots:
         store_->setActive(QStringLiteral("t1"));
     }
 
-    // A file from before: sentinel slots draw as they did
     void aSentinelFileLooksTheSame() {
         setDesktop("#3daee9", "#202830");
         store_->setActive(QStringLiteral("legacy"));
@@ -322,7 +293,6 @@ private slots:
         store_->setActive(QStringLiteral("t1"));
     }
 
-    // export, import: the imported theme's accent still follows the desktop
     void exportImportKeepsTheDesktopColour() {
         store_->setActive(QStringLiteral("t1"));
         const QString path = dir_.path() + "/t1-export";

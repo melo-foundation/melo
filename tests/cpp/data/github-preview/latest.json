@@ -1,0 +1,63 @@
+{
+ "tag_name": "alpha-5.2",
+ "name": "Alpha 5.2 (hotfix)",
+ "draft": false,
+ "prerelease": false,
+ "html_url": "https://github.com/melo-foundation/melo/releases/tag/alpha-5.2",
+ "published_at": "2026-12-15T17:24:51Z",
+ "body": "### Known Issues",
+ "assets": [
+  {
+   "name": "melo-0.5.2-1.x86_64.rpm",
+   "browser_download_url": "https://github.com/melo-foundation/melo/releases/download/alpha-5.2/melo-0.5.2-1.x86_64.rpm"
+  },
+  {
+   "name": "melo-anylinux-x86_64.AppImage",
+   "browser_download_url": "https://github.com/melo-foundation/melo/releases/download/alpha-5.2/melo-anylinux-x86_64.AppImage"
+  },
+  {
+   "name": "melo-anylinux-x86_64.AppImage.zsync",
+   "browser_download_url": "https://github.com/melo-foundation/melo/releases/download/alpha-5.2/melo-anylinux-x86_64.AppImage.zsync"
+  },
+  {
+   "name": "melo-lite-x86_64.AppImage",
+   "browser_download_url": "https://github.com/melo-foundation/melo/releases/download/alpha-5.2/melo-lite-x86_64.AppImage"
+  },
+  {
+   "name": "melo-lite-x86_64.AppImage.zsync",
+   "browser_download_url": "https://github.com/melo-foundation/melo/releases/download/alpha-5.2/melo-lite-x86_64.AppImage.zsync"
+  },
+  {
+   "name": "melo-sbom.cdx.json",
+   "browser_download_url": "https://github.com/melo-foundation/melo/releases/download/alpha-5.2/melo-sbom.cdx.json"
+  },
+  {
+   "name": "melo-setup.exe",
+   "browser_download_url": "https://github.com/melo-foundation/melo/releases/download/alpha-5.2/melo-setup.exe"
+  },
+  {
+   "name": "melo-sources.tar",
+   "browser_download_url": "https://github.com/melo-foundation/melo/releases/download/alpha-5.2/melo-sources.tar"
+  },
+  {
+   "name": "melo-windows-x86_64.zip",
+   "browser_download_url": "https://github.com/melo-foundation/melo/releases/download/alpha-5.2/melo-windows-x86_64.zip"
+  },
+  {
+   "name": "melo-x86_64.AppImage",
+   "browser_download_url": "https://github.com/melo-foundation/melo/releases/download/alpha-5.2/melo-x86_64.AppImage"
+  },
+  {
+   "name": "melo-x86_64.AppImage.zsync",
+   "browser_download_url": "https://github.com/melo-foundation/melo/releases/download/alpha-5.2/melo-x86_64.AppImage.zsync"
+  },
+  {
+   "name": "melo-x86_64.pkg.tar.zst",
+   "browser_download_url": "https://github.com/melo-foundation/melo/releases/download/alpha-5.2/melo-x86_64.pkg.tar.zst"
+  },
+  {
+   "name": "melo_0.5.2_amd64.deb",
+   "browser_download_url": "https://github.com/melo-foundation/melo/releases/download/alpha-5.2/melo_0.5.2_amd64.deb"
+  }
+ ]
+}

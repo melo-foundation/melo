@@ -1,16 +1,13 @@
 import { describe, it, expect, beforeAll } from "vitest";
-import { mkdtempSync } from "fs";
 import { join } from "path";
-import { tmpdir } from "os";
 import { setEnv } from "./env";
 import { localePref, saveSettings, systemRegion, systemLocale, systemHl } from "./settings";
 import { REGIONS, nearestSupported } from "./locales";
+import { tempDir } from "./test-temp";
 
-// YouTube answers 400 "Request contains an invalid argument" to a regional hl in any
-// other case than its own: "en-GB" works, "en-gb" fails.
 describe("localePref", () => {
   beforeAll(() => {
-    const dir = mkdtempSync(join(tmpdir(), "melo-locale-"));
+    const dir = tempDir("melo-locale-");
     setEnv({ dataDir: dir, musicDir: dir, ytdlpPath: join(dir, "yt-dlp"), osPrefersDark: true, appVersion: "test" });
   });
 
@@ -37,8 +34,6 @@ describe("systemRegion", () => {
   });
 });
 
-// Outside YouTube's 111 locations, YouTube search answers "Something went wrong" and
-// YouTube Music 400; both answer normally without gl.
 describe("a region YouTube does not offer", () => {
   it("sends no region", () => {
     saveSettings({ language: "en", region: "ZM" });
@@ -56,7 +51,6 @@ describe("a region YouTube does not offer", () => {
 });
 
 describe("the system language", () => {
-  // an exported but empty LC_ALL or LC_MESSAGES makes ICU answer "und"; POSIX skips it
   it("reads past an empty locale variable", () => {
     expect(systemLocale("und", { LC_ALL: "", LANG: "de_DE.UTF-8" })).toBe("de_DE");
     expect(systemLocale("und", { LC_MESSAGES: "", LANG: "fr_CA.UTF-8" })).toBe("fr_CA");
@@ -64,7 +58,6 @@ describe("the system language", () => {
     expect(systemLocale("ja-JP", { LANG: "de_DE.UTF-8" })).toBe("ja-JP");
   });
 
-  // YouTube has regional languages a base-language match would miss
   it("matches the whole system locale before its language", () => {
     expect(systemHl("en_GB")).toBe("en-GB");
     expect(systemHl("pt_PT")).toBe("pt-PT");
@@ -77,7 +70,6 @@ describe("the system language", () => {
     expect(systemHl("cy_GB")).toBe("");
   });
 
-  // YouTube keeps the old codes for Hebrew, Norwegian and Filipino
   it("maps the codes YouTube spells differently", () => {
     expect(nearestSupported("he-IL")).toBe("iw");
     expect(nearestSupported("nb")).toBe("no");

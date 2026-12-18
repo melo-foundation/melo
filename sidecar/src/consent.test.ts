@@ -1,8 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { withConsent } from "./guest-cookies";
 
-// From the EU and UK, youtube.com answers a visitor without SOCS with its consent
-// page; yt-dlp sends SOCS=CAI ("accept all") unless signed in or already answered.
 describe("the consent cookie", () => {
   it("goes with a visitor that has not answered", () => {
     expect(withConsent("")).toBe("SOCS=CAI");

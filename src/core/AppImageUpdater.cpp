@@ -18,6 +18,7 @@
 #include <QDateTime>
 #include <QRegularExpression>
 #include <QVersionNumber>
+#include <QTimeZone>
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
@@ -31,7 +32,6 @@
 namespace {
 void logLine(const QString& s) { std::fprintf(stderr, "[update] %s\n", qPrintable(s)); }
 
-// one release's section of the update window
 QVariantMap notesEntry(const QString& tag, const QJsonObject& rel) {
     const QString body = rel.value("body").toString();
     return { { "label", appimage::versionLabel(tag, rel.value("name").toString()) },
@@ -39,9 +39,8 @@ QVariantMap notesEntry(const QString& tag, const QJsonObject& rel) {
              { "body", appimage::safeMarkdown(appimage::withoutSecurityLine(body)) },
              { "security", appimage::securityNotes(body) } };
 }
-}   // namespace
+}
 
-// 0.N.P from alpha-N(.P), X.Y.Z from vX.Y.Z; null for a named channel
 QVersionNumber AppImageUpdater::tagVersion(const QString& tag) {
     static const QRegularExpression alpha(QStringLiteral("^alpha-(\\d+)(?:\\.(\\d+))?$"));
     static const QRegularExpression semver(QStringLiteral("^v?(\\d+(?:\\.\\d+){1,2})$"));
@@ -70,8 +69,8 @@ bool identOfPath(const QString& path, quint64* dev, quint64* ino) {
 bool AppImageUpdater::offered(const QString& tag, const QString& current,
                               const QByteArray& localSha1Hex, const QByteArray& remoteSha1Hex) {
     if (!differs(localSha1Hex, remoteSha1Hex)) return false;
-    const QVersionNumber t = tagVersion(tag), c = QVersionNumber::fromString(current);
-    return t.isNull() || c.isNull() || t > c;
+    const QString t = updatechannel::releaseVersion(tag);
+    return t.isEmpty() || !updatechannel::parse(current).valid() || updatechannel::compare(t, current) > 0;
 }
 
 QStringList AppImageUpdater::relaunchArgs(const QStringList& args) {
@@ -87,7 +86,8 @@ AppImageUpdater::AppImageUpdater(const QString& appImage, QObject* parent)
     if (!supported()) return;
     apiUrl_ = QUrl(info_.apiUrl());
     releasesUrl_ = QUrl(info_.releasesUrl());
-    commitsUrl_ = QUrl(info_.commitsUrl());
+    latestUrl_ = QUrl(info_.latestUrl());
+    commitUrl_ = QUrl(info_.commitUrl());
     nam_ = new QNetworkAccessManager(this);
     nam_->setRedirectPolicy(QNetworkRequest::NoLessSafeRedirectPolicy);
     nam_->setTransferTimeout(timeoutMs_);
@@ -107,7 +107,6 @@ AppImageUpdater::~AppImageUpdater() {
 QString AppImageUpdater::runningAppImage() {
     const QString p = qEnvironmentVariable("APPIMAGE");
     if (p.isEmpty() || !QFileInfo(p).isFile()) return {};
-    // the file itself: a symlink to it stays a symlink after Restart
     return QFileInfo(p).canonicalFilePath();
 }
 
@@ -118,7 +117,6 @@ void AppImageUpdater::setTransferTimeout(int ms) {
     if (nam_) nam_->setTransferTimeout(ms);
 }
 
-// Updates other melos left behind: any not locked by a live process.
 void AppImageUpdater::removeStale() {
     const QFileInfo fi(appImage_);
     QDir dir(fi.absolutePath());
@@ -128,7 +126,6 @@ void AppImageUpdater::removeStale() {
         const QByteArray path = QFile::encodeName(dir.filePath(n));
         const int fd = ::open(path.constData(), O_RDONLY | O_CLOEXEC);
         if (fd < 0) continue;
-        // unlockable where it was made: its age is the only sign it is abandoned
         const bool noLock = n.contains(QStringLiteral(".update-nolock-"));
         const bool old = QDateTime::currentMSecsSinceEpoch()
                          - QFileInfo(dir.filePath(n)).lastModified().toMSecsSinceEpoch() >= kNoLockStaleMs;
@@ -140,7 +137,6 @@ void AppImageUpdater::removeStale() {
     }
 }
 
-// Removes this melo's update file, and only while the path is still that file.
 void AppImageUpdater::dropStaged() {
     staged_ = false;
     if (stagedFd_ < 0) return;
@@ -154,7 +150,6 @@ void AppImageUpdater::dropStaged() {
 }
 
 void AppImageUpdater::tick() {
-    // the clock was set back: count from now
     if (lastCheckMs_ > QDateTime::currentMSecsSinceEpoch()) lastCheckMs_ = QDateTime::currentMSecsSinceEpoch() - kIntervalMs;
     if (enabled_ && QDateTime::currentMSecsSinceEpoch() - lastCheckMs_ >= kIntervalMs) check();
 }
@@ -219,7 +214,6 @@ void AppImageUpdater::skip() {
 void AppImageUpdater::later() {
     if (meloRefuseFromPlugin("Updater.later")) return;
     if (state_ != QLatin1String("available")) return;
-    // until the daily check after the one that found it
     laterUntilMs_ = (lastCheckMs_ ? lastCheckMs_ : QDateTime::currentMSecsSinceEpoch()) + kIntervalMs;
     announced_.clear();
     logLine(QStringLiteral("%1 later").arg(version_));
@@ -230,10 +224,12 @@ void AppImageUpdater::later() {
 void AppImageUpdater::check() {
     if (meloRefuseFromPlugin("Updater.check")) return;
     if (!supported() || checking_) return;
-    // a download in flight or one waiting for Restart is not checked over
     if (state_ == QLatin1String("downloading") || state_ == QLatin1String("ready")) return;
     setChecking(true, {});
     lastCheckMs_ = QDateTime::currentMSecsSinceEpoch();
+    leavesPreview_ = false;
+    previewEpoch_ = 0;
+    if (updatechannel::isPrerelease(current_)) return checkMainLine();
     logLine(QStringLiteral("checking ") + apiUrl_.toString());
     QNetworkRequest req(apiUrl_);
     req.setRawHeader("Accept", "application/vnd.github+json");
@@ -244,20 +240,20 @@ void AppImageUpdater::check() {
         if (r->error() != QNetworkReply::NoError) return checkFailed(r->errorString());
         const QByteArray json = r->readAll();
         const QString tag = QJsonDocument::fromJson(json).object().value("tag_name").toString();
-        if (tag.isEmpty() || !tagVersion(tag).isNull()) return onRelease(json);
-        // a named channel (nightly) rolls: only a build committed after this one is offered
+        if (tag.isEmpty() || !updatechannel::releaseVersion(tag).isEmpty()) return onRelease(json);
         withTagEpoch(tag, [this, json, tag](qint64 epoch) {
             if (epoch <= buildEpoch_) return notNewer(QStringLiteral("%1 is not newer than this build").arg(tag));
+            previewEpoch_ = epoch;
             onRelease(json);
         });
     });
 }
 
 void AppImageUpdater::withTagEpoch(const QString& tag, std::function<void(qint64)> then) {
-    const QUrl url = commitsUrl_.resolved(QUrl(QString::fromLatin1(QUrl::toPercentEncoding(tag))));
+    const QUrl url = commitUrl_.resolved(QUrl(QString::fromLatin1(QUrl::toPercentEncoding(tag))));
     QNetworkRequest req(url);
     req.setRawHeader("Accept", "application/vnd.github+json");
-    req.setHeader(QNetworkRequest::UserAgentHeader, QByteArray("melo/") + QCoreApplication::applicationVersion().toUtf8());
+    req.setHeader(QNetworkRequest::UserAgentHeader, QByteArray("melo/") + current_.toUtf8());
     QNetworkReply* c = get(req, kMaxReleaseBytes);
     connect(c, &QNetworkReply::finished, this, [this, c, url, then] {
         c->deleteLater();
@@ -276,6 +272,54 @@ void AppImageUpdater::notNewer(const QString& why) {
     emit checkDone();
 }
 
+void AppImageUpdater::checkMainLine() {
+    logLine(QStringLiteral("checking ") + latestUrl_.toString());
+    QNetworkRequest req(latestUrl_);
+    req.setRawHeader("Accept", "application/vnd.github+json");
+    req.setHeader(QNetworkRequest::UserAgentHeader, QByteArray("melo/") + current_.toUtf8());
+    QNetworkReply* r = get(req, kMaxReleaseBytes);
+    connect(r, &QNetworkReply::finished, this, [this, r] {
+        r->deleteLater();
+        if (r->error() == QNetworkReply::ContentNotFoundError) return checkPreview();
+        if (r->error() != QNetworkReply::NoError) return checkFailed(r->errorString());
+        const QByteArray json = r->readAll();
+        const QJsonObject rel = QJsonDocument::fromJson(json).object();
+        const QString stable = updatechannel::releaseVersion(rel.value("tag_name").toString());
+        if (!updatechannel::leavesPreview(current_, stable)) return checkPreview();
+        logLine(QStringLiteral("%1 is out: %2 moves to the main line").arg(stable, current_));
+        leavesPreview_ = true;
+        onRelease(json);
+    });
+}
+
+void AppImageUpdater::checkPreview() {
+    if (apiUrl_ == latestUrl_) {
+        setChecking(false, QStringLiteral("current"));
+        if (state_ == QLatin1String("available")) setState({});
+        return emit checkDone();
+    }
+    logLine(QStringLiteral("checking ") + apiUrl_.toString());
+    QNetworkRequest req(apiUrl_);
+    req.setRawHeader("Accept", "application/vnd.github+json");
+    req.setHeader(QNetworkRequest::UserAgentHeader, QByteArray("melo/") + current_.toUtf8());
+    QNetworkReply* r = get(req, kMaxReleaseBytes);
+    connect(r, &QNetworkReply::finished, this, [this, r] {
+        r->deleteLater();
+        if (r->error() != QNetworkReply::NoError) return checkFailed(r->errorString());
+        const QByteArray json = r->readAll();
+        const QJsonObject rel = QJsonDocument::fromJson(json).object();
+        const QString tag = rel.value("tag_name").toString();
+        const QString version = updatechannel::releaseVersion(tag, rel.value("name").toString());
+        withTagEpoch(tag, [this, json, tag, version](qint64 epoch) {
+            if (!updatechannel::previewOffered(current_, buildEpoch_, version, epoch))
+                return notNewer(QStringLiteral("%1 (%2) is not a newer %3").arg(tag, version.isEmpty() ? QStringLiteral("no version") : version,
+                                                                             updatechannel::parse(current_).core.toString()));
+            previewEpoch_ = epoch;
+            onRelease(json);
+        });
+    });
+}
+
 void AppImageUpdater::onRelease(const QByteArray& json) {
     const QJsonObject rel = QJsonDocument::fromJson(json).object();
     const QString tag = rel.value("tag_name").toString();
@@ -291,7 +335,6 @@ void AppImageUpdater::onRelease(const QByteArray& json) {
     if (!zsyncUrl.isValid() || zsyncUrl.isEmpty())
         return checkFailed(QStringLiteral("release %1 has no %2").arg(tag, info_.zsyncName));
     const QString name = rel.value("name").toString(), html = rel.value("html_url").toString();
-    // the offered release's own notes, until the list of everything newer answers
     const QVariantList own { notesEntry(tag, rel) };
     QNetworkRequest req(zsyncUrl);
     req.setHeader(QNetworkRequest::UserAgentHeader, QByteArrayLiteral("melo"));
@@ -299,7 +342,6 @@ void AppImageUpdater::onRelease(const QByteArray& json) {
     connect(r, &QNetworkReply::finished, this, [=] {
         r->deleteLater();
         if (r->error() != QNetworkReply::NoError) return checkFailed(r->errorString());
-        // the control file's URL line is relative to where it was asked for, not to the redirect
         onControl(r->readAll(), zsyncUrl, tag, name, html, own);
     });
 }
@@ -332,26 +374,32 @@ void AppImageUpdater::onControl(const QByteArray& bytes, const QUrl& from, const
     withLocalSha1([=](QByteArray local) mutable {
         if (local.isEmpty()) return checkFailed(QStringLiteral("could not read ") + appImage_);
         bool newer = offered(tag, current_, local, c->sha1);
+        const QString key = previewEpoch_ ? tag + QLatin1Char('@') + QString::number(previewEpoch_) : tag;
+        const QString label = previewEpoch_
+            ? appimage::versionLabel(tag, name) + QLatin1Char(' ')
+                  + QDateTime::fromSecsSinceEpoch(previewEpoch_, QTimeZone::UTC).toString(QStringLiteral("yyyy-MM-dd"))
+            : appimage::versionLabel(tag, name);
         logLine(QStringLiteral("%1 %2: %3").arg(tag, QString::fromLatin1(c->sha1),
                 newer ? QStringLiteral("differs from the running %1").arg(QString::fromLatin1(local))
                 : !differs(local, c->sha1) ? QStringLiteral("is the running AppImage")
                 : QStringLiteral("is not newer than %1").arg(current_)));
-        // Skip this version and Later hold for the automatic checks, not for Check now
-        if (newer && !manual_ && tag == skipped_) {
-            logLine(QStringLiteral("%1 was skipped").arg(appimage::versionLabel(tag, name)));
+        if (newer && !manual_ && rollback_ && rollback_->rolledBack().contains(key)) {
+            logLine(QStringLiteral("%1 was rolled back").arg(label));
+            newer = false;
+        } else if (newer && !manual_ && key == skipped_) {
+            logLine(QStringLiteral("%1 was skipped").arg(label));
             newer = false;
         } else if (newer && !manual_ && lastCheckMs_ < laterUntilMs_) {
-            logLine(QStringLiteral("%1 is postponed").arg(appimage::versionLabel(tag, name)));
+            logLine(QStringLiteral("%1 is postponed").arg(label));
             newer = false;
         }
         const QString result = newer ? QStringLiteral("available") : QStringLiteral("current");
         if (newer && state_ != QLatin1String("downloading") && state_ != QLatin1String("ready")) {
             control_ = std::move(c);
             controlUrl_ = from;
-            tag_ = tag;
-            version_ = appimage::versionLabel(tag, name);
+            tag_ = key;
+            version_ = label;
             notesUrl_ = html;
-            // notes are for numbered releases; a named channel offers the update alone
             const QVersionNumber v = tagVersion(tag);
             notes_ = v.isNull() ? QVariantList() : own;
             emit notesChanged();
@@ -359,20 +407,19 @@ void AppImageUpdater::onControl(const QByteArray& bytes, const QUrl& from, const
             error_.clear(); errorKind_.clear(); errorDetail_.clear();
             if (state_ != QLatin1String("available")) state_ = QStringLiteral("available");
             emit changed();
-            if (manual_ || announced_ != tag) {
-                announced_ = tag;
+            if (manual_ || announced_ != key) {
+                announced_ = key;
                 emit offerFound();
             }
         } else if (!newer && state_ == QLatin1String("available")) {
             setState({});
         }
+        if (!newer && leavesPreview_) { leavesPreview_ = false; emit changed(); }
         setChecking(false, result);
         emit checkDone();
     });
 }
 
-// Every tagged release above the running one up to the offered one, newest first.
-// One page of the list; on any failure the offered release's own notes stay.
 void AppImageUpdater::fetchNotes(const QVersionNumber& latest) {
     QNetworkRequest req(releasesUrl_);
     req.setRawHeader("Accept", "application/vnd.github+json");
@@ -383,14 +430,14 @@ void AppImageUpdater::fetchNotes(const QVersionNumber& latest) {
         r->deleteLater();
         if (r->error() != QNetworkReply::NoError) { logLine(QStringLiteral("notes: ") + r->errorString()); return; }
         if (forTag != tag_) return;
-        const QVersionNumber current = QVersionNumber::fromString(current_);
         QList<QPair<QVersionNumber, QVariantMap>> found;
         for (const QJsonValue& v : QJsonDocument::fromJson(r->readAll()).array()) {
             const QJsonObject rel = v.toObject();
             if (rel.value("draft").toBool() || rel.value("prerelease").toBool()) continue;
             const QString tag = rel.value("tag_name").toString();
             const QVersionNumber tv = tagVersion(tag);
-            if (tv.isNull() || tv > latest || (!current.isNull() && tv <= current)) continue;
+            if (tv.isNull() || tv > latest
+                || (updatechannel::parse(current_).valid() && updatechannel::compare(tv.toString(), current_) <= 0)) continue;
             found.append({ tv, notesEntry(tag, rel) });
         }
         if (found.isEmpty()) return;
@@ -410,7 +457,6 @@ void AppImageUpdater::failWith(const QString& kind, const QString& detail) {
     else if (kind == QLatin1String("damaged"))
         error_ = QStringLiteral("The update arrived damaged. Try again.");
     else if (kind == QLatin1String("write")) {
-        // the detail is strerror's text, or QFile's, which carries it
         static const QRegularExpression full(QStringLiteral("No space left|quota"), QRegularExpression::CaseInsensitiveOption);
         static const QRegularExpression denied(QStringLiteral("Permission denied|Read-only file system|Operation not permitted"),
                                                QRegularExpression::CaseInsensitiveOption);
@@ -430,14 +476,12 @@ void AppImageUpdater::update() {
     if (state_ != QLatin1String("available") && !(state_ == QLatin1String("failed") && errorKind_ != QLatin1String("replace")))
         return;
     dropStaged();
-    // a name of its own, so two melos on one AppImage never share a file
     const QFileInfo fi(appImage_);
     QByteArray tmpl = QFile::encodeName(fi.absolutePath() + QStringLiteral("/.") + fi.fileName()
                                         + QStringLiteral(".update-XXXXXX"));
     int fd = ::mkostemp(tmpl.data(), O_CLOEXEC);
     if (fd < 0) return failWith(QStringLiteral("write"), QString::fromLocal8Bit(std::strerror(errno)));
     if (::flock(fd, LOCK_EX | LOCK_NB) != 0) {
-        // no locks here: a name other melos leave alone until it is a week old
         logLine(QStringLiteral("no lock on %1: %2").arg(QFile::decodeName(tmpl), QString::fromLocal8Bit(std::strerror(errno))));
         QByteArray marked = QFile::encodeName(fi.absolutePath() + QStringLiteral("/.") + fi.fileName()
                                               + QStringLiteral(".update-nolock-XXXXXX"));
@@ -490,7 +534,7 @@ void AppImageUpdater::update() {
     });
     connect(job, &ZsyncJob::failed, this, [this, done](ZsyncJob::Failure why, const QString& detail) {
         done();
-        ::close(stagedFd_);   // the job removed the file
+        ::close(stagedFd_);
         stagedFd_ = -1;
         failWith(why == ZsyncJob::Network ? QStringLiteral("download")
                  : why == ZsyncJob::Damaged ? QStringLiteral("damaged") : QStringLiteral("write"), detail);
@@ -515,7 +559,6 @@ bool AppImageUpdater::applyAtQuit() {
 }
 
 bool AppImageUpdater::swapIn() {
-    // only the file this melo verified: same inode, size and modification time
     Ident now, at;
     const bool same = identOf(stagedFd_, &now.dev, &now.ino, &now.size, &now.mtimeNs)
                       && identOfPath(stagedPath_, &at.dev, &at.ino)
@@ -527,8 +570,9 @@ bool AppImageUpdater::swapIn() {
         failWith(QStringLiteral("damaged"), QStringLiteral("the update file changed after it was verified"));
         return false;
     }
+    QString kept;
+    if (rollback_ && !rollback_->keepPrevious(&kept)) logLine(QStringLiteral("the previous version is not kept: ") + kept);
     const QByteArray from = QFile::encodeName(stagedPath_), to = QFile::encodeName(appImage_);
-    // rename(2) replaces in one step: the old file stays whole until the new one is in place
     if (::rename(from.constData(), to.constData()) != 0) {
         const QString why = QString::fromLocal8Bit(std::strerror(errno));
         failWith(QStringLiteral("replace"), why);
@@ -540,7 +584,32 @@ bool AppImageUpdater::swapIn() {
     ::close(stagedFd_);
     stagedFd_ = -1;
     staged_ = false;
+    if (rollback_) rollback_->installed(tag_, version_, UpdateRollback::buildLabel(current_, buildEpoch_));
     return true;
+}
+
+void AppImageUpdater::setStateDir(const QString& dir) {
+    if (!supported()) return;
+    rollback_ = std::make_unique<UpdateRollback>(dir + QStringLiteral("/update-rollback.json"), appImage_);
+    emit changed();
+}
+
+void AppImageUpdater::rollBack() {
+    if (meloRefuseFromPlugin("Updater.rollBack")) return;
+    if (!rollback_ || relaunch_ || job_ || state_ == QLatin1String("downloading")) return;
+    const QString label = rollback_->previousLabel();
+    if (label.isEmpty()) return;
+    dropStaged();
+    QString why;
+    if (!rollback_->rollBack(&why)) {
+        logLine(QStringLiteral("could not put back %1: %2").arg(label, why));
+        emit changed();
+        return;
+    }
+    relaunch_ = true;
+    logLine(QStringLiteral("put back %1, restarting").arg(label));
+    emit changed();
+    if (quit_) quit_(); else QCoreApplication::quit();
 }
 
 void AppImageUpdater::retry() {
@@ -550,20 +619,21 @@ void AppImageUpdater::retry() {
     update();
 }
 
-bool AppImageUpdater::relaunch() const {
-    // the old mount's paths go: the new AppImage's runtime and AppRun set their own
+bool AppImageUpdater::relaunch() const { return start(appImage_); }
+
+bool AppImageUpdater::start(const QString& appImage) {
     QProcessEnvironment env = meloHostEnvironment();
     const QString owd = env.value(QStringLiteral("OWD"));
     env.remove(QStringLiteral("OWD"));
     env.insert(QStringLiteral("MELO_UPDATE_RELAUNCH"), QStringLiteral("1"));
     QProcess p;
-    p.setProgram(appImage_);
+    p.setProgram(appImage);
     p.setArguments(relaunchArgs(QCoreApplication::arguments().mid(1)));
     p.setProcessEnvironment(env);
     p.setWorkingDirectory(!owd.isEmpty() ? owd : QDir::currentPath());
     qint64 pid = 0;
     const bool ok = p.startDetached(&pid);
-    logLine(ok ? QStringLiteral("started %1 (pid %2)").arg(appImage_).arg(pid)
-               : QStringLiteral("could not start ") + appImage_);
+    logLine(ok ? QStringLiteral("started %1 (pid %2)").arg(appImage).arg(pid)
+               : QStringLiteral("could not start ") + appImage);
     return ok;
 }

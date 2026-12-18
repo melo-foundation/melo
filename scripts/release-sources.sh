@@ -1,17 +1,4 @@
 #!/usr/bin/env bash
-# One tar of corresponding source for every LGPL/GPL component the Linux builds
-# ship, attached beside the binaries. Qt and projectM are static and patched;
-# FFmpeg ships as a program; the lite AppImage's runtime links libfuse
-# statically; the full AppImage carries Ubuntu's shared libraries, the anylinux
-# AppImage Arch's, and a runtime with libfuse and squashfs-tools built in.
-#
-#   scripts/release-sources.sh <AppDir> <out.tar> [arch-sources.txt]
-#
-# arch-sources.txt: "<pkgbase> <version>" per line, as anylinux-appimage.sh writes it.
-#
-# Needs deb-src enabled for `apt-get source`; versions the mirror dropped come
-# from Launchpad (pull-lp-source, ubuntu-dev-tools). Libraries no Ubuntu package
-# owns are listed in UNRESOLVED.txt inside the tar.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -23,7 +10,6 @@ trap 'rm -rf "$W"' EXIT
 S="$W/melo-sources"
 mkdir -p "$S/qt" "$S/projectm" "$S/ffmpeg" "$S/ubuntu"
 
-# --- Qt: the modules the static builds compile (qtsvg: Windows), and melo's patch
 QT=6.12.0
 QTBASE="https://download.qt.io/archive/qt/${QT%.*}/$QT/submodules"
 for m in qtbase qtshadertools qtdeclarative qtwayland qtsvg qtimageformats qt5compat; do
@@ -32,7 +18,6 @@ for m in qtbase qtshadertools qtdeclarative qtwayland qtsvg qtimageformats qt5co
 done
 cp "$ROOT"/patches/qt*-"$QT"-*.patch "$S/qt/"
 
-# --- projectM: the tag setup-vendor.sh pins, with submodules, and the patch --
 PM="$(sed -n 's/^PM_VER="\(.*\)"$/\1/p' "$ROOT/scripts/setup-vendor.sh")"
 PMC="$(sed -n 's/^PM_COMMIT="\(.*\)"$/\1/p' "$ROOT/scripts/setup-vendor.sh")"
 git clone -q --recursive --depth 1 --branch "$PM" \
@@ -42,10 +27,8 @@ git clone -q --recursive --depth 1 --branch "$PM" \
 tar -C "$W" --exclude=.git -czf "$S/projectm/projectm-$PM.tar.gz" "projectm-$PM"
 cp "$ROOT/patches/projectm-caller-fbo.patch" "$S/projectm/"
 
-# --- FFmpeg: the tarball build-ffmpeg.sh pins, checked against its hash ------
 FV="$(sed -n 's/^VER="\(.*\)"$/\1/p' "$ROOT/scripts/build-ffmpeg.sh")"
 FSHA="$(sed -n 's/^SHA256="\(.*\)"$/\1/p' "$ROOT/scripts/build-ffmpeg.sh")"
-# the tarball the build compiled; without it, build-inputs first (ffmpeg.org times out from the runner)
 FBUILT="$ROOT/vendor/ffmpeg-src/ffmpeg-$FV.tar.xz"
 if [ -f "$FBUILT" ] && echo "$FSHA  $FBUILT" | sha256sum -c --status; then
     cp "$FBUILT" "$S/ffmpeg/"
@@ -56,8 +39,7 @@ else
         -o "$S/ffmpeg/ffmpeg-$FV.tar.xz" "https://ffmpeg.org/releases/ffmpeg-$FV.tar.xz"
 fi
 echo "$FSHA  $S/ffmpeg/ffmpeg-$FV.tar.xz" | sha256sum -c --quiet
-cp "$ROOT/scripts/build-ffmpeg.sh" "$S/ffmpeg/"   # holds the configure line
-# --- Chromaprint (fpcalc): the tarball build-ffmpeg.sh pins, checked against its hash
+cp "$ROOT/scripts/build-ffmpeg.sh" "$S/ffmpeg/"
 CV="$(sed -n 's/^CP_VER="\(.*\)"$/\1/p' "$ROOT/scripts/build-ffmpeg.sh")"
 CSHA="$(sed -n 's/^CP_SHA256="\(.*\)"$/\1/p' "$ROOT/scripts/build-ffmpeg.sh")"
 CBUILT="$ROOT/vendor/ffmpeg-src/chromaprint-$CV.tar.gz"
@@ -69,18 +51,51 @@ else
 fi
 echo "$CSHA  $S/ffmpeg/chromaprint-$CV.tar.gz" | sha256sum -c --quiet
 
-# --- gst-plugins-bad: the version windows.yml installs, and melo's patches.
-#     The anylinux build's Arch version is fetched below from arch-sources.txt.
+SV="$(sed -n 's/^set(MELO_SMB2_VER \(.*\))$/\1/p' "$ROOT/cmake/Smb2.cmake")"
+SSHA="$(sed -n 's/^set(MELO_SMB2_SHA256 \(.*\))$/\1/p' "$ROOT/cmake/Smb2.cmake")"
+mkdir -p "$S/libsmb2"
+if [ -f "$ROOT/vendor/libsmb2-src/libsmb2-$SV.tar.gz" ]; then
+    cp "$ROOT/vendor/libsmb2-src/libsmb2-$SV.tar.gz" "$S/libsmb2/"
+else
+    curl -fsSL --retry 5 --connect-timeout 30 -o "$S/libsmb2/libsmb2-$SV.tar.gz" \
+        "https://github.com/sahlberg/libsmb2/archive/refs/tags/libsmb2-$SV.tar.gz"
+fi
+echo "$SSHA  $S/libsmb2/libsmb2-$SV.tar.gz" | sha256sum -c --quiet
+cp "$ROOT/cmake/Smb2.cmake" "$S/libsmb2/"
+
 GV="$(sed -n 's/^  GST_VERSION: \(.*\)$/\1/p' "$ROOT/.github/workflows/windows.yml")"
 GSHA="$(sed -n 's/^  GST_BAD_SHA256: \(.*\)$/\1/p' "$ROOT/.github/workflows/windows.yml")"
 mkdir -p "$S/gstreamer"
 curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 --connect-timeout 30 -o "$S/gstreamer/gst-plugins-bad-$GV.tar.xz" \
     "https://gstreamer.freedesktop.org/src/gst-plugins-bad/gst-plugins-bad-$GV.tar.xz"
 echo "$GSHA  $S/gstreamer/gst-plugins-bad-$GV.tar.xz" | sha256sum -c --quiet
-# All gst-plugins-bad patches (Windows wasapi2, and av1parse for Windows + anylinux)
 cp "$ROOT"/patches/gst-plugins-bad-*.patch "$S/gstreamer/" 2>/dev/null || true
 
-# --- the lite AppImage's runtime, and the libraries it links statically -----
+GST_BUILT=""
+if [ -f "$APPDIR/usr/share/melo/gstreamer-COPYING" ]; then
+    GST_BUILT=1
+    GB="$ROOT/scripts/build-gstreamer-linux.sh"
+    gpin() { sed -n "s/^$1=\(.*\)$/\1/p" "$GB"; }
+    BV="$(gpin GST_VERSION)"
+    mkdir -p "$S/gstreamer-linux"
+    while read -r mod ver sha; do
+        f="$S/gstreamer-linux/$mod-$ver.tar.xz"
+        curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 --connect-timeout 30 -o "$f" \
+            "https://gstreamer.freedesktop.org/src/$mod/$mod-$ver.tar.xz"
+        echo "$sha  $f" | sha256sum -c --quiet
+    done <<SRCS
+orc $(gpin ORC_VERSION) $(gpin ORC_SHA256)
+gstreamer $BV $(gpin GST_SHA256)
+gst-plugins-base $BV $(gpin GST_BASE_SHA256)
+gst-plugins-good $BV $(gpin GST_GOOD_SHA256)
+gst-plugins-bad $BV $(gpin GST_BAD_SHA256)
+gst-plugins-ugly $BV $(gpin GST_UGLY_SHA256)
+gst-libav $BV $(gpin GST_LIBAV_SHA256)
+SRCS
+    cp "$GB" "$ROOT/scripts/build-gst-libav.sh" "$ROOT/scripts/gst-plugins.txt" "$S/gstreamer-linux/"
+    cp "$ROOT"/patches/gst-plugins-base-"$BV"-*.patch "$ROOT"/patches/gst-plugins-bad-"$BV"-*.patch "$S/gstreamer-linux/"
+fi
+
 RT=20251108
 mkdir -p "$S/appimage-runtime"
 curl -fsSLo "$S/appimage-runtime/type2-runtime-$RT.tar.gz" \
@@ -94,18 +109,17 @@ curl -fsSLo "$S/appimage-runtime/squashfuse-0.5.2.tar.gz" \
 db0238c5981dabbd80ee09ae15387f390091668ca060a7bc38047912491443d3  squashfuse-0.5.2.tar.gz
 SUMS
 
-# --- Ubuntu: the source package of every shared library the AppDir carries --
 : > "$S/UNRESOLVED.txt"
 if [ -d "$APPDIR/usr/lib" ]; then
     find "$APPDIR/usr/lib" -type f -name '*.so*' -printf '%f\n' | sort -u |
     while read -r lib; do
+        if [ -n "$GST_BUILT" ] && [ "$lib" != libgstdav1d.so ]; then
+            case "$lib" in libgst*-1.0.so*|liborc-0.4.so*|libgst*.so|gst-plugin-scanner) continue ;; esac
+        fi
         owner="$(dpkg -S "*/$lib" 2>/dev/null | head -1 | cut -d: -f1 || true)"
         if [ -z "$owner" ]; then echo "$lib" >> "$S/UNRESOLVED.txt"; continue; fi
         dpkg-query -W -f='${source:Package}=${source:Version}\n' "$owner"
     done | sort -u > "$W/srcpkgs.txt"
-    # The mirror keeps only the newest source of each package, and the runner
-    # image can ship an older binary. Launchpad keeps every version, so the
-    # exact one shipped is fetched from there when the mirror has moved on.
     while IFS='=' read -r pkg ver; do
         [ -n "$pkg" ] || continue
         ( cd "$S/ubuntu" && apt-get source --download-only -qq "$pkg=$ver" ) \
@@ -115,14 +129,11 @@ if [ -d "$APPDIR/usr/lib" ]; then
     cp "$W/srcpkgs.txt" "$S/ubuntu/PACKAGES.txt"
 fi
 
-# --- the anylinux AppImage: its runtime, sharun, and the Arch packages ------
-# uruntime v0.8.1 embeds squashfuse-static v0.6.3.r2 and squashfs-tools-static
-# v4.7.5.r2 (its build_support.rs); each of those pins its upstream commits.
 if [ -n "$ARCH_LIST" ]; then
     AL="$S/anylinux"
     mkdir -p "$AL/arch"
     pin() { sed -n "s/^$1=\(.*\)$/\1/p" "$ROOT/scripts/anylinux-appimage.sh"; }
-    gh_src() {   # gh_src <owner/repo> <tag or commit> <out name>
+    gh_src() {
         curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$AL/$3.tar.gz" "https://github.com/$1/archive/$2.tar.gz"
     }
     gh_src VHSgunzo/uruntime "refs/tags/$(pin URUNTIME_VERSION)" "uruntime-$(pin URUNTIME_VERSION)"
@@ -134,17 +145,15 @@ if [ -n "$ARCH_LIST" ]; then
     gh_src pkgforge-dev/Anylinux-sharun "refs/tags/$(pin SHARUN_VERSION)" "Anylinux-sharun-$(pin SHARUN_VERSION)"
     gh_src pkgforge-dev/Anylinux-AppImages "$(pin ANYLINUX_COMMIT)" "Anylinux-AppImages-$(pin ANYLINUX_COMMIT)"
     gh_src pkgforge-dev/cross-libc-dlopen refs/tags/v0.2.7 cross-libc-dlopen-v0.2.7
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o "$AL/gst-libav-$(pin GST_LIBAV_VERSION).tar.xz" \
+        "https://gstreamer.freedesktop.org/src/gst-libav/gst-libav-$(pin GST_LIBAV_VERSION).tar.xz"
+    echo "$(pin GST_LIBAV_SHA256)  $AL/gst-libav-$(pin GST_LIBAV_VERSION).tar.xz" | sha256sum -c --quiet
+    cp "$ROOT/scripts/build-gst-libav.sh" "$AL/"
 
-    # Each Arch package at the version bundled: its packaging (PKGBUILD and
-    # patches) at that tag, and every source its .SRCINFO names. A git commit
-    # whose host is gone comes from Software Heritage; what neither has is
-    # listed in anylinux/UNRESOLVED.txt.
     C="curl -fsSL --retry 5 --retry-all-errors --retry-delay 5"
     : > "$AL/UNRESOLVED.txt"
-    # Commits whose host is gone, kept on melo-foundation/build-inputs: commit, file, sha256.
-    # Software Heritage's vault can sit queued past the wait below for hours.
     MIRRORED="68cd5aff1467638c086f1bedcc750e34917168e4 libasyncns-68cd5af/libasyncns-68cd5aff1467638c086f1bedcc750e34917168e4.tar.gz 69597d5a2791f857f1660888d60cf5bf59284c972a4f318bba064752b0641436"
-    mirrored() {   # mirrored <commit> <out.tar.gz>
+    mirrored() {
         local c f s
         while read -r c f s; do
             [ "$c" = "$1" ] || continue

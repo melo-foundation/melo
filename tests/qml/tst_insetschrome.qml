@@ -3,9 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// An inset is what a theme says about an edge. The chrome reads its
-// structure's inset rather than a literal, so a theme with a bevel can hold
-// its content off the edge; a theme that names none gets the defaults.
 Item {
     width: 600; height: 200
     AppTabBar { id: tabs; width: 600 }
@@ -19,16 +16,14 @@ Item {
         function cleanup() { delete Theme.ts.insets; Theme.tsChanged(); wait(20) }
         function set(v) { Theme.ts.insets = v; Theme.tsChanged(); wait(20) }
 
-        function rowOf(item) {   // the Row of tabs / of window buttons
+        function rowOf(item) {
             for (const c of item.children)
                 if (c.spacing !== undefined && c.strip === undefined) return c
             return null
         }
-        // the window's name: the shown words of the heading the title bar holds
         function labelOf(item) {
             for (const c of item.children) {
                 if (c.ink !== undefined && c.visible) return c
-                // inside the heading, which fills the bar from x 0
                 const inner = c.ink === undefined && c.x === 0 ? labelOf(c) : null
                 if (inner) return inner
             }
@@ -43,9 +38,6 @@ Item {
             compare(title.width - (rowOf(title).x + rowOf(title).width), 4)
         }
 
-        // A band of the window runs to the frame and what sits on it comes in
-        // by the cut: the title bar is one of those bands, so its own inset
-        // and the window's cut both move the label.
         function test_the_cut_moves_what_sits_on_the_title() {
             const at = labelOf(title).x
             const right = title.width - (rowOf(title).x + rowOf(title).width)
@@ -60,8 +52,6 @@ Item {
             compare(labelOf(title).x, at)
         }
 
-        // A negative inset is a bleed: what sits on a surface may hang over
-        // its edge, and nothing on the way in rounds that back up to zero.
         function test_an_inset_may_be_negative() {
             set({ tabs: { left: -4 }, title: { left: -3, right: -5 } })
             compare(Theme.inset("tabs", "left"), -4)

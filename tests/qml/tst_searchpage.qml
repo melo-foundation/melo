@@ -5,7 +5,6 @@ import "../../src/qml/components"
 import "../../src/qml/views"
 import "../../src/qml/components/searchnav.js" as Nav
 
-// Search results are a page reached from the field and left with Back, not a tab.
 Item {
     id: top
     width: 700; height: 400
@@ -31,12 +30,10 @@ Item {
             for (const c of item.children) { const f = find(c, name); if (f) return f }
             return null
         }
-        // the shell's state, run through Enter and Back as Main runs it
         function shell(view) {
             return { view: view, origin: 0, playlistReturnView: 0, channelReturnView: 0, shown: "", rows: false, searches: 0,
                      text: "", filter: "", inSearch: false }
         }
-        // a view change, and the field clearing on leaving search; the Library filter is the text
         function go(s, v) {
             s.view = v
             const now = Nav.inSearch(s.view, s.playlistReturnView, s.channelReturnView)
@@ -45,9 +42,9 @@ Item {
             s.filter = s.text
         }
         function type(s, text) { s.text = text; s.filter = text }
-        function enter(s, text, filters, fresh) {
+        function enter(s, text, filters, fresh, sources) {
             if (text !== s.text) type(s, text)
-            const want = Nav.key(text, filters || {})
+            const want = Nav.key(text, filters || {}, sources || ["youtube"])
             const r = Nav.enter(s, want, fresh === true, s.rows, false)
             s.origin = r.origin
             go(s, r.view)
@@ -57,7 +54,6 @@ Item {
             const v = Nav.backFrom(s.view, s.origin, s.playlistReturnView, hasTrack !== false)
             if (v >= 0) go(s, v)
         }
-        // a playlist opened from the page showing
         function openPlaylist(s) {
             if (s.view !== Nav.PLAYLIST) s.playlistReturnView = s.view
             go(s, Nav.PLAYLIST)
@@ -73,10 +69,21 @@ Item {
             compare(s.searches, 1)
         }
 
+        function test_a_source_turned_on_since_asks_again() {
+            const s = shell(1)
+            enter(s, "first light", {}, false, ["youtube", "jellyfin"])
+            enter(s, "first light", {}, false, ["youtube", "jellyfin"])
+            compare(s.searches, 1)
+            enter(s, "first light", {}, false, ["youtube", "jellyfin", "opensubsonic"])
+            compare(s.searches, 2)
+            enter(s, "first light", {}, false, ["youtube", "opensubsonic"])
+            compare(s.searches, 3)
+        }
+
         function test_back_control() {
             const b = find(sv, "searchBack")
             verify(b !== null)
-            compare(b.text, "← Back")
+            compare(b.text, Theme.mark("back") + " Back")
             compare(b.themeScope, "search.back")
             verify(b.visible && b.width > 0)
             backSpy.clear()
@@ -89,7 +96,7 @@ Item {
             enter(s, "daft punk")
             back(s)
             compare(s.view, 1)
-            back(s)   // nothing to go back to from a tab
+            back(s)
             compare(s.view, 1)
         }
 
@@ -99,7 +106,6 @@ Item {
             enter(s, "justice")
             compare(s.origin, 0)
             compare(s.searches, 2)
-            // a playlist opened from the results, then a search from it
             openPlaylist(s)
             enter(s, "air")
             compare(s.origin, 0)
@@ -133,12 +139,11 @@ Item {
         function test_a_tab_click_leaves_and_enter_returns_without_a_search() {
             const s = shell(0)
             enter(s, "daft punk")
-            go(s, 1)   // the Library tab
+            go(s, 1)
             enter(s, "daft punk")
             compare(s.view, Nav.RESULTS)
             compare(s.searches, 1)
             compare(s.origin, 1)
-            // Back from a playlist opened from a result
             openPlaylist(s)
             back(s)
             compare(s.view, Nav.RESULTS)
@@ -146,7 +151,6 @@ Item {
         }
 
         function test_leaving_the_results_clears_the_field_and_the_filter() {
-            // Back, a tab, and Back from a playlist that was the origin
             for (const leave of [(s) => back(s), (s) => go(s, Nav.HOME), (s) => go(s, 1)]) {
                 const s = shell(1)
                 enter(s, "daft punk")
@@ -169,19 +173,17 @@ Item {
             enter(s, "daft punk")
             openPlaylist(s)
             compare(s.text, "daft punk")
-            openPlaylist(s)   // a playlist from that playlist
+            openPlaylist(s)
             compare(s.text, "daft punk")
             back(s)
             compare(s.view, Nav.RESULTS)
             compare(s.text, "daft punk")
             compare(s.filter, "daft punk")
-            // a tab from the playlist leaves search
             openPlaylist(s)
             go(s, Nav.HOME)
             compare(s.text, "")
         }
 
-        // a channel opened from a result, and a playlist opened from that channel, are inside search
         function test_a_channel_opened_from_a_result_keeps_the_field() {
             const s = shell(1)
             enter(s, "daft punk")
@@ -194,7 +196,6 @@ Item {
             go(s, 1)
             compare(s.text, "", "leaving for a tab clears it")
             compare(s.filter, "")
-            // a channel opened from Library is no part of search
             s.channelReturnView = 1; go(s, 7)
             compare(Nav.inSearch(7, 0, 1), false)
         }
@@ -214,13 +215,19 @@ Item {
             enter(s, "daft punk")
             enter(s, "daft punk", { sort: "date" })
             compare(s.searches, 2)
-            enter(s, "daft punk", { sort: "date" }, true)   // a retry
+            enter(s, "daft punk", { sort: "date" }, true)
             compare(s.searches, 3)
-            s.rows = false   // nothing came back
+            s.rows = false
             enter(s, "daft punk", { sort: "date" })
             compare(s.searches, 4)
-            // still loading: the search in flight answers it
             compare(Nav.enter(s, s.shown, false, false, true).search, false)
+        }
+
+        function test_other_sources_run_a_new_search() {
+            const s = shell(0)
+            s.shown = Nav.key("daft punk", {}, ["youtube", "soundcloud"]); s.rows = true
+            compare(Nav.enter(s, Nav.key("daft punk", {}, ["youtube", "soundcloud"]), false, true, false).search, false)
+            compare(Nav.enter(s, Nav.key("daft punk", {}, ["ytmusic", "youtube", "soundcloud"]), false, true, false).search, true)
         }
     }
 }

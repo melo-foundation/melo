@@ -1,4 +1,3 @@
-// KWin opacity confirmation (OpacityConfirm.h): what is sent again, when, and how often.
 #include <QtTest>
 #include <cmath>
 #include "OpacityConfirm.h"
@@ -34,7 +33,6 @@ private slots:
             if (again.isEmpty()) break;
             QCOMPARE(again, QStringList{"melo"});
             ++resends;
-            // not due again until a send's wait has passed, even before the send goes out
             QVERIFY(c.due(t + 1, want, nullptr).isEmpty());
             c.sent(again, t + 5, false);
             t += 5 + C::kConfirmMs;
@@ -70,7 +68,6 @@ private slots:
         want["melo"] = 1;
         const quint64 g2 = c.sent({"melo"}, 10, true);
         QList<C::Note> notes;
-        // the newer one is still on its way: the older report decides nothing
         QVERIFY(c.reported(g1, {{"melo", 0}}, want, &notes).isEmpty());
         QVERIFY(!c.confirmed("melo"));
         QVERIFY(c.reported(g2, {{"melo", 1}}, want, &notes).isEmpty());

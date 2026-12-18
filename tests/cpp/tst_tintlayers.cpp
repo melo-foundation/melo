@@ -5,14 +5,11 @@
 
 using namespace ThemeFormat;
 
-// A tint's layers: every place following the tint draws them in its own colour,
-// as Apply and Position say; shadows and halos keep the colour.
 class TestTintLayers : public QObject {
     Q_OBJECT
 
     static QJsonObject j(const char* s) { return QJsonDocument::fromJson(QByteArray(s)).object(); }
     static QJsonArray ja(const char* s) { return QJsonDocument::fromJson(QByteArray(s)).array(); }
-    // Paper #ffffff (grey: dc/hue refs) and a coloured Ink
     static QJsonArray tints(const char* paperExtra = "", const char* inkExtra = "") {
         QJsonObject paper = j((QByteArray("{\"id\":\"ground\",\"name\":\"Paper\",\"colour\":\"") + "\x23" "ffffff\"" + paperExtra + "}").constData());
         QJsonObject ink = j((QByteArray("{\"id\":\"ink\",\"name\":\"Ink\",\"colour\":\"") + "\x23" "203080\"" + inkExtra + "}").constData());
@@ -37,7 +34,6 @@ private slots:
         QCOMPARE(nine["ground"].layers.size(), kTintLayers);
     }
 
-    // no tint with layers: resolving changes nothing
     void absentIsIdentity() {
         const TintMap m = tintMap(tints());
         QJsonObject raw;
@@ -52,7 +48,6 @@ private slots:
         QCOMPARE(QJsonDocument(a).toJson(), QJsonDocument(b).toJson());
     }
 
-    // each place draws the stack in its own colour: hover stays apart
     void placeColourPerPlace() {
         const TintMap m = tintMap(tints(R"(,"layers":[{"source":"comic"}])"));
         QJsonObject raw;
@@ -112,7 +107,6 @@ private slots:
         }
     }
 
-    // a place that is one layer of a stack: only that layer moves
     void stackLayerPositions() {
         const TintMap m = tintMap(tints("", R"(,"layers":[{"source":"comic"}])"));
         QJsonObject edge = place("#203080", m["ink"], "ink");
@@ -127,7 +121,6 @@ private slots:
         QCOMPARE(ls.at(1).toObject()["opacity"].toDouble(), 0.5);
     }
 
-    // a stop following another tint follows that tint; "place" is the place's colour
     void otherTintRefInLayer() {
         const TintMap m = tintMap(tints(",\"layers\":[{\"source\":\"comic\",\"params\":{\"colours\":[\"place\",\"\x23" "000000\"],\"tints\":[null,{\"id\":\"ink\",\"l\":0,\"c\":1,\"h\":0}]}}]"));
         QJsonObject raw;
@@ -139,8 +132,6 @@ private slots:
         QCOMPARE(l["@placeStops"].toInt(), 1);
     }
 
-    // Natural: a palette fill in its own colours at every place, never the place's, even with
-    // a list stored beside the marker; a fill with no list keeps none
     void naturalKeepsTheFillsColours() {
         const TintMap m = tintMap(tints(",\"layers\":[{\"source\":\"prism\",\"natural\":true,\"params\":{\"speed\":0,\"colours\":[\"place\"]}},{\"source\":\"prism\",\"params\":{\"speed\":0}}]"));
         QJsonObject raw;
@@ -157,7 +148,6 @@ private slots:
         }
     }
 
-    // an offset from a grey tint: chroma added and the hue itself, at every place
     void greyOffsetKeepsItsHue() {
         const TintMap m = tintMap(tints(",\"layers\":[{\"source\":\"comic\",\"tint\":{\"l\":0,\"dc\":0.1,\"hue\":250}}]"));
         const QJsonValue e = expandTintLayers(place("\x23" "777777", m["ground"], "ground"), m);

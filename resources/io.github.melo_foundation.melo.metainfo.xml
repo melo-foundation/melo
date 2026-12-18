@@ -70,28 +70,6 @@
   <content_rating type="oars-1.1" />
 
   <releases>
-    <release version="0.5.2" type="development" date="2026-12-14" urgency="high">
-      <description>
-        <p>Hotfix for Alpha 5.</p>
-        <ul>
-          <li>Fix a yt-dlp update installing an older yt-dlp</li>
-          <li>Fix a yt-dlp update checking its download against another release's checksums</li>
-          <li>Fix the nightly AppImage offering an older build</li>
-          <li>Fix Update on Windows opening a page that is not a melo release</li>
-          <li>Fix the dnf repository file skipping the repository signature check</li>
-          <li>Improve build security</li>
-          <li>Fix a tag lookup overwriting a hand edit</li>
-          <li>Fix a tag lookup that finds nothing dropping the album, year and cover</li>
-          <li>Fix an early edit dropping an imported file's tags</li>
-          <li>Fix a track given another album keeping the old album's cover</li>
-          <li>Fix cookie copies staying on disk after a crash</li>
-          <li>Fix Send plays to YouTube taking effect only on the next song</li>
-          <li>Fix the window freezing while video turns on</li>
-          <li>Fix quitting leaving a silence scan running</li>
-          <li>Stop melo opening a library from a newer version</li>
-        </ul>
-      </description>
-    </release>
     <release version="0.5.1" type="development" date="2026-12-10" urgency="high">
       <description>
         <p>Hotfix for Alpha 5.</p>

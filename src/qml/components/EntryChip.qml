@@ -1,16 +1,10 @@
 import QtQuick
 import ".."
 
-// A palette entry as a chip: the colour, or the fill it names drawn live,
-// or what adaptive would do to grey and to white.
 Item {
     id: chip
     property var entry
     property color fallback: "#000000"
-    // A filter layer alone is nothing to look at: it changes what is under it.
-    // A chip for one draws it over `under` — the layer beneath it, where the
-    // caller has one — or over a plain grey ramp, which shows what the filter
-    // does to something without pretending to be anything.
     property var under: null
     readonly property var sample: ({ colour: "#808080", source: "gradient",
                                      params: ({ speed: 0, scale: 1, angle: 0,

@@ -4,8 +4,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// Every titled window wears the Colour window's frame. Built without melo's
-// backends, so their warnings are allowed; only the chrome is checked.
 Item {
     width: 200; height: 100
     ColorPicker { id: picker }
@@ -14,7 +12,6 @@ Item {
         when: windowShown
         function initTestCase() { Theme.held = true }
         function cleanupTestCase() { Theme.held = false }
-        // every other titled window's chrome sits where the Colour window's does, on whole pixels at scale 2
         function test_every_window_frame_data() {
             return [ { tag: "plain", border: false, width: 1, inTitle: false },
                      { tag: "thick", border: true, width: 10, inTitle: true },
@@ -39,10 +36,9 @@ Item {
                 return out
             }
             const at = (it) => it.mapToItem(null, 0, 0)
-            // left, top and right inset of an item in its window
             const place = (w, it) => [at(it).x, at(it).y, w.width - at(it).x - it.width]
             const ref = chrome(picker)
-            for (const file of ["EqWindow", "SettingsWindow", "UpdateNotesWindow", "OnboardingWindow",
+            for (const file of ["EqWindow", "ParametricWindow", "SettingsWindow", "UpdateNotesWindow", "OnboardingWindow",
                                 "appearance/AllThemesWindow", "appearance/ThemeEditorWindow"]) {
                 const c = Qt.createComponent("../../src/qml/components/" + file + ".qml")
                 verify(c.status === Component.Ready, file + ": " + c.errorString())
@@ -54,7 +50,6 @@ Item {
                 const own = chrome(w)
                 for (const l of ["Title bar", "Close"]) {
                     verify(own[l], file + " has its " + l)
-                    // the close keeps to the right edge, so only its top and right inset
                     compare(place(w, own[l]).slice(l === "Close" ? 1 : 0), place(picker, ref[l]).slice(l === "Close" ? 1 : 0), file + " " + l)
                     compare(own[l].height, ref[l].height, file + " " + l + " height")
                 }

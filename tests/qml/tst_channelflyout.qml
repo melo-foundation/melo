@@ -3,8 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// The Go to channel panel of a track with several channels: a row a channel,
-// the row opens it, its button subscribes that channel alone.
 Item {
     id: root
     width: 400; height: 300

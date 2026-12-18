@@ -14,7 +14,6 @@ namespace {
 
 enum class Op { Set, Add, Remove };
 
-// "" is the whole document; anything else must start with '/'
 bool split(const QString& ptr, QStringList& out) {
     out.clear();
     if (ptr.isEmpty()) return true;
@@ -34,7 +33,6 @@ QString escape(QString key) {
     return key;
 }
 
-// a decimal index without leading zeros, below `size + slack`; -1 otherwise
 qsizetype indexOf(const QString& seg, qsizetype size, qsizetype slack) {
     if (seg.isEmpty() || (seg.size() > 1 && seg.startsWith(u'0'))) return -1;
     bool ok = false;
@@ -105,8 +103,6 @@ QJsonArray presetList(const QJsonObject& theme, const QString& kind) {
     return theme.value(QStringLiteral("presets")).toObject().value(kind).toArray();
 }
 
-// A ref on a `params/tints` element replaces it; any other slot keeps its
-// value and takes the ref in its `tint` field.
 void applyRef(QJsonObject& theme, const QString& key, const QJsonValue& ref) {
     const QString ptr = refPointer(key);
     QStringList segs;
@@ -125,7 +121,7 @@ void applyRef(QJsonObject& theme, const QString& key, const QJsonValue& ref) {
         pointerSet(theme, ptr, QJsonObject{{QStringLiteral("tint"), ref}});
 }
 
-}   // namespace
+}
 
 QString refPointer(const QString& key) {
     if (key.startsWith(QStringLiteral("/palette/")) || key.startsWith(QStringLiteral("/scopes/"))) return key;
@@ -147,8 +143,6 @@ QJsonArray currentAdvanced(const QJsonArray& entries) {
                 set[it.key().startsWith(u'/') ? it.key() : QStringLiteral("/settings/") + escape(it.key())] = it.value();
             e[QStringLiteral("set")] = set;
         }
-        // an older melo wore `solid` with Transparency effects off: the entry holds
-        // with effects on as it says, and a twin holds with them off
         const QJsonObject when = e.value(QStringLiteral("when")).toObject();
         const QJsonValue t = when.value(QStringLiteral("transparency"));
         if (!when.contains(QStringLiteral("effects"))
@@ -255,12 +249,10 @@ QJsonObject withColours(QJsonObject theme, const QJsonObject& preset) {
             QJsonObject t = tints[i].toObject();
             had.insert(t.value(QStringLiteral("id")).toString());
             const QJsonValue g = given.value(t.value(QStringLiteral("id")).toString());
-            // a merge patch by id: null takes the tint away
             if (g.isNull()) { tints.removeAt(i--); continue; }
             if (g.isString()) {
                 t[QStringLiteral("colour")] = g;
             } else if (g.isObject()) {
-                // field by field: null takes the field away
                 const QJsonObject go = g.toObject();
                 for (auto f = go.begin(); f != go.end(); ++f) {
                     if (f.key() == QLatin1String("id")) continue;
@@ -271,7 +263,6 @@ QJsonObject withColours(QJsonObject theme, const QJsonObject& preset) {
             }
             tints[i] = t;
         }
-        // a named tint the theme lacks is added
         for (auto it = given.begin(); it != given.end(); ++it) {
             const QJsonObject go = it.value().toObject();
             if (had.contains(it.key()) || !go.contains(QStringLiteral("name"))) continue;
@@ -302,7 +293,6 @@ QJsonObject withAdvanced(QJsonObject theme, const QJsonArray& entries, const QSt
         const QJsonObject set = e.value(QStringLiteral("set")).toObject();
         for (auto it = set.begin(); it != set.end(); ++it) {
             QJsonValue v = it.value();
-            // the opacity map merges: the roles it does not name keep theirs
             if (it.key() == u"/settings/opacity" && v.isObject()) {
                 const QJsonObject settings = theme.value(QStringLiteral("settings")).toObject();
                 const QJsonValue cur = settings.contains(QStringLiteral("opacity")) ? settings.value(QStringLiteral("opacity"))
@@ -337,7 +327,6 @@ QJsonObject wear(const QJsonObject& theme, const QString& colourId, const QStrin
 }
 
 namespace {
-// the ref `key` reaches in the theme as it is, Undefined where the slot follows no tint
 QJsonValue refAt(const QJsonObject& theme, const QString& key) {
     const QString ptr = refPointer(key);
     QStringList segs;
@@ -348,7 +337,7 @@ QJsonValue refAt(const QJsonObject& theme, const QString& key) {
     const QJsonValue tint = cur.isObject() ? cur.toObject().value(QStringLiteral("tint")) : QJsonValue(QJsonValue::Undefined);
     return tint.isObject() ? tint : QJsonValue(QJsonValue::Undefined);
 }
-}   // namespace
+}
 
 QJsonObject wornAsOwn(QJsonObject theme, const QJsonObject& picks, const QJsonObject& settingsBase) {
     QJsonObject presets = theme.value(QStringLiteral("presets")).toObject();
@@ -356,7 +345,6 @@ QJsonObject wornAsOwn(QJsonObject theme, const QJsonObject& picks, const QJsonOb
     QJsonArray colours = presets.value(QStringLiteral("colours")).toArray();
     const QJsonObject cp = findPreset(colours, picks.value(QStringLiteral("colours")).toString());
     if (!cp.isEmpty() && !theme.value(QStringLiteral("palette")).toObject().isEmpty()) {
-        // only a ref over a ref is taken in: another preset can give that one back
         QJsonObject refs;
         const QJsonObject given = cp.value(QStringLiteral("refs")).toObject();
         for (auto it = given.begin(); it != given.end(); ++it)
@@ -365,7 +353,6 @@ QJsonObject wornAsOwn(QJsonObject theme, const QJsonObject& picks, const QJsonOb
         QHash<QString, QJsonObject> ownTints;
         for (const QJsonValue& v : theme.value(QStringLiteral("tints")).toArray())
             ownTints.insert(v.toObject().value(QStringLiteral("id")).toString(), v.toObject());
-        // each other preset takes, as its own, what it drew from the values replaced
         for (qsizetype i = 0; i < colours.size(); ++i) {
             QJsonObject p = currentColourPreset(colours[i].toObject());
             if (p.value(QStringLiteral("id")) == cp.value(QStringLiteral("id"))) continue;
@@ -374,13 +361,11 @@ QJsonObject wornAsOwn(QJsonObject theme, const QJsonObject& picks, const QJsonOb
                 if (!pr.contains(it.key())) pr[it.key()] = refAt(theme, it.key());
             for (auto it = tints.begin(); it != tints.end(); ++it) {
                 const QJsonValue mine = pt.value(it.key());
-                // a tint the picked preset adds is one this preset takes away
                 if (!ownTints.contains(it.key())) {
                     if (it.value().toObject().contains(QStringLiteral("name")) && mine.isUndefined()) pt[it.key()] = QJsonValue::Null;
                     continue;
                 }
                 const QJsonObject t = ownTints.value(it.key());
-                // a tint the picked preset takes away is one this preset adds, as the theme had it
                 if (it.value().isNull()) {
                     if (mine.isNull()) continue;
                     QJsonObject add = t;
@@ -391,7 +376,6 @@ QJsonObject wornAsOwn(QJsonObject theme, const QJsonObject& picks, const QJsonOb
                     pt[it.key()] = add;
                     continue;
                 }
-                // a shift the picked preset sets is given back as the theme's, none being 0, 1, 0
                 const bool shifts = it.value().toObject().contains(QStringLiteral("shift"));
                 const QJsonValue shift = t.contains(QStringLiteral("shift"))
                     ? t.value(QStringLiteral("shift"))
@@ -405,7 +389,6 @@ QJsonObject wornAsOwn(QJsonObject theme, const QJsonObject& picks, const QJsonOb
                     ? QJsonValue(QJsonObject{{QStringLiteral("colour"), colour}, {QStringLiteral("shift"), shift}})
                     : colour;
             }
-            // a tint's other fields the picked preset sets are given back as the theme's, absent as null
             for (auto it = tints.begin(); it != tints.end(); ++it) {
                 if (!it.value().isObject() || !ownTints.contains(it.key())) continue;
                 const QJsonValue mine = pt.value(it.key());
@@ -456,15 +439,12 @@ QJsonObject wornAsOwn(QJsonObject theme, const QJsonObject& picks, const QJsonOb
 }
 
 namespace {
-// a desktop colour's tint under the name melo gave it, unshifted and not one of `own`
 bool melosDesktopTint(const QJsonObject& t, const QSet<QString>& own) {
     const QString kind = ThemeFormat::desktopKind(t.value(QStringLiteral("colour")).toString());
     const QString name = t.value(QStringLiteral("name")).toString();
     return !kind.isEmpty() && !own.contains(t.value(QStringLiteral("id")).toString()) && !t.contains(QStringLiteral("shift"))
         && (name == ThemeFormat::desktopTintName(kind) || name == ThemeFormat::oldDesktopTintName(kind));
 }
-// a shifted tint of `role`'s old id: each slot of `palette` holding the role's
-// colour follows it at no offset, as it did when the slot followed the tint
 void followShifted(const QJsonObject& t, const QJsonObject& palette, const ThemeFormat::TintMap& live,
                    const std::function<void(const QString&, const QJsonValue&)>& put) {
     const QString colour = t.value(QStringLiteral("colour")).toString(), id = t.value(QStringLiteral("id")).toString();
@@ -475,7 +455,7 @@ void followShifted(const QJsonObject& t, const QJsonObject& palette, const Theme
         if (it.value().toString() == colour)
             put(it.key(), ThemeFormat::followDesktop(it.value(), {{colour, id}}, live));
 }
-}   // namespace
+}
 
 Stored desktopColoursOnSlots(const QJsonArray& tints, const QJsonObject& overrides, const QJsonObject& worn,
                              const QJsonObject& preset, const ThemeFormat::DesktopColour& desktop) {
@@ -494,13 +474,11 @@ Stored desktopColoursOnSlots(const QJsonArray& tints, const QJsonObject& overrid
         const QString id = t.value(QStringLiteral("id")).toString(), colour = t.value(QStringLiteral("colour")).toString();
         const bool melos = melosDesktopTint(t, {});
         if (melosDesktopTint(t, own)) made.insert(id, colour);
-        // the desktop accent a preset now gives fixed, at the same fallback, is that colour
         if (colour.startsWith(QLatin1String("systemaccent:")) && (melos || t.value(QStringLiteral("name")).toString() == ownNames.value(id))
             && given.value(id).toString() == colour.mid(13))
             t[QStringLiteral("colour")] = given.value(id);
         list.append(t);
     }
-    // a desktop role's tint the theme had and has no more, still followed
     QSet<QString> ids;
     for (const QJsonValue& v : list) ids.insert(v.toObject().value(QStringLiteral("id")).toString());
     for (auto it = overrides.begin(); it != overrides.end(); ++it) {
@@ -538,7 +516,6 @@ QJsonObject desktopColoursInPreset(QJsonObject preset, const QJsonObject& theme,
     if (given.isEmpty()) return preset;
     QSet<QString> own;
     for (const QJsonValue& v : theme.value(QStringLiteral("tints")).toArray()) own.insert(v.toObject().value(QStringLiteral("id")).toString());
-    // what a tint the theme lacks gave: a desktop colour, a shift
     QHash<QString, QString> made;
     QJsonArray shifted;
     for (auto it = given.begin(); it != given.end();) {
@@ -561,7 +538,6 @@ QJsonObject desktopColoursInPreset(QJsonObject preset, const QJsonObject& theme,
     if (made.isEmpty() && shifted.isEmpty() && given == preset.value(QStringLiteral("tints")).toObject()) return preset;
     QJsonObject refs = currentRefs(preset.value(QStringLiteral("refs")).toObject());
     QJsonArray advanced = currentAdvanced(preset.value(QStringLiteral("advanced")).toArray());
-    // a ref onto one of them at no offset: the slot holds the desktop colour
     QSet<QString> followed;
     QJsonObject set;
     QJsonArray remove;
@@ -588,7 +564,6 @@ QJsonObject desktopColoursInPreset(QJsonObject preset, const QJsonObject& theme,
     }
     for (auto it = made.begin(); it != made.end(); ++it)
         if (!followed.contains(it.key())) given.remove(it.key());
-    // a shifted one: the theme's slots holding its colour follow it
     const ThemeFormat::TintMap live = ThemeFormat::tintMap(shifted, desktop);
     for (const QJsonValue& v : shifted)
         followShifted(v.toObject(), theme.value(QStringLiteral("palette")).toObject(), live, [&](const QString& key, const QJsonValue& e) {
@@ -607,20 +582,16 @@ QJsonObject desktopColoursInPreset(QJsonObject preset, const QJsonObject& theme,
 }
 
 Drawn drawnTransparency(const QJsonObject& settings, double amount, bool effects) {
-    // effects off draws as amount 0
     if (!effects) amount = 0;
     QJsonObject op = settings.value(QStringLiteral("opacity")).toObject();
     const double level = op.value(QStringLiteral("window")).toDouble(1);
-    // the floor is 0.05, or the authored level when it is lower: amount 1 changes nothing
     const double ground = std::clamp(1 - (1 - level) * amount, std::min(0.05, level), 1.0);
-    // a scoped key ("card@home") is its role's
     const auto roleOf = [](const QString& k) { const qsizetype at = k.indexOf(QLatin1Char('@')); return at > 0 ? k.left(at) : k; };
     if (level < 1) {
         for (auto it = op.begin(); it != op.end(); ++it) {
             const QString r = roleOf(it.key());
             if (!ThemeFormat::isSurfaceRole(r) || ThemeFormat::isFloatingRole(r)) continue;
             const double o = it.value().toDouble();
-            // a ground of 0 has no ratios: amount scales each surface's see-through
             it.value() = level <= 0 ? std::clamp(1 - (1 - o) * amount, 0.0, 1.0) : std::min(1.0, o / level * ground);
         }
     }
@@ -639,4 +610,4 @@ Drawn drawnTransparency(const QJsonObject& settings, double amount, bool effects
     return d;
 }
 
-}   // namespace ThemePresets
+}

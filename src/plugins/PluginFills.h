@@ -2,9 +2,6 @@
 #include <QObject>
 #include <QVariantList>
 
-// The fills plugins ship — a .qsb of their own, drawn by StyledFill through
-// the same uniform block as styled.frag — as Theme sees them. Rebuilt from
-// the plugin list whenever it changes; additive, like BarButtons.
 class PluginFills : public QObject {
     Q_OBJECT
 public:

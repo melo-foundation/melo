@@ -4,7 +4,6 @@ import "../../src/qml"
 import "../../src/qml/components"
 import "../../src/qml/components/appearance"
 
-// The dim behind a modal is the scrim role: black at half unless the palette sets it.
 Item {
     id: root
     width: 400; height: 300

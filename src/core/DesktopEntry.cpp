@@ -1,5 +1,6 @@
 #include "DesktopEntry.h"
 #include "HostEnv.h"
+#include "Edition.h"
 
 #include <QDir>
 #include <QFile>
@@ -26,7 +27,6 @@ bool saveAs(const QString& path, const QByteArray& data) {
     return f.commit();
 }
 
-// the desktop file string escapes: \s \n \t \r \\ .
 QString unescapeString(const QString& v) {
     QString out;
     out.reserve(v.size());
@@ -44,7 +44,6 @@ QString escapeString(QString v) {
     return v.replace(u'\\', QStringLiteral("\\\\"));
 }
 
-// the first Exec argument, from a string-unescaped value, and where the rest starts
 QString takeArg(const QString& s, qsizetype& pos) {
     while (pos < s.size() && s[pos].isSpace()) ++pos;
     QString out;
@@ -74,7 +73,7 @@ QString valueOf(const QByteArray& line) {
     return QString::fromUtf8(line.mid(line.indexOf('=') + 1));
 }
 
-}   // namespace
+}
 
 DesktopEntry::DesktopEntry(const QString& appImage, QObject* parent)
     : QObject(parent), appImage_(appImage) {
@@ -86,12 +85,15 @@ QString DesktopEntry::appsDir() {
          + QStringLiteral("/applications");
 }
 
-// melo.desktop: the window's app_id and the packages' file name, so the dock groups them
-QString DesktopEntry::entryFile() { return appsDir() + QStringLiteral("/melo.desktop"); }
+QString DesktopEntry::entryFile(bool preview) {
+    return appsDir() + u'/' + meloAppName(preview) + QStringLiteral(".desktop");
+}
 
-QString DesktopEntry::iconFile() {
+QString DesktopEntry::iconName(bool preview) { return meloAppName(preview) + QStringLiteral("-appimage"); }
+
+QString DesktopEntry::iconFile(bool preview) {
     return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
-         + QStringLiteral("/icons/hicolor/512x512/apps/melo-appimage.png");
+         + QStringLiteral("/icons/hicolor/512x512/apps/") + iconName(preview) + QStringLiteral(".png");
 }
 
 QString DesktopEntry::quoteExec(const QString& path) {
@@ -124,7 +126,6 @@ bool DesktopEntry::runs(const QByteArray& entry, const QString& appImage) {
         if (!main) continue;
         if (hasKey(line, "TryExec") && canonical(unescapeString(valueOf(line))) == target) return true;
         if (!hasKey(line, "Exec")) continue;
-        // every argument: a wrapper such as env or firejail runs the AppImage second
         const QString v = unescapeString(valueOf(line));
         for (qsizetype pos = 0; pos < v.size();) {
             const QString arg = takeArg(v, pos);
@@ -149,7 +150,7 @@ QByteArray DesktopEntry::retarget(const QByteArray& entry, const QString& appIma
     return lines.join('\n');
 }
 
-QByteArray DesktopEntry::render(const QByteArray& tmpl, const QString& appImage) {
+QByteArray DesktopEntry::render(const QByteArray& tmpl, const QString& appImage, bool preview) {
     QList<QByteArray> out;
     bool main = false;
     const auto closeMain = [&out] {
@@ -162,8 +163,9 @@ QByteArray DesktopEntry::render(const QByteArray& tmpl, const QString& appImage)
             main = line.trimmed() == "[Desktop Entry]";
         }
         if (hasKey(line, "TryExec") || hasKey(line, kOwnerKey)) continue;
-        // an icon name of melo's own, so removing it never takes a package's or a hand-made melo.png
-        if (main && hasKey(line, "Icon")) { out << "Icon=melo-appimage"; continue; }
+        if (main && hasKey(line, "Icon")) { out << "Icon=" + iconName(preview).toUtf8(); continue; }
+        if (main && preview && hasKey(line, "Name")) { out << "Name=" + meloDisplayName(true).toUtf8(); continue; }
+        if (main && preview && hasKey(line, "StartupWMClass")) { out << "StartupWMClass=" + meloAppName(true).toUtf8(); continue; }
         out << line;
         if (main && hasKey(line, "Exec")) out << "TryExec=";
     }
@@ -185,7 +187,6 @@ void DesktopEntry::refresh() {
         const QByteArray e = readAll(dir.filePath(name));
         if (!ownedBy(e) && runs(e, appImage_)) { foreign = true; break; }
     }
-    // another integrator has it: melo's own would be a second entry
     if (owned && foreign) { remove(); owned = false; }
     if (owned) {
         const QByteArray moved = retarget(own, appImage_);

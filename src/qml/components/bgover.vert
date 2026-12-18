@@ -1,8 +1,5 @@
 #version 440
 
-// Where each corner of the item is in the window, from its own clip-space
-// position: the background is sampled at the window point under it, with no
-// mapping kept in step from QML.
 layout(location = 0) in vec4 qt_Vertex;
 layout(location = 1) in vec2 qt_MultiTexCoord0;
 layout(location = 0) out vec2 local;
@@ -11,9 +8,9 @@ layout(std140, binding = 0) uniform buf {
     mat4 qt_Matrix;
     float qt_Opacity;
     vec2 size;
-    vec4 radii;      // tl tr br bl, the item's corners
+    vec4 radii;
     vec2 winSize;
-    vec2 winRadii;   // the window's top and bottom corners
+    vec2 winRadii;
 };
 void main() {
     local = qt_MultiTexCoord0 * size;

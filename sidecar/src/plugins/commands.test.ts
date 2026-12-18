@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { validateCommands, commandLoadWarnings, GESTURE_IDS } from "./commands";
+import { validateCommands, GESTURE_IDS } from "./commands";
 
 describe("validateCommands", () => {
   it("empty / omitted is no commands", () => {
@@ -18,42 +18,22 @@ describe("validateCommands", () => {
     expect(r.error).toBeNull();
     expect(r.commands).toHaveLength(5);
   });
-  it("rejects unknown gesture default", () => {
+  it("loads a default as none, whatever it names, with a note", () => {
     const r = validateCommands([
-      { id: "x", label: "X", default: "playerBar.wheel" },
-    ]);
-    expect(r.error).toMatch(/unknown gesture/);
-  });
-  it("accepts a catalog gesture as an offer", () => {
-    const r = validateCommands([
-      { id: "toggleGroup", label: "G", default: "playerBar.doubleClick" },
+      { id: "a", label: "A", default: "playerBar.doubleClick" },
+      { id: "b", label: "B", default: "KeyQ" },
+      { id: "c", label: "C", default: 5 },
+      { id: "d", label: "D", default: "" },
     ]);
     expect(r.error).toBeNull();
-    expect(r.commands[0].default).toBe("playerBar.doubleClick");
-  });
-  it("commandLoadWarnings: Space loses, gesture offer does not", () => {
-    const taken = new Set(["Space"]);
-    const w = commandLoadWarnings("winamp", [
-      { id: "toggleGroup", label: "G", default: "Space" },
-      { id: "toggleMain", label: "M", default: "playerBar.doubleClick" },
-    ], taken);
-    expect(w.join(" ")).toMatch(/toggleGroup/);
-    expect(w.join(" ")).not.toMatch(/toggleMain/);
+    expect(r.commands).toEqual([{ id: "a", label: "A" }, { id: "b", label: "B" }, { id: "c", label: "C" }, { id: "d", label: "D" }]);
+    expect(r.notes).toEqual(["command a: default is not used", "command b: default is not used", "command c: default is not used"]);
   });
   it("exports the exact gesture catalog", () => {
     expect(GESTURE_IDS).toEqual([
       "playerBar.doubleClick",
       "titleBar.doubleClick",
     ]);
-  });
-  it("loads a manifest naming the retired Escape gesture with no default", () => {
-    const r = validateCommands([{ id: "toggleGroup", label: "G", default: "compact.escape" }]);
-    expect(r.error).toBeNull();
-    expect(r.commands[0].default).toBeUndefined();
-  });
-  it("keeps plugins off Q", () => {
-    const w = commandLoadWarnings("p", [{ id: "a", label: "A", default: "KeyQ" }], new Set());
-    expect(w).toHaveLength(1);
   });
   it("rejects duplicate command ids", () => {
     const r = validateCommands([

@@ -8,7 +8,7 @@ Terminal=false
 Categories=AudioVideo;Audio;Player;
 StartupWMClass=melo
 Keywords=music;audio;player;youtube;stream;playlist;
-MimeType=audio/mpeg;audio/mp4;audio/flac;audio/ogg;audio/x-vorbis+ogg;audio/x-opus+ogg;audio/x-wav;audio/webm;x-scheme-handler/melo;
+MimeType=audio/mpeg;audio/mp4;audio/flac;audio/ogg;audio/x-vorbis+ogg;audio/x-opus+ogg;audio/x-wav;audio/webm;x-scheme-handler/melo;application/x-meloplugin;
 Actions=PlayPause;Next;Previous;
 
 [Desktop Action PlayPause]

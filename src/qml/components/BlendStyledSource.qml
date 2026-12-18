@@ -1,9 +1,6 @@
 import QtQuick
 import ".."
 
-// BlendSurface's styled fill rendered to a texture for BlendRect. The item is the
-// zero-sized clip: a source only has a texture if it renders, and one that renders
-// also draws unless something clips it away.
 Item {
     required property BlendSurface bs
     readonly property alias fill: fill

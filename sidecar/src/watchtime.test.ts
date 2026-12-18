@@ -7,8 +7,6 @@ vi.mock("./innertube", () => ({ buildHeaders: async () => ({ "Content-Type": "ap
 
 afterEach(() => vi.restoreAllMocks());
 
-// A plugin track's id is not a YouTube video; it must never reach the watch
-// page or a tracking URL, where it lands unencoded.
 describe("watch-time reports", () => {
   it("accept only an 11-character video id", () => {
     expect(isVideoId("dQw4w9WgXcQ")).toBe(true);
@@ -25,8 +23,6 @@ describe("watch-time reports", () => {
   });
 });
 
-// A guest watch page walls most music ("Sign in to confirm you're not a bot")
-// and carries no playbackTracking; the player endpoint still gives it.
 describe("tracking URLs", () => {
   const walled = '<script>ytcfg.set({"visitorData":"Cgt2aXNpdG9y"});var ytInitialPlayerResponse = {"playabilityStatus":{"status":"LOGIN_REQUIRED"}};var x=1;</script>';
   const base = "https://s.youtube.com/api/stats/";
@@ -48,7 +44,6 @@ describe("tracking URLs", () => {
     });
     const cpn = await reportPlayback("ctFmqTzIAAM", 200, "none", "", "default");
     expect(Object.values(trackingUrls(cpn)).every(Boolean)).toBe(true);
-    // asked as the visitor the watch page named, the one Home is built for
     expect(player.tracking.mock.calls[0].slice(0, 2)).toEqual(["ctFmqTzIAAM", "Cgt2aXNpdG9y"]);
     const ping = urls.find((u) => u.startsWith(`${base}playback`));
     expect(ping).toBeDefined();
@@ -67,10 +62,46 @@ describe("tracking URLs", () => {
   });
 });
 
+describe("watchtime", () => {
+  it("watchtime never runs past the video's length", async () => {
+    const base = "https://s.youtube.com/api/stats/";
+    const page = '<script>var ytInitialPlayerResponse = {"videoDetails":{"lengthSeconds":"200"},"playbackTracking":{' +
+      `"videostatsPlaybackUrl":{"baseUrl":"${base}playback?docid=dQw4w9WgXcQ"},` +
+      `"videostatsWatchtimeUrl":{"baseUrl":"${base}watchtime?docid=dQw4w9WgXcQ"}}};var x=1;</script>`;
+    const urls: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (u) => {
+      urls.push(String(u));
+      return new Response(String(u).includes("/watch?") ? page : "");
+    });
+    const cpn = await reportPlayback("dQw4w9WgXcQ", 230, "none", "", "default");
+    await reportWatchtime("dQw4w9WgXcQ", cpn, 190, 230, 230, "none", "", "default");
+    const ping = new URL(urls.find((u) => u.startsWith(`${base}watchtime`))!).searchParams;
+    expect(ping.get("len")).toBe("200");
+    expect(ping.get("et")).toBe("200");
+    expect(ping.get("cmt")).toBe("200");
+    urls.length = 0;
+    await reportWatchtime("dQw4w9WgXcQ", "nocpn", 190, 230, 200, "none", "", "default");
+    expect(new URL(urls[0]).searchParams.get("et")).toBe("200");
+  });
+});
+
 describe("player reports", () => {
   const page = '<script>var ytInitialPlayerResponse = {"videoDetails":{"lengthSeconds":"200"},"playbackTracking":{' +
     '"videostatsPlaybackUrl":{"baseUrl":"https://s.youtube.com/api/stats/playback?docid=dQw4w9WgXcQ"},' +
     '"videostatsWatchtimeUrl":{"baseUrl":"https://s.youtube.com/api/stats/watchtime?docid=dQw4w9WgXcQ"}}};var x=1;</script>';
+
+  it("no ping starts at or past the video's end", async () => {
+    const urls: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (u) => {
+      urls.push(String(u));
+      return new Response(String(u).includes("/watch?") ? page : "");
+    });
+    const cpn = await reportPlayback("dQw4w9WgXcQ", 230, "none", "", "default");
+    urls.length = 0;
+    await reportWatchtime("dQw4w9WgXcQ", cpn, 200, 230, 230, "none", "", "default");
+    await reportWatchtime("dQw4w9WgXcQ", "nocpn", 210, 230, 200, "none", "", "default");
+    expect(urls).toEqual([]);
+  });
 
   it("send nothing while Send plays to YouTube is Off", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (u) => new Response(String(u).includes("/watch?") ? page : ""));

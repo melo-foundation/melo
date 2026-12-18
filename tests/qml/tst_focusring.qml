@@ -4,10 +4,6 @@ import "../../src/qml"
 import "../../src/qml/components"
 import "../../src/qml/components/focusring.js" as FocusRings
 
-// The focus ring: none built while `focusRing` is unset; set, a ring round the
-// focused control, focusRingOffset outside it and focusRingWidth wide, on
-// keyboard focus only (or any focus for a field); the hard-coded rings give way.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_focusring.qml
 Item {
     id: top
     width: 600; height: 300
@@ -60,7 +56,7 @@ Item {
         function control(name) { return find(col, name) }
         function ringHost(name) {
             const c = control(name)
-            return name === "slider" ? find(c, "sliderKnob") : name === "select" ? find(c, "selFace") : c
+            return name === "slider" ? find(c, "sliderKnob") : c
         }
         function focusOn(name) {
             if (name === "icon") control("icon").focused = true
@@ -89,11 +85,23 @@ Item {
             compare(ring.borderWidth, 2)
             compare(ring.borderRole, "focusRing")
             const host = ringHost(d.name)
-            // offset 1 outside, 2 wide: 3 a side
             const boxW = d.name === "icon" ? control("icon").width : d.name === "toggle" && control("toggle").box ? find(host, "checkBoxFace").width : host.width
             compare(ring.width, boxW + 6)
-            const r = d.name === "icon" ? find(control("icon"), "iconFace").radius : d.name === "toggle" && control("toggle").box ? find(host, "checkBoxFace").radius : host.radius
+            const r = d.name === "icon" ? find(control("icon"), "iconFace").radius : d.name === "toggle" && control("toggle").box ? find(host, "checkBoxFace").radius
+                    : d.name === "select" ? find(host, "selFace").radius : host.radius
             compare(ring.radius, Math.max(0, r + 3))
+        }
+
+        function test_word_select_rings_its_head() {
+            setRing()
+            Theme.ts.selects = "word"; Theme.tsChanged(); wait(10)
+            focusOn("select")
+            const ring = find(control("select"), "focusRing")
+            verify(ring !== null)
+            ring.modality = null
+            verify(ring.visible)
+            compare(ring.width, control("select").width + 6)
+            compare(ring.radius, 3)
         }
 
         function test_width_and_offset_move_the_ring() {
@@ -111,6 +119,30 @@ Item {
             Theme.ts.focusRingWidth = "x"; delete Theme.ts.focusRingOffset; Theme.tsChanged(); wait(10)
             compare(Theme.focusRingWidth, 2)
             compare(Theme.focusRingOffset, 1)
+        }
+
+        function test_radius_squares_the_ring() {
+            setRing()
+            focusOn("push")
+            const ring = ringOf("push"), b = control("push")
+            ring.modality = null
+            compare(Theme.focusRingRadius, -1)
+            compare(ring.radius, Math.max(0, b.radius + 3))
+            Theme.ts.focusRingRadius = 0; Theme.tsChanged(); wait(10)
+            compare(ring.radius, 0)
+            Theme.ts.focusRingRadius = 5; Theme.tsChanged(); wait(10)
+            compare(ring.radius, 5)
+            Theme.ts.focusRingRadius = 99; Theme.tsChanged(); wait(10)
+            compare(Theme.focusRingRadius, 24)
+            Theme.ts.focusRingRadius = -1; Theme.tsChanged(); wait(10)
+            compare(ring.radius, Math.max(0, b.radius + 3))
+            for (const n of ["toggle", "select", "tab", "icon"]) {
+                Theme.ts.focusRingRadius = 0; Theme.tsChanged()
+                focusOn(n); wait(10)
+                const r = find(control(n), "focusRing")
+                verify(r !== null, n)
+                compare(r.radius, 0, n)
+            }
         }
 
         function test_mouse_focus_hides_it_a_field_shows_it() {
@@ -142,7 +174,6 @@ Item {
             verify(!ring.visible, "unset")
         }
 
-        // a click focuses the slider: nothing is built until the keyboard brings focus
         function test_a_press_builds_nothing() {
             setRing()
             FocusRings.setModality(mouseFirst)
@@ -158,7 +189,6 @@ Item {
             verify(ring.visible)
         }
 
-        // the slider's own knob ring stays while the theme sets none, and gives way to the theme's
         function test_the_slider_ring_gives_way() {
             const knob = find(control("slider"), "sliderKnob")
             let own = null

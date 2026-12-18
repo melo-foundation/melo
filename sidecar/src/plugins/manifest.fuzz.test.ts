@@ -1,30 +1,28 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import fc from "fast-check";
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync, readFileSync } from "fs";
-import { tmpdir } from "os";
+import { writeFileSync, mkdirSync, rmSync, readFileSync } from "fs";
 import { join, resolve, sep } from "path";
 import { loadPluginDir } from "./manifest";
 import { INTERCEPT_ACTIONS } from "./permissions";
+import { tempDir } from "../test-temp";
 
-// Property runs over plugin manifests: the shipped skin plugin's manifest with
-// fields replaced by any JSON value, hostile ones included. FC_RUNS raises the count.
 const RUNS = Number(process.env.FC_RUNS ?? 300);
 
 let root: string, dir: string;
 const base = JSON.parse(readFileSync(join(__dirname, "..", "..", "..", "tests", "fixtures", "skin-plugin", "manifest.json"), "utf8"));
 beforeAll(() => {
-  root = mkdtempSync(join(tmpdir(), "melo-plugfuzz-"));
+  root = tempDir("melo-plugfuzz-");
   dir = join(root, "plugin");
   mkdirSync(join(dir, "ui"), { recursive: true });
   for (const f of ["ui/window.qml", "ui/icon.png", "ui/Vis.qml", "ui/fill.qsb", "main.js"]) writeFileSync(join(dir, f), "");
 });
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-// JSON that turns into an object String() and template literals cannot print
 export const hostile = fc.constantFrom<unknown>(
   { toString: 1 }, { toString: {}, valueOf: 1 }, { valueOf: [] , toString: null }, null, [], [[]], {},
   "__proto__", "constructor", "../..", "/etc/passwd", "..\\..", "ui/../../x", "", " ", "a".repeat(300),
-  0, -1, 1.5, 2147483647, 2147483648, 1e300, -0, 16384, 16385, true);
+  "url", "source", "http://192.168.1.50:8096", "file:///etc/passwd", "javascript:alert(1)", "http://user:pass@host/",
+  0, -1, 1.5, 2147483647, 2147483648, 1e300, -0, 16384, 16385, true, false);
 export const anyValue = fc.oneof(fc.jsonValue({ maxDepth: 3 }), hostile, hostile);
 
 type Path = (string | number)[];
@@ -41,11 +39,13 @@ const PATHS: Path[] = [
   ["ui", "slots"], ["ui", "slots", "visualizer"], ["ui", "fills"], ["ui", "fills", 0],
   ["ui", "snap"], ["ui", "snap", "distance"],
   ["settings"], ["settings", 0], ["settings", 0, "key"], ["settings", 0, "type"], ["settings", 0, "label"],
-  ["settings", 0, "dir"], ["settings", 0, "extensions"], ["settings", 2, "options"], ["settings", 2, "options", 0],
-  ["settings", 1, "from"], ["settings", 4, "placeholder"],
+  ["settings", 0, "default"], ["settings", 0, "dir"], ["settings", 0, "extensions"], ["settings", 2, "options"], ["settings", 2, "options", 0],
+  ["settings", 1, "from"], ["settings", 4, "placeholder"], ["settings", 4, "type"], ["settings", 4, "default"],
+  ["source"], ["source", "download"], ["source", "video"],
   ["permissions"], ["permissions", "intercept"], ["permissions", "intercept", 0], ["permissions", "network"],
   ["permissions", "network", 0], ["permissions", "browserStorage"], ["permissions", "rawNetwork"],
   ["commands"], ["commands", 0], ["commands", 0, "id"], ["commands", 0, "label"], ["commands", 0, "default"],
+  ["minMelo"], ["homepage"], ["license"], ["icon"], ["sources"], ["sources", "kind"], ["settings", 0, "connect"],
 ];
 
 function setAt(obj: any, path: Path, value: unknown): any {
@@ -93,7 +93,22 @@ describe("plugin manifest, any input", () => {
       for (const a of man.permissions?.intercept ?? []) expect(INTERCEPT_ACTIONS).toContain(a);
       for (const s of man.settings)
         if (s.type === "file") expect(s.dir!.split(/[\\/]/)).not.toContain("..");
+      for (const s of man.settings)
+        if (s.type === "url" && s.default !== undefined && s.default !== "") {
+          const u = new URL(String(s.default));
+          expect(["http:", "https:"]).toContain(u.protocol);
+          expect(u.username).toBe("");
+          expect(u.password).toBe("");
+        }
+      if (man.source !== undefined) {
+        expect(man.capabilities).toContain("source");
+        if (man.source.download !== undefined) expect(typeof man.source.download).toBe("boolean");
+        if (man.source.video !== undefined) expect(typeof man.source.video).toBe("boolean");
+      }
       for (const s of man.settings) expect(typeof s.label).toBe("string");
+      if (man.homepage !== undefined) expect(new URL(man.homepage).protocol).toBe("https:");
+      if (man.icon !== undefined) expect(inside(man.icon)).toBe(true);
+      if (man.author !== undefined) expect(typeof man.author).toBe("string");
     }), { numRuns: RUNS });
   }, 600_000);
 });

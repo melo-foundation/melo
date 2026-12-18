@@ -2,16 +2,12 @@ import QtQuick
 import ".."
 import "../.."
 
-// One style's picture: only the part of melo that style changes, in the
-// theme being baked (the worn theme with the style on it), at the size the
-// list shows it. Runs in PreviewBaker's engine only; the player bar kinds lay
-// the bar out at barW and scale it to the picture's width.
 Item {
     id: sd
     objectName: "styleDetail"
     property string kind: ""
     width: 200; height: 84
-    Component.onCompleted: Theme.held = true   // still frames
+    Component.onCompleted: Theme.held = true
     function settle() { const b = barLoader.item as PlayerBar; if (b) b.finishShown() }
     readonly property bool barKind: kind === "player" || kind === "layout"
     readonly property real barW: 720
@@ -29,7 +25,6 @@ Item {
         return Object.assign({}, b, { opacity: 1, options: o })
     }
 
-    // the desk under a see-through surface: busy, so opacity reads
     Item {
         id: desk
         anchors.fill: parent
@@ -54,7 +49,6 @@ Item {
         }
     }
 
-    // ---- background: the background itself, filling the picture ----
     Loader {
         anchors.fill: parent
         active: sd.kind === "background"
@@ -63,14 +57,11 @@ Item {
             Loader {
                 anchors.fill: parent
                 source: "../BackgroundLayer.qml"
-                // at full strength, so each type reads at this size; stars and
-                // dots unshrunk, fewer, their lines shorter
                 onLoaded: { item.hold = true; item.stored = Qt.binding(() => sd.legible(Theme.background)) }
             }
         }
     }
 
-    // ---- window: a corner with its title bar and border ----
     Loader {
         anchors.fill: parent
         active: sd.kind === "window"
@@ -113,7 +104,6 @@ Item {
         }
     }
 
-    // ---- font weight: a title and a line of text ----
     Loader {
         anchors.fill: parent
         active: sd.kind === "type"
@@ -132,7 +122,6 @@ Item {
         }
     }
 
-    // ---- controls: tabs, chips, a button, a toggle and a slider ----
     Loader {
         anchors.fill: parent
         active: sd.kind === "controls"
@@ -180,7 +169,6 @@ Item {
         }
     }
 
-    // ---- size: a cluster of rows and controls at that size ----
     Loader {
         anchors.fill: parent
         active: sd.kind === "size"
@@ -209,7 +197,6 @@ Item {
         }
     }
 
-    // ---- behaviour: the window as it is in front, then as it fades ----
     Loader {
         anchors.fill: parent
         active: sd.kind === "behaviour"
@@ -235,7 +222,6 @@ Item {
         }
     }
 
-    // ---- player and bar layouts: the bar at full width ----
     Loader {
         id: barLoader
         active: sd.barKind

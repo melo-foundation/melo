@@ -2,15 +2,12 @@ import QtQuick
 import ".."
 import "../.."
 
-// Window › the frame's bands, outermost first: each a width and its own
-// colour or a border role (theme-format.md windowFrame; at most 8).
 Column {
     id: br
     width: parent ? parent.width : 300
     property var menu: null
     property var hostWindow: null
-    property var picker: null          // ColorPicker
-    // what the rows read and where they write; tests swap them
+    property var picker: null
     property var settings: typeof ThemeBackend !== "undefined" ? ThemeBackend.authoredSettings : ({})
     property var theirs: (br.settings, typeof ThemeBackend !== "undefined" ? ThemeBackend.themeValue("windowFrame") : undefined)
     property var writer: (k, v) => AppearanceDraft.setKey(k, v)
@@ -19,7 +16,6 @@ Column {
     readonly property int most: 8
     readonly property var frame: br.settings && br.settings.windowFrame && typeof br.settings.windowFrame === "object"
                                  ? br.settings.windowFrame : ({})
-    // a band's colour is an entry (a fill, or {colour, tint}), kept as it is
     readonly property var bands: {
         const bs = br.frame.bands, out = []
         if (bs) for (let i = 0; i < bs.length; ++i) {
@@ -37,7 +33,6 @@ Column {
         for (const r of br.roles) if (r.k === k) return r.l
         return k
     }
-    // a copy to change: the bands property is the binding's own array
     function copy() { return JSON.parse(JSON.stringify(br.bands)) }
     function write(list) {
         const o = JSON.parse(JSON.stringify(br.frame))

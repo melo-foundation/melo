@@ -1,0 +1,583 @@
+{
+ "version": "Navidrome 0.65.0 (b2debbb3)",
+ "query": "Light",
+ "artistId": "1awwKwjlbimuI04Jg6rvs6",
+ "albumId": "49nj76Dx4pzg7ADCpLKjee",
+ "calls": [
+  {
+   "path": "/rest/search3",
+   "query": {
+    "query": "Light",
+    "songCount": "50",
+    "songOffset": "0",
+    "artistCount": "0",
+    "albumCount": "0"
+   },
+   "body": {
+    "subsonic-response": {
+     "status": "ok",
+     "version": "1.16.1",
+     "type": "navidrome",
+     "serverVersion": "0.65.0 (b2debbb3)",
+     "openSubsonic": true,
+     "searchResult3": {
+      "song": [
+       {
+        "id": "6E7mHE6JVJGNui7nicst6w",
+        "parent": "49nj76Dx4pzg7ADCpLKjee",
+        "isDir": false,
+        "title": "First Light",
+        "album": "Harness",
+        "artist": "Melo Test Band",
+        "track": 1,
+        "year": 2026,
+        "genre": "Test",
+        "coverArt": "mf-6E7mHE6JVJGNui7nicst6w",
+        "size": 3029890,
+        "contentType": "audio/flac",
+        "suffix": "flac",
+        "duration": 40,
+        "bitRate": 604,
+        "path": "Melo Test Band/Harness/01 - First Light.flac",
+        "created": "2026-12-10T15:57:56.204223508Z",
+        "albumId": "49nj76Dx4pzg7ADCpLKjee",
+        "artistId": "1awwKwjlbimuI04Jg6rvs6",
+        "type": "music",
+        "bpm": 0,
+        "comment": "",
+        "sortName": "first light",
+        "mediaType": "song",
+        "musicBrainzId": "8f3471b5-7e6a-48da-86a9-c1c07a0f47ae",
+        "isrc": [
+         "XXA012600001"
+        ],
+        "genres": [
+         {
+          "name": "Test"
+         }
+        ],
+        "replayGain": {
+         "trackGain": -4,
+         "albumGain": -0.4,
+         "trackPeak": 0.691831,
+         "albumPeak": 0.691831
+        },
+        "channelCount": 2,
+        "samplingRate": 44100,
+        "bitDepth": 16,
+        "moods": [],
+        "artists": [
+         {
+          "id": "1awwKwjlbimuI04Jg6rvs6",
+          "name": "Melo Test Band"
+         }
+        ],
+        "displayArtist": "Melo Test Band",
+        "albumArtists": [
+         {
+          "id": "1awwKwjlbimuI04Jg6rvs6",
+          "name": "Melo Test Band"
+         }
+        ],
+        "displayAlbumArtist": "Melo Test Band",
+        "contributors": [],
+        "displayComposer": "",
+        "explicitStatus": "",
+        "groupings": [],
+        "works": [],
+        "movements": []
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "path": "/rest/getArtist",
+   "query": {
+    "id": "1awwKwjlbimuI04Jg6rvs6"
+   },
+   "body": {
+    "subsonic-response": {
+     "status": "ok",
+     "version": "1.16.1",
+     "type": "navidrome",
+     "serverVersion": "0.65.0 (b2debbb3)",
+     "openSubsonic": true,
+     "artist": {
+      "id": "1awwKwjlbimuI04Jg6rvs6",
+      "name": "Melo Test Band",
+      "albumCount": 2,
+      "musicBrainzId": "",
+      "sortName": "melo test band",
+      "roles": [
+       "maincredit",
+       "albumartist",
+       "artist"
+      ],
+      "album": [
+       {
+        "id": "49nj76Dx4pzg7ADCpLKjee",
+        "name": "Harness",
+        "artist": "Melo Test Band",
+        "artistId": "1awwKwjlbimuI04Jg6rvs6",
+        "coverArt": "al-49nj76Dx4pzg7ADCpLKjee_3baff3222a797642",
+        "songCount": 5,
+        "duration": 200,
+        "created": "2026-12-10T15:57:56.19333613Z",
+        "year": 2026,
+        "genre": "Test",
+        "userRating": 0,
+        "genres": [
+         {
+          "name": "Test"
+         }
+        ],
+        "musicBrainzId": "",
+        "isCompilation": false,
+        "sortName": "harness",
+        "discTitles": [],
+        "originalReleaseDate": {},
+        "releaseDate": {},
+        "releaseTypes": [],
+        "recordLabels": [],
+        "moods": [],
+        "artists": [
+         {
+          "id": "1awwKwjlbimuI04Jg6rvs6",
+          "name": "Melo Test Band"
+         }
+        ],
+        "displayArtist": "Melo Test Band",
+        "explicitStatus": "",
+        "version": ""
+       },
+       {
+        "id": "701H0UA8uoCmTBkcSpGdGK",
+        "name": "Odd Formats",
+        "artist": "Melo Test Band",
+        "artistId": "1awwKwjlbimuI04Jg6rvs6",
+        "songCount": 1,
+        "duration": 40,
+        "created": "2026-12-10T15:57:56.211013178Z",
+        "year": 2026,
+        "genre": "Test",
+        "userRating": 0,
+        "genres": [
+         {
+          "name": "Test"
+         }
+        ],
+        "musicBrainzId": "",
+        "isCompilation": false,
+        "sortName": "odd formats",
+        "discTitles": [],
+        "originalReleaseDate": {},
+        "releaseDate": {},
+        "releaseTypes": [],
+        "recordLabels": [],
+        "moods": [],
+        "artists": [
+         {
+          "id": "1awwKwjlbimuI04Jg6rvs6",
+          "name": "Melo Test Band"
+         }
+        ],
+        "displayArtist": "Melo Test Band",
+        "explicitStatus": "",
+        "version": ""
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "path": "/rest/getArtistInfo2",
+   "query": {
+    "id": "1awwKwjlbimuI04Jg6rvs6"
+   },
+   "body": {
+    "subsonic-response": {
+     "status": "ok",
+     "version": "1.16.1",
+     "type": "navidrome",
+     "serverVersion": "0.65.0 (b2debbb3)",
+     "openSubsonic": true,
+     "artistInfo2": {}
+    }
+   }
+  },
+  {
+   "path": "/rest/getTopSongs",
+   "query": {
+    "artist": "Melo Test Band",
+    "count": "20"
+   },
+   "body": {
+    "subsonic-response": {
+     "status": "ok",
+     "version": "1.16.1",
+     "type": "navidrome",
+     "serverVersion": "0.65.0 (b2debbb3)",
+     "openSubsonic": true,
+     "topSongs": {}
+    }
+   }
+  },
+  {
+   "path": "/rest/getAlbum",
+   "query": {
+    "id": "49nj76Dx4pzg7ADCpLKjee"
+   },
+   "body": {
+    "subsonic-response": {
+     "status": "ok",
+     "version": "1.16.1",
+     "type": "navidrome",
+     "serverVersion": "0.65.0 (b2debbb3)",
+     "openSubsonic": true,
+     "album": {
+      "id": "49nj76Dx4pzg7ADCpLKjee",
+      "name": "Harness",
+      "artist": "Melo Test Band",
+      "artistId": "1awwKwjlbimuI04Jg6rvs6",
+      "coverArt": "al-49nj76Dx4pzg7ADCpLKjee_3baff3222a797642",
+      "songCount": 5,
+      "duration": 200,
+      "created": "2026-12-10T15:57:56.19333613Z",
+      "year": 2026,
+      "genre": "Test",
+      "userRating": 0,
+      "genres": [
+       {
+        "name": "Test"
+       }
+      ],
+      "musicBrainzId": "",
+      "isCompilation": false,
+      "sortName": "harness",
+      "discTitles": [],
+      "originalReleaseDate": {},
+      "releaseDate": {},
+      "releaseTypes": [],
+      "recordLabels": [],
+      "moods": [],
+      "artists": [
+       {
+        "id": "1awwKwjlbimuI04Jg6rvs6",
+        "name": "Melo Test Band"
+       }
+      ],
+      "displayArtist": "Melo Test Band",
+      "explicitStatus": "",
+      "version": "",
+      "song": [
+       {
+        "id": "6E7mHE6JVJGNui7nicst6w",
+        "parent": "49nj76Dx4pzg7ADCpLKjee",
+        "isDir": false,
+        "title": "First Light",
+        "album": "Harness",
+        "artist": "Melo Test Band",
+        "track": 1,
+        "year": 2026,
+        "genre": "Test",
+        "coverArt": "mf-6E7mHE6JVJGNui7nicst6w",
+        "size": 3029890,
+        "contentType": "audio/flac",
+        "suffix": "flac",
+        "duration": 40,
+        "bitRate": 604,
+        "path": "Melo Test Band/Harness/01 - First Light.flac",
+        "created": "2026-12-10T15:57:56.204223508Z",
+        "albumId": "49nj76Dx4pzg7ADCpLKjee",
+        "artistId": "1awwKwjlbimuI04Jg6rvs6",
+        "type": "music",
+        "bpm": 0,
+        "comment": "",
+        "sortName": "first light",
+        "mediaType": "song",
+        "musicBrainzId": "8f3471b5-7e6a-48da-86a9-c1c07a0f47ae",
+        "isrc": [
+         "XXA012600001"
+        ],
+        "genres": [
+         {
+          "name": "Test"
+         }
+        ],
+        "replayGain": {
+         "trackGain": -4,
+         "albumGain": -0.4,
+         "trackPeak": 0.691831,
+         "albumPeak": 0.691831
+        },
+        "channelCount": 2,
+        "samplingRate": 44100,
+        "bitDepth": 16,
+        "moods": [],
+        "artists": [
+         {
+          "id": "1awwKwjlbimuI04Jg6rvs6",
+          "name": "Melo Test Band"
+         }
+        ],
+        "displayArtist": "Melo Test Band",
+        "albumArtists": [
+         {
+          "id": "1awwKwjlbimuI04Jg6rvs6",
+          "name": "Melo Test Band"
+         }
+        ],
+        "displayAlbumArtist": "Melo Test Band",
+        "contributors": [],
+        "displayComposer": "",
+        "explicitStatus": "",
+        "groupings": [],
+        "works": [],
+        "movements": []
+       },
+       {
+        "id": "0iwBxwBpQskZ0yIzNVCLsM",
+        "parent": "49nj76Dx4pzg7ADCpLKjee",
+        "isDir": false,
+        "title": "Copper Wire",
+        "album": "Harness",
+        "artist": "Melo Test Band",
+        "track": 2,
+        "coverArt": "mf-0iwBxwBpQskZ0yIzNVCLsM",
+        "size": 1606572,
+        "contentType": "audio/mpeg",
+        "suffix": "mp3",
+        "duration": 40,
+        "bitRate": 320,
+        "path": "Melo Test Band/Harness/02 - Copper Wire.mp3",
+        "created": "2026-12-10T15:57:56.206588939Z",
+        "albumId": "49nj76Dx4pzg7ADCpLKjee",
+        "artistId": "1awwKwjlbimuI04Jg6rvs6",
+        "type": "music",
+        "bpm": 0,
+        "comment": "",
+        "sortName": "copper wire",
+        "mediaType": "song",
+        "musicBrainzId": "",
+        "isrc": [],
+        "genres": [],
+        "replayGain": {
+         "trackGain": 2.1,
+         "albumGain": -0.4,
+         "trackPeak": 0.323594,
+         "albumPeak": 0.691831
+        },
+        "channelCount": 2,
+        "samplingRate": 44100,
+        "bitDepth": 0,
+        "moods": [],
+        "artists": [
+         {
+          "id": "1awwKwjlbimuI04Jg6rvs6",
+          "name": "Melo Test Band"
+         }
+        ],
+        "displayArtist": "Melo Test Band",
+        "albumArtists": [
+         {
+          "id": "1awwKwjlbimuI04Jg6rvs6",
+          "name": "Melo Test Band"
+         }
+        ],
+        "displayAlbumArtist": "Melo Test Band",
+        "contributors": [],
+        "displayComposer": "",
+        "explicitStatus": "",
+        "groupings": [],
+        "works": [],
+        "movements": []
+       },
+       {
+        "id": "2cYZS1eBWnYBeVFl9WR2T0",
+        "parent": "49nj76Dx4pzg7ADCpLKjee",
+        "isDir": false,
+        "title": "Paper Kite",
+        "album": "Harness",
+        "artist": "Melo Test Band",
+        "track": 3,
+        "year": 2026,
+        "coverArt": "mf-2cYZS1eBWnYBeVFl9WR2T0",
+        "size": 1303433,
+        "contentType": "audio/mp4",
+        "suffix": "m4a",
+        "duration": 40,
+        "bitRate": 258,
+        "path": "Melo Test Band/Harness/03 - Paper Kite.m4a",
+        "created": "2026-12-10T15:57:56.19680719Z",
+        "albumId": "49nj76Dx4pzg7ADCpLKjee",
+        "artistId": "1awwKwjlbimuI04Jg6rvs6",
+        "type": "music",
+        "bpm": 0,
+        "comment": "",
+        "sortName": "paper kite",
+        "mediaType": "song",
+        "musicBrainzId": "",
+        "isrc": [],
+        "genres": [],
+        "replayGain": {
+         "trackGain": -0.8,
+         "albumGain": -0.4,
+         "trackPeak": 0.47863,
+         "albumPeak": 0.691831
+        },
+        "channelCount": 2,
+        "samplingRate": 48000,
+        "bitDepth": 16,
+        "moods": [],
+        "artists": [
+         {
+          "id": "1awwKwjlbimuI04Jg6rvs6",
+          "name": "Melo Test Band"
+         }
+        ],
+        "displayArtist": "Melo Test Band",
+        "albumArtists": [
+         {
+          "id": "1awwKwjlbimuI04Jg6rvs6",
+          "name": "Melo Test Band"
+         }
+        ],
+        "displayAlbumArtist": "Melo Test Band",
+        "contributors": [],
+        "displayComposer": "",
+        "explicitStatus": "",
+        "groupings": [],
+        "works": [],
+        "movements": []
+       },
+       {
+        "id": "2KMAEecObtjVMLYqZVwkro",
+        "parent": "49nj76Dx4pzg7ADCpLKjee",
+        "isDir": false,
+        "title": "Low Tide",
+        "album": "Harness",
+        "artist": "Melo Test Band",
+        "track": 4,
+        "year": 2026,
+        "genre": "Test",
+        "coverArt": "al-49nj76Dx4pzg7ADCpLKjee_3baff3222a797642",
+        "size": 439905,
+        "contentType": "audio/ogg",
+        "suffix": "opus",
+        "duration": 40,
+        "bitRate": 88,
+        "path": "Melo Test Band/Harness/04 - Low Tide.opus",
+        "created": "2026-12-10T15:57:56.19935436Z",
+        "albumId": "49nj76Dx4pzg7ADCpLKjee",
+        "artistId": "1awwKwjlbimuI04Jg6rvs6",
+        "type": "music",
+        "bpm": 0,
+        "comment": "",
+        "sortName": "low tide",
+        "mediaType": "song",
+        "musicBrainzId": "",
+        "isrc": [],
+        "genres": [
+         {
+          "name": "Test"
+         }
+        ],
+        "replayGain": {
+         "trackGain": 5.2,
+         "albumGain": -0.4,
+         "trackPeak": 0.245471,
+         "albumPeak": 0.691831
+        },
+        "channelCount": 2,
+        "samplingRate": 48000,
+        "bitDepth": 0,
+        "moods": [],
+        "artists": [
+         {
+          "id": "1awwKwjlbimuI04Jg6rvs6",
+          "name": "Melo Test Band"
+         }
+        ],
+        "displayArtist": "Melo Test Band",
+        "albumArtists": [
+         {
+          "id": "1awwKwjlbimuI04Jg6rvs6",
+          "name": "Melo Test Band"
+         }
+        ],
+        "displayAlbumArtist": "Melo Test Band",
+        "contributors": [],
+        "displayComposer": "",
+        "explicitStatus": "",
+        "groupings": [],
+        "works": [],
+        "movements": []
+       },
+       {
+        "id": "6XWiXntdJGi1q6b7feLdY0",
+        "parent": "49nj76Dx4pzg7ADCpLKjee",
+        "isDir": false,
+        "title": "Glass Harp",
+        "album": "Harness",
+        "artist": "Melo Test Band",
+        "track": 5,
+        "year": 2026,
+        "coverArt": "mf-6XWiXntdJGi1q6b7feLdY0",
+        "size": 2847631,
+        "contentType": "audio/mp4",
+        "suffix": "m4a",
+        "duration": 40,
+        "bitRate": 1411,
+        "path": "Melo Test Band/Harness/05 - Glass Harp.m4a",
+        "created": "2026-12-10T15:57:56.201664787Z",
+        "albumId": "49nj76Dx4pzg7ADCpLKjee",
+        "artistId": "1awwKwjlbimuI04Jg6rvs6",
+        "type": "music",
+        "bpm": 0,
+        "comment": "",
+        "sortName": "glass harp",
+        "mediaType": "song",
+        "musicBrainzId": "",
+        "isrc": [],
+        "genres": [],
+        "replayGain": {
+         "trackGain": 1,
+         "albumGain": -0.4,
+         "trackPeak": 0.371535,
+         "albumPeak": 0.691831
+        },
+        "channelCount": 2,
+        "samplingRate": 44100,
+        "bitDepth": 16,
+        "moods": [],
+        "artists": [
+         {
+          "id": "1awwKwjlbimuI04Jg6rvs6",
+          "name": "Melo Test Band"
+         }
+        ],
+        "displayArtist": "Melo Test Band",
+        "albumArtists": [
+         {
+          "id": "1awwKwjlbimuI04Jg6rvs6",
+          "name": "Melo Test Band"
+         }
+        ],
+        "displayAlbumArtist": "Melo Test Band",
+        "contributors": [],
+        "displayComposer": "",
+        "explicitStatus": "",
+        "groupings": [],
+        "works": [],
+        "movements": []
+       }
+      ]
+     }
+    }
+   }
+  }
+ ]
+}

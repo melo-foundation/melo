@@ -1,0 +1,86 @@
+--- a/sys/wasapi2/gstwasapi2rbuf.cpp
++++ b/sys/wasapi2/gstwasapi2rbuf.cpp
+@@ -1419,6 +1419,8 @@
+   std::atomic<float> volume = { 1.0 };
+   std::atomic<bool> mute = { false };
+   std::atomic<bool> allow_dummy = { false };
++  /* the open device plays in exclusive mode, in the format it is handed */
++  std::atomic<bool> exclusive_active = { false };
+ 
+   bool is_first = true;
+   gint segoffset = 0;
+@@ -3103,8 +3105,15 @@
+         lk.lock ();
+       }
+     }
++
++    /* exclusive falls back to shared, converts or discards frames without saying so */
++    priv->exclusive_active = priv->ctx && priv->ctx->init_done &&
++        priv->ctx->is_exclusive && !priv->ctx->conv &&
++        !priv->ctx->error_posted && !priv->fallback_timer_armed;
+   }
+ 
++  priv->exclusive_active = false;
++
+   gst_wasapi2_free_wfx (default_format);
+   gst_clear_caps (&default_caps);
+   priv->ctx = nullptr;
+@@ -3241,6 +3250,14 @@
+   return (gdouble) priv->volume.load ();
+ }
+ 
++gboolean
++gst_wasapi2_rbuf_get_exclusive_active (GstWasapi2Rbuf * rbuf)
++{
++  auto priv = rbuf->priv;
++
++  return priv->exclusive_active.load () ? TRUE : FALSE;
++}
++
+ void
+ gst_wasapi2_rbuf_set_device_mute_monitoring (GstWasapi2Rbuf * rbuf,
+     gboolean value)
+--- a/sys/wasapi2/gstwasapi2rbuf.h
++++ b/sys/wasapi2/gstwasapi2rbuf.h
+@@ -53,6 +53,8 @@
+ 
+ gdouble          gst_wasapi2_rbuf_get_volume (GstWasapi2Rbuf * rbuf);
+ 
++gboolean         gst_wasapi2_rbuf_get_exclusive_active (GstWasapi2Rbuf * rbuf);
++
+ void             gst_wasapi2_rbuf_set_device_mute_monitoring (GstWasapi2Rbuf * rbuf,
+                                                               gboolean value);
+ 
+--- a/sys/wasapi2/gstwasapi2sink.cpp
++++ b/sys/wasapi2/gstwasapi2sink.cpp
+@@ -73,6 +73,7 @@
+   PROP_DISPATCHER,
+   PROP_CONTINUE_ON_ERROR,
+   PROP_EXCLUSIVE,
++  PROP_EXCLUSIVE_ACTIVE,
+ };
+ 
+ /* *INDENT-OFF* */
+@@ -203,6 +204,11 @@
+           DEFAULT_EXCLUSIVE,
+           (GParamFlags) (G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS)));
+ 
++  g_object_class_install_property (gobject_class, PROP_EXCLUSIVE_ACTIVE,
++      g_param_spec_boolean ("exclusive-active", "Exclusive Active",
++          "The open device plays in exclusive mode without conversion",
++          FALSE, (GParamFlags) (G_PARAM_READABLE | G_PARAM_STATIC_STRINGS)));
++
+   gst_element_class_add_static_pad_template (element_class, &sink_template);
+   gst_element_class_set_static_metadata (element_class, "Wasapi2Sink",
+       "Sink/Audio/Hardware",
+@@ -364,6 +370,10 @@
+     case PROP_EXCLUSIVE:
+       g_value_set_boolean (value, priv->exclusive);
+       break;
++    case PROP_EXCLUSIVE_ACTIVE:
++      g_value_set_boolean (value,
++          gst_wasapi2_rbuf_get_exclusive_active (priv->rbuf));
++      break;
+     default:
+       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+       break;

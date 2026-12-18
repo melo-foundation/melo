@@ -2,7 +2,6 @@ import QtQuick
 import ".."
 import "../.."
 
-// The facts as a list: label left, value right, a hairline between.
 Column {
     id: root
     readonly property string themeScope: "np.facts"
@@ -13,9 +12,6 @@ Column {
     property bool rules: true
     spacing: 0
 
-    // Nothing is known yet: rows of the shape the facts will take, so the
-    // column has a size before it has anything to say. The count is what a
-    // track usually carries — length, views, likes, published, channel.
     property bool loading: false
 
     Repeater {

@@ -15,8 +15,6 @@
 #include "SidecarService.h"
 #include "ThemeStore.h"
 
-// MeloUi.theme follows the theme melo wears: melo's real Theme.qml over a
-// ThemeStore, published through PluginThemePublisher, read back as a plugin reads it.
 class TestPluginTheme : public QObject {
     Q_OBJECT
 
@@ -30,7 +28,6 @@ private slots:
     void themeFollowsTheWornTheme() {
         QTemporaryDir dir;
         QDir().mkpath(dir.path() + "/themes");
-        // a: the window is a fill (opal over a base colour); b: plain colours
         writeTheme(dir.path(), {{"version", 11}, {"id", "a"}, {"name", "A"},
             {"palette", QJsonObject{{"window", QJsonObject{{"colour", "#224466"}, {"source", "opal"},
                                                            {"params", QJsonObject{{"speed", 0}}}}},
@@ -49,18 +46,16 @@ private slots:
         MeloUiThemeFeed feed;
         engine.rootContext()->setContextProperty("Feed", &feed);
         QQmlComponent c(&engine);
-        // fromLocalFile: "file://" + "C:/..." makes the drive letter the host
         const QString components = QUrl::fromLocalFile(QStringLiteral(MELO_SOURCE_DIR "/src/qml/components")).toString();
         c.setData(("import QtQuick\nimport \"" + components + "\"\nPluginThemePublisher { feed: Feed }\n").toUtf8(),
                   QUrl::fromLocalFile(QStringLiteral(MELO_SOURCE_DIR "/src/qml/inline.qml")));
         std::unique_ptr<QObject> pub(c.create());
         QVERIFY2(pub, qPrintable(c.errorString()));
 
-        // what plugin QML reads: MeloUi.theme.<name>
         QObject* theme = MeloUiTheme::instance();
         QSignalSpy changed(theme, SIGNAL(changed()));
         QTRY_COMPARE(theme->property("text").value<QColor>(), QColor("#eeeeee"));
-        QCOMPARE(theme->property("window").value<QColor>(), QColor("#224466"));   // the fill's base colour
+        QCOMPARE(theme->property("window").value<QColor>(), QColor("#224466"));
         QVERIFY(theme->property("radiusMd").toInt() >= 0);
         QVERIFY(!theme->property("fontFamily").toString().isEmpty());
         QCOMPARE(theme->property("labelCase").toString(), QString("none"));
@@ -71,7 +66,6 @@ private slots:
         QTRY_COMPARE(theme->property("text").value<QColor>(), QColor("#111111"));
         QCOMPARE(theme->property("window").value<QColor>(), QColor("#f0f0f0"));
         QCOMPARE(theme->property("accent").value<QColor>(), QColor("#c03030"));
-        // b's textCase: labels in capitals, content as written
         QTRY_COMPARE(theme->property("labelCase").toString(), QString("upper"));
         QCOMPARE(theme->property("contentCase").toString(), QString("none"));
         const QFont lf = theme->property("labelFont").value<QFont>();
@@ -81,7 +75,6 @@ private slots:
         QVERIFY(changed.count() >= 1);
     }
 
-    // `"backing"`: PluginBacking.qml follows the worn theme's menu face and its menu glass
     void backingFollowsTheTheme() {
         QTemporaryDir dir;
         QDir().mkpath(dir.path() + "/themes");
@@ -111,7 +104,6 @@ private slots:
         QCOMPARE(b->property("glass").toBool(), false);
     }
 
-    // MeloUi.player.trackId and .source: a plugin track names its source, YouTube is "youtube"
     void playerNamesTheTrackAndItsSource() {
         PlayerState state;
         MeloUiPlayer player(&state, nullptr);

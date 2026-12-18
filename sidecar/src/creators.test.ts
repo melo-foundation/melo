@@ -2,18 +2,16 @@ import { describe, it, expect, vi, beforeEach, afterAll } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// Fixtures: guest responses for Oasis (OAC UCUDVBtnOQi4c7E8jebpjc9Q, Topic
-// UCmMUZbaYdNH0bEd1PAlAqsA) and Veritasium, trimmed by scripts to three items a
-// list, with tracking, player and visitor data removed.
 const locale = { hl: "en", gl: "US" };
+const settingsNow: { ui: Record<string, unknown> } = { ui: { thumbQuality: "medium" } };
 vi.mock("./settings", async (orig) => ({
   ...(await orig<typeof import("./settings")>()),
-  loadSettings: () => ({ ui: { thumbQuality: "medium" } }),
+  loadSettings: () => settingsNow,
   localePref: () => locale,
 }));
 
 import {
-  parseMusicArtistPage, parseWebChannelPage, normalizeCreator, setCreatorFetchersForTest, resolveCreator, resolveFull, artistSections, parseAbout, originalLanguage, withOriginalNames, topSongs, channelBanner, artistBanner,
+  parseMusicArtistPage, parseWebChannelPage, normalizeCreator, setCreatorFetchersForTest, resolveCreator, resolveFull, artistSections, parseAbout, originalLanguage, withOriginalNames, onPagePairs, topSongs, channelBanner, artistBanner,
 } from "./creators";
 import { parseMusicListItem } from "./innertube";
 
@@ -192,6 +190,18 @@ describe("names in the creator's own script", () => {
     expect(p.sections[0].title).toBe("Top songs");
   });
 
+  it("creator pages teach artist names", () => {
+    const HAIYORI_G = "\u5f8c\u308d\u304b\u3089\u9019\u3044\u3088\u308a\u968aG";
+    const KOI = "\u604b\u306f\u6e3e\u6c8c\u306e\u96b7\u4e5f";
+    const en = page("Ushirokara haiyoritai", `${KOI} - Koihakaosunoshimobenari`, "Ushirokarahaiyoritaig", "Koihachaosnoshimobenari", "Taiyoiwakumoeyohaos");
+    const ja = page("\u5f8c\u308d\u304b\u3089\u9019\u3044\u3088\u308a\u968a", KOI, HAIYORI_G, KOI, "\u592a\u967d");
+    const got: unknown[] = [];
+    onPagePairs((pairs) => got.push(...pairs));
+    withOriginalNames(en, ja);
+    onPagePairs(null);
+    expect(got).toEqual([{ channelId: "UC9j5Kb44k2uRO-0oAvxSn4Q", app: "Ushirokarahaiyoritaig", original: HAIYORI_G, lang: "ja" }]);
+  });
+
   it("asks the page again in the creator's language, once", async () => {
     const asked: (string | undefined)[] = [];
     const id = "UC9j5Kb44k2uRO-0oAvxSn4Q";
@@ -211,6 +221,43 @@ describe("names in the creator's own script", () => {
     expect(creator.lang).toBe("ja");
     expect((sections[0].items[0] as any).track.title).toBe("恋は渾沌の隷也");
     setCreatorFetchersForTest(null);
+  });
+
+  it("App language first asks no second page", async () => {
+    const asked: (string | undefined)[] = [];
+    setCreatorFetchersForTest({
+      music: async (_b, _w, hl) => {
+        asked.push(hl);
+        const j = fx("ytm-artist");
+        const songs = j.contents.singleColumnBrowseResultsRenderer.tabs[0].tabRenderer.content.sectionListRenderer.contents[0].musicShelfRenderer;
+        songs.contents[0].musicResponsiveListItemRenderer.flexColumns[0].musicResponsiveListItemFlexColumnRenderer.text.runs[0].text =
+          hl === "ja" ? "恋は渾沌の隷也" : "恋は渾沌の隷也 - Koihakaosunoshimobenari";
+        return j;
+      },
+      web: async () => fx("web-oac"),
+    });
+    settingsNow.ui = { thumbQuality: "medium", nameScript: "app" };
+    try {
+      const { creator, sections } = await artistSections("UC9j5Kb44k2uRO-0oAvxSn4Q", guest);
+      expect(asked).toEqual([undefined]);
+      expect(creator.lang ?? "").toBe("");
+      expect((sections[0].items[0] as any).track.title).toBe("恋は渾沌の隷也 - Koihakaosunoshimobenari");
+    } finally {
+      settingsNow.ui = { thumbQuality: "medium" };
+      setCreatorFetchersForTest(null);
+    }
+  });
+
+  it("the shown name is picked by the list, the own name kept", () => {
+    const en = page("Ushirokara haiyoritai", "恋は渾沌の隷也 - Koihakaosunoshimobenari", "Ushirokarahaiyoritaig", "Koihachaosnoshimobenari", "Taiyoiwakumoeyohaos");
+    const ja = page("後ろから這いより隊", "恋は渾沌の隷也", "後ろから這いより隊G", "恋は渾沌の隷也", "太陽曰く燃えよカオス");
+    const p = withOriginalNames(en, ja, { list: ["latin", "original", "app"], appLang: "en" });
+    expect(p.sections[0].items[0]).toMatchObject({ track: { title: "恋は渾沌の隷也", shownArtist: "Ushirokarahaiyoritaig" } });
+    expect((p.sections[0].items[0] as any).track.shownTitle).toBeUndefined();
+    expect(p.name).toBe("Ushirokara haiyoritai");
+    const o = withOriginalNames(en, ja, { list: ["original", "app", "latin"], appLang: "en" });
+    expect((o.sections[0].items[0] as any).track.shownTitle).toBeUndefined();
+    expect(o.name).toBe("後ろから這いより隊");
   });
 });
 
@@ -235,7 +282,7 @@ describe("top songs past the page's five", () => {
     setCreatorFetchersForTest({
       music: async (b: any) => {
         asked.push(String(b.browseId));
-        if (String(b.browseId).startsWith("VL")) return fx("ytm-artist");   // a page of the same rows
+        if (String(b.browseId).startsWith("VL")) return fx("ytm-artist");
         return fx("ytm-artist");
       },
       web: async () => fx("web-oac"),

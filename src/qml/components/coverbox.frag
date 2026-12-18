@@ -1,8 +1,5 @@
 #version 440
 
-// Coverage as each texel's area: an n x n box of the finer mask, n up to 4. A filtered
-// read of a finer mask is not that area; its error repeats at every row crossing of a
-// slanted edge, and a bevel's light shows it.
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 layout(binding = 1) uniform sampler2D src;

@@ -1,6 +1,3 @@
-// yt-dlp release signing key, copied from github.com/yt-dlp/yt-dlp/blob/master/public.key.
-// A key change upstream makes every download and update fail verification until this is replaced.
-
 export const YTDLP_KEY_FINGERPRINT = "ac0cbbe6848d6a873464af4e57cf65933b5a7581";
 
 export const YTDLP_PUBLIC_KEY = `-----BEGIN PGP PUBLIC KEY BLOCK-----

@@ -2,11 +2,9 @@ import QtQuick
 import QtTest
 import "../../src/qml/components/sponsorblock.js" as SB
 
-// When SponsorBlock skips: running into a chosen range, never a scrub into one.
 TestCase {
     name: "SponsorBlock"
 
-    // merged ranges as PlaybackCoordinator publishes them
     function offtopic() { return [{ start: 0, end: 20, category: "music_offtopic" },
                                   { start: 200, end: 215, category: "music_offtopic" }] }
 
@@ -37,14 +35,11 @@ TestCase {
     }
 
     function test_a_scrub_into_a_range_plays_it() {
-        // a jump from 50 s to 205 s in a quarter second is a scrub
         compare(SB.skipTarget(offtopic(), 205, 50, 0.25, 240), -1)
-        // after the scrub, ticks inside the range never skip
         compare(SB.skipTarget(offtopic(), 205.25, 205, 0.25, 240), -1)
     }
 
     function test_a_late_tick_still_counts_as_running_in() {
-        // ticks held through a window resize arrive several seconds apart
         compare(SB.skipTarget(offtopic(), 204, 198, 6, 240), 215)
     }
 

@@ -1,14 +1,3 @@
-// melo-plugin-box (Windows): runs a plugin's node.exe in an AppContainer with
-// no capabilities, so it has no network, no named pipes and no other process;
-// the sidecar's inherited fd 3 is its only way out.
-//
-//   melo-plugin-box run <plugin-id> [--internet] [--read <path>]... [--write <path>]... -- <node.exe> <args>...
-//   melo-plugin-box forget <plugin-id>     revoke every grant run made, delete the profile
-//   melo-plugin-box forget-all             the same for every plugin (uninstall)
-//   melo-plugin-box prune [<plugin-id>]...  forget every plugin not named (removed while melo was closed)
-//   melo-plugin-box probe                  create a test profile, print its SID, delete it
-//
-// Exit 111: the box could not be applied; the plugin must not start unboxed.
 #define WIN32_LEAN_AND_MEAN
 #define _WIN32_WINNT 0x0A00
 #include <windows.h>
@@ -22,8 +11,15 @@
 #include <wchar.h>
 
 #define BOX_FAIL 111
-// grants made by `run`, one key per container, one value per path (DWORD mode)
+#ifdef MELO_PREVIEW_EDITION
+#define REG_ROOT L"Software\\melo-preview\\plugin-box"
+#define NAME_PREFIX L"melo-preview.plugin."
+#define NAME_KEEP 27
+#else
 #define REG_ROOT L"Software\\melo\\plugin-box"
+#define NAME_PREFIX L"melo.plugin."
+#define NAME_KEEP 30
+#endif
 #define READ_MASK (FILE_GENERIC_READ | FILE_GENERIC_EXECUTE)
 #define WRITE_MASK (FILE_GENERIC_READ | FILE_GENERIC_WRITE | FILE_GENERIC_EXECUTE | DELETE)
 
@@ -31,17 +27,16 @@ static void fail(const wchar_t* what, DWORD err) {
   fwprintf(stderr, L"[plugin-box] %ls failed: %lu\n", what, err);
 }
 
-// "melo.plugin.<id>"; ids are [a-z0-9_-] slugs of any length, names stop at 64
 static void containerName(const wchar_t* id, wchar_t out[65]) {
   wchar_t lower[512];
   size_t n = wcslen(id);
   if (n >= 511) n = 511;
   for (size_t i = 0; i < n; ++i) lower[i] = towlower(id[i]);
   lower[n] = 0;
-  if (n <= 52) { swprintf(out, 65, L"melo.plugin.%ls", lower); return; }
-  unsigned long long h = 1469598103934665603ULL;   // FNV-1a
+  if (wcslen(NAME_PREFIX) + n <= 64) { swprintf(out, 65, NAME_PREFIX L"%ls", lower); return; }
+  unsigned long long h = 1469598103934665603ULL;
   for (size_t i = 0; i < n; ++i) { h ^= lower[i]; h *= 1099511628211ULL; }
-  swprintf(out, 65, L"melo.plugin.%.30ls.%016llx", lower, h);
+  swprintf(out, 65, NAME_PREFIX L"%.*ls.%016llx", NAME_KEEP, lower, h);
 }
 
 static PSID containerSid(const wchar_t* name, BOOL create) {
@@ -60,8 +55,6 @@ static BOOL isDir(const wchar_t* path) {
   return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY);
 }
 
-// an explicit allow ACE for sid with at least mask, inheriting when a folder;
-// ALL APPLICATION PACKAGES counts too (Program Files grants it read)
 static BOOL hasAce(PACL dacl, PSID sid, DWORD mask, BOOL dir) {
   if (!dacl) return FALSE;
   BYTE allBuf[SECURITY_MAX_SID_SIZE];
@@ -87,7 +80,6 @@ static BOOL hasExplicit(PACL dacl, PSID sid) {
   return FALSE;
 }
 
-// mode 0: revoke; otherwise grant mask. Returns a Win32 error.
 static DWORD setAce(const wchar_t* path, PSID sid, DWORD mask) {
   PACL dacl = NULL, out = NULL;
   PSECURITY_DESCRIPTOR sd = NULL;
@@ -109,6 +101,21 @@ static DWORD setAce(const wchar_t* path, PSID sid, DWORD mask) {
   return err;
 }
 
+static HANDLE lockGrants(void) {
+  HANDLE m = CreateMutexW(NULL, FALSE, L"Local\\melo-plugin-box-grants");
+  if (!m) { fail(L"grant lock", GetLastError()); return NULL; }
+  DWORD w = WaitForSingleObject(m, 60000);
+  if (w == WAIT_OBJECT_0 || w == WAIT_ABANDONED) return m;
+  fail(L"grant lock wait", w == WAIT_TIMEOUT ? WAIT_TIMEOUT : GetLastError());
+  CloseHandle(m);
+  return NULL;
+}
+
+static void unlockGrants(HANDLE m) {
+  ReleaseMutex(m);
+  CloseHandle(m);
+}
+
 static void recordGrant(const wchar_t* name, const wchar_t* path, DWORD mask) {
   wchar_t key[160];
   HKEY k;
@@ -118,7 +125,6 @@ static void recordGrant(const wchar_t* name, const wchar_t* path, DWORD mask) {
   RegCloseKey(k);
 }
 
-// revoke every recorded grant of one container, then drop its profile and key
 static int forgetName(const wchar_t* name) {
   int rc = 0;
   PSID sid = containerSid(name, FALSE);
@@ -144,11 +150,9 @@ static int forgetName(const wchar_t* name) {
   return rc;
 }
 
-// forget every recorded container whose name is not in keep (NULL: all)
 static int forgetExcept(wchar_t keep[][65], int nKeep) {
   HKEY k;
   if (RegOpenKeyExW(HKEY_CURRENT_USER, REG_ROOT, 0, KEY_ENUMERATE_SUB_KEYS, &k)) return 0;
-  // collect first: forgetting deletes keys under the enumeration
   static wchar_t names[1024][65];
   DWORD n = 0;
   for (DWORD i = 0; n < 1024; ++i) {
@@ -165,8 +169,6 @@ static int forgetExcept(wchar_t keep[][65], int nKeep) {
   return rc;
 }
 
-// CreateProcess fails with 203 for an AppContainer when these are unset; the
-// sidecar's minimal plugin environment leaves them out
 static void ensureProfileEnv(void) {
   static const struct { const wchar_t* name; const KNOWNFOLDERID* id; } vars[] = {
     { L"USERPROFILE", &FOLDERID_Profile }, { L"LOCALAPPDATA", &FOLDERID_LocalAppData },
@@ -185,7 +187,6 @@ static void ensureProfileEnv(void) {
   }
 }
 
-// Quote one argument the way CommandLineToArgvW and the MSVC CRT read it.
 static void appendArg(wchar_t* cmd, size_t cap, const wchar_t* a) {
   size_t n = wcslen(cmd);
   if (n) cmd[n++] = L' ';
@@ -203,8 +204,6 @@ static void appendArg(wchar_t* cmd, size_t cap, const wchar_t* a) {
   cmd[n] = 0;
 }
 
-// The CRT fd block (STARTUPINFO lpReserved2) libuv hands its child: int count,
-// count flag bytes, count HANDLEs. node.exe reads fd 3 from it.
 typedef struct { int count; unsigned char flags[16]; HANDLE handles[16]; } FdBlock;
 
 static void readFdBlock(FdBlock* b) {
@@ -223,11 +222,12 @@ static void readFdBlock(FdBlock* b) {
 }
 
 static int run(int argc, wchar_t** argv) {
-  // run <id> [--read p]... [--write p]... -- node args...
   if (argc < 5) return BOX_FAIL;
   wchar_t name[65];
   containerName(argv[2], name);
   int i = 3;
+  HANDLE lock = lockGrants();
+  if (!lock) return BOX_FAIL;
   PSID sid = containerSid(name, TRUE);
   if (!sid) return BOX_FAIL;
   BOOL internet = FALSE;
@@ -238,10 +238,11 @@ static int run(int argc, wchar_t** argv) {
     if (!mask) { fwprintf(stderr, L"[plugin-box] unknown option %ls\n", argv[i]); return BOX_FAIL; }
     wchar_t full[MAX_PATH * 4];
     if (!GetFullPathNameW(argv[i + 1], MAX_PATH * 4, full, NULL)) return BOX_FAIL;
-    recordGrant(name, full, mask);   // before the change, so forget finds a half-made grant
+    recordGrant(name, full, mask);
     DWORD err = setAce(full, sid, mask);
     if (err) { fwprintf(stderr, L"[plugin-box] grant %ls: %lu\n", full, err); return BOX_FAIL; }
   }
+  unlockGrants(lock);
   if (++i >= argc) return BOX_FAIL;
 
   static wchar_t cmd[32768];
@@ -258,7 +259,7 @@ static int run(int argc, wchar_t** argv) {
     BOOL dup = FALSE;
     for (DWORD j = 0; j < nInherit; ++j) dup |= inherit[j] == h;
     if (dup || nInherit >= 13) continue;
-    if (!SetHandleInformation(h, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT)) continue;   // console pseudo-handle
+    if (!SetHandleInformation(h, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT)) continue;
     inherit[nInherit++] = h;
   }
   HANDLE std[3] = { GetStdHandle(STD_INPUT_HANDLE), GetStdHandle(STD_OUTPUT_HANDLE), GetStdHandle(STD_ERROR_HANDLE) };
@@ -269,7 +270,6 @@ static int run(int argc, wchar_t** argv) {
     if (nInherit < 16 && SetHandleInformation(std[f], HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT)) inherit[nInherit++] = std[f];
     else std[f] = NULL;
   }
-  // the block goes to node.exe unchanged: inherited handles keep their values
   BYTE block[sizeof(int) + 16 * (1 + sizeof(HANDLE))];
   DWORD blockLen = 0;
   if (fds.count) {
@@ -280,8 +280,7 @@ static int run(int argc, wchar_t** argv) {
   }
 
   SECURITY_CAPABILITIES caps = {0};
-  caps.AppContainerSid = sid;   // no capabilities: no network of any kind
-  // rawNetwork: internetClient reaches the internet, never loopback or the LAN
+  caps.AppContainerSid = sid;
   BYTE netBuf[SECURITY_MAX_SID_SIZE];
   DWORD netLen = sizeof netBuf;
   SID_AND_ATTRIBUTES netCap = { netBuf, SE_GROUP_ENABLED };
@@ -301,7 +300,6 @@ static int run(int argc, wchar_t** argv) {
   if (!UpdateProcThreadAttribute(attrs, 0, PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY, &childPolicy, sizeof childPolicy, NULL, NULL)) {
     fail(L"child process policy", GetLastError()); return BOX_FAIL;
   }
-  // only the stdio and channel handles cross; an empty list would mean "all"
   if (nInherit && !UpdateProcThreadAttribute(attrs, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherit, nInherit * sizeof(HANDLE), NULL, NULL)) {
     fail(L"handle list", GetLastError()); return BOX_FAIL;
   }
@@ -316,7 +314,6 @@ static int run(int argc, wchar_t** argv) {
   si.StartupInfo.cbReserved2 = (WORD)blockLen;
   si.StartupInfo.lpReserved2 = blockLen ? block : NULL;
 
-  // kill on close: the sidecar killing this launcher takes node with it
   HANDLE job = CreateJobObjectW(NULL, NULL);
   JOBOBJECT_EXTENDED_LIMIT_INFORMATION lim = {0};
   lim.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_ACTIVE_PROCESS |
@@ -328,7 +325,6 @@ static int run(int argc, wchar_t** argv) {
 
   ensureProfileEnv();
   PROCESS_INFORMATION pi;
-  // no console at all: node in an AppContainer cannot share the box's, and CREATE_NO_WINDOW fails its start (0xC0000142)
   if (!CreateProcessW(NULL, cmd, NULL, NULL, nInherit > 0, EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | DETACHED_PROCESS,
                       NULL, NULL, &si.StartupInfo, &pi)) {
     fail(L"CreateProcess", GetLastError()); return BOX_FAIL;
@@ -340,7 +336,6 @@ static int run(int argc, wchar_t** argv) {
   }
   ResumeThread(pi.hThread);
   CloseHandle(pi.hThread);
-  // the parent sees EOF on the channel when node exits, not when this does
   for (DWORD j = 0; j < nInherit; ++j) CloseHandle(inherit[j]);
   WaitForSingleObject(pi.hProcess, INFINITE);
   DWORD code = BOX_FAIL;
@@ -366,17 +361,25 @@ int wmain(int argc, wchar_t** argv) {
   if (argc == 3 && !wcscmp(argv[1], L"forget")) {
     wchar_t name[65];
     containerName(argv[2], name);
-    return forgetName(name);
+    HANDLE lock = lockGrants();
+    if (!lock) return 1;
+    int rc = forgetName(name);
+    unlockGrants(lock);
+    return rc;
   }
-  if (argc == 2 && !wcscmp(argv[1], L"forget-all")) return forgetExcept(NULL, 0);
-  if (argc >= 2 && !wcscmp(argv[1], L"prune")) {
+  if ((argc == 2 && !wcscmp(argv[1], L"forget-all")) || (argc >= 2 && !wcscmp(argv[1], L"prune"))) {
     static wchar_t keep[1024][65];
     int n = 0;
-    for (int i = 2; i < argc && n < 1024; ++i) containerName(argv[i], keep[n++]);
-    return forgetExcept(keep, n);
+    BOOL all = !wcscmp(argv[1], L"forget-all");
+    for (int i = 2; !all && i < argc && n < 1024; ++i) containerName(argv[i], keep[n++]);
+    HANDLE lock = lockGrants();
+    if (!lock) return 1;
+    int rc = all ? forgetExcept(NULL, 0) : forgetExcept(keep, n);
+    unlockGrants(lock);
+    return rc;
   }
   if (argc == 2 && !wcscmp(argv[1], L"probe")) return probe();
-  if (argc == 3 && !wcscmp(argv[1], L"sddl")) {   // a path's DACL, for the tests
+  if (argc == 3 && !wcscmp(argv[1], L"sddl")) {
     PSECURITY_DESCRIPTOR sd = NULL;
     wchar_t* s = NULL;
     if (GetNamedSecurityInfoW(argv[2], SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, NULL, NULL, NULL, NULL, &sd) ||
@@ -384,7 +387,7 @@ int wmain(int argc, wchar_t** argv) {
     wprintf(L"%ls\n", s);
     return 0;
   }
-  if (argc == 3 && !wcscmp(argv[1], L"sid")) {   // the SID a plugin id runs as
+  if (argc == 3 && !wcscmp(argv[1], L"sid")) {
     wchar_t name[65];
     containerName(argv[2], name);
     PSID sid = containerSid(name, FALSE);

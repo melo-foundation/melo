@@ -6,17 +6,14 @@
 #include <algorithm>
 #include <cmath>
 
-// A caption is confirmed by its latest send's report holding the opacity last asked for;
-// an older send's report that changes a confirmed caption ran last, so it is sent again.
 class OpacityConfirm {
 public:
-    static constexpr int kConfirmMs = 500;   // no report by then: sent again
-    static constexpr int kTries = 5;         // sends a caption gets before melo stops asking
+    static constexpr int kConfirmMs = 500;
+    static constexpr int kTries = 5;
 
     enum Kind { Mismatch, NoAnswer, Stale, GaveUp, Recovered };
     struct Note { QString caption; double want; double got; Kind kind; int tries; };
 
-    // A send of `captions`; fresh = a new request, whose tries count from zero.
     quint64 sent(const QStringList& captions, qint64 nowMs, bool fresh) {
         ++gen_;
         for (const QString& c : captions) {
@@ -29,8 +26,6 @@ public:
         return gen_;
     }
 
-    // A script's report: caption -> opacity KWin holds, NaN for no such window.
-    // Returns the captions to send again now.
     QStringList reported(quint64 gen, const QHash<QString, double>& got,
                          const QHash<QString, double>& wanted, QList<Note>* notes) {
         QStringList again;
@@ -49,7 +44,6 @@ public:
                 continue;
             }
             if (gen > a.gen) continue;
-            // a window that is not there now has nothing to confirm
             if (gone) { a.confirmed = true; continue; }
             if (same) {
                 if (a.tries > 0 && notes) notes->append({g.key(), want, g.value(), Recovered, a.tries});
@@ -63,7 +57,6 @@ public:
         return again;
     }
 
-    // Captions with no report kConfirmMs after their send, to send again.
     QStringList due(qint64 nowMs, const QHash<QString, double>& wanted, QList<Note>* notes) {
         QStringList again;
         for (auto it = asks_.begin(); it != asks_.end(); ++it) {
@@ -76,7 +69,6 @@ public:
         return again;
     }
 
-    // ms until the next unconfirmed caption is due; -1 when none is waiting
     int nextDueMs(qint64 nowMs) const {
         qint64 best = -1;
         for (const Ask& a : asks_) {
@@ -95,7 +87,6 @@ public:
 private:
     struct Ask { quint64 gen = 0; qint64 sentMs = 0; int tries = 0; bool confirmed = true; };
 
-    // counts a resend; false once the caption has had its kTries sends
     bool retry(Ask& a, const QString& caption, double want, QList<Note>* notes) {
         if (++a.tries >= kTries) {
             if (notes) notes->append({caption, want, std::nan(""), GaveUp, a.tries});

@@ -1,6 +1,3 @@
-// The mini/full switch rule (MiniFollow.h): the KWin script it writes gives
-// what the hand-written reference scripts below give, and the C++ rule Windows
-// uses gives the same rectangle.
 #include <QJSEngine>
 #include <QJSValue>
 #include <QtTest>
@@ -8,7 +5,6 @@
 
 namespace {
 
-// the hand-written reference scripts
 QString oldCollapse(int barH) {
     return QStringLiteral(
         "if (main && mini) {\n"
@@ -35,7 +31,6 @@ QString js(const G& g) {
         .arg(g.x, 0, 'g', 17).arg(g.y, 0, 'g', 17).arg(g.w, 0, 'g', 17).arg(g.h, 0, 'g', 17);
 }
 
-// runs `body` with KWin's names bound; returns both frames as JSON
 QString run(const QString& body, double k, const G& main, const G& mini) {
     QJSEngine e;
     const QString src = QStringLiteral(
@@ -50,7 +45,7 @@ QString run(const QString& body, double k, const G& main, const G& mini) {
     return v.toString();
 }
 
-} // namespace
+}
 
 class TestMiniFollow : public QObject {
     Q_OBJECT
@@ -105,7 +100,6 @@ private slots:
         QCOMPARE(mini.right(), main.right());
         QCOMPARE(mini.bottom(), main.bottom());
         QCOMPARE(mini.height(), 64);
-        // back again at the height full mode had: the round trip is exact
         QCOMPARE(followMainRect(mini, 64, mini.width(), main.height()), main);
     }
 
@@ -127,7 +121,6 @@ private slots:
     }
 
     void clampOnASecondScreen() {
-        // a screen left of and above the primary, as Windows numbers it
         const QRect area(-1280, -200, 1280, 984);
         QCOMPARE(followClamp(QRect(-1000, -500, 800, 600), area), QRect(-1000, -200, 800, 600));
         QCOMPARE(followClamp(QRect(-1000, 900, 800, 64), area), QRect(-1000, 720, 800, 64));

@@ -1,7 +1,5 @@
 .pragma library
 
-// The window layout melo reopens at start, from "layout" and "window.<kind>".
-// get(key, fallback) reads a saved ui value; canPlace is window placement.
 function plan(get, canPlace) {
     const l = get("layout", null)
     const s = l && typeof l === "object" ? l : ({})
@@ -9,7 +7,6 @@ function plan(get, canPlace) {
     const windows = []
     for (const kind of ["queue", "vis", "video"]) {
         const p = get("window." + kind, null)
-        // a kind that is not detached shows under the bar instead
         if (p && p.open === true && (p.detached === true || !canPlace)) windows.push(kind)
     }
     return {
@@ -21,24 +18,19 @@ function plan(get, canPlace) {
     }
 }
 
-// What the attached popup is set to show: "vis" (the visualizer or the video), "queue" or "".
 function popupOf(miniVisWanted, showPanel, queueDetached) {
     if (miniVisWanted) return "vis"
     return showPanel && !queueDetached ? "queue" : ""
 }
 
-// The fields to save for the state now; null while nothing should be saved.
 function record(st) {
     if (!st.recording || st.toggling) return null
     const f = { mini: st.miniPlayer }
     if (st.miniPlayer) f.popup = st.popup
-    // hidden and minimised are not a layout: closing melo hides main
     else if (st.visibility === "windowed" || st.visibility === "maximized") f.maximized = st.visibility === "maximized"
     return f
 }
 
-// A saved place on the screen under its centre, clamped into it; null on none.
-// screens: [{ x, y, width, height }]
 function onScreen(x, y, w, h, screens) {
     const cx = x + w / 2, cy = y + h / 2
     for (const s of screens) {
@@ -48,9 +40,21 @@ function onScreen(x, y, w, h, screens) {
     return null
 }
 
-// How main starts at its saved place: X11 places it before it maps, KWin on
-// Wayland moves it after its first frame and maximises it in that step; a
-// maximised main maps maximised wherever nothing places it first.
+function mostOn(x, y, w, h, screens) {
+    let best = -1, area = 0
+    for (let i = 0; i < screens.length; ++i) {
+        const s = screens[i]
+        const ow = Math.min(x + w, s.x + s.width) - Math.max(x, s.x)
+        const oh = Math.min(y + h, s.y + s.height) - Math.max(y, s.y)
+        if (ow > 0 && oh > 0 && ow * oh > area) { area = ow * oh; best = i }
+    }
+    return best
+}
+
+function clampInto(x, y, w, h, s) {
+    return { x: Math.max(s.x, Math.min(x, s.x + s.width - w)), y: Math.max(s.y, Math.min(y, s.y + s.height - h)) }
+}
+
 function mainStart(maximized, place, x11, kwin) {
     const byKwin = maximized && !!place && !x11 && kwin
     return { preplace: x11 ? place : null, maximizeNow: maximized && !byKwin, maximizeByKwin: byKwin }

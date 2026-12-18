@@ -1,13 +1,6 @@
 import QtQuick
 import ".."
 
-// A label's loading state, in Theme.skeletonStyle, on its words only:
-//   shimmer: the words rest dimmed and a band at full ink sweeps across them
-//   pulse:   the words breathe between full and dimmed
-//   still:   the words hold dimmed
-// The host multiplies its label's opacity by `inkScale`. Built only while loading.
-// A blending ink draws against what is under it, which a texture cannot hold, so
-// there the shimmer lifts the whole word as the band passes.
 Item {
     id: sheen
     property InkText label: null
@@ -15,13 +8,11 @@ Item {
     readonly property string style: Theme.skeletonStyle
     readonly property bool blended: label !== null && (label.inkRole.blend.length > 0 || label.adaptive)
     readonly property bool textured: style === "shimmer" && !blended
-    // under 0.999 while it moves: an opacity crossing it rebuilds every render list
     readonly property real inkScale: textured ? 1 : Math.min(0.998,
           style === "pulse" ? 1 - (1 - SkeletonClock.breath) * (1 - rest) / 0.55
         : style === "still" ? rest
         : rest + (1 - rest) * (1 - Math.min(1, Math.abs(SkeletonClock.sheen - 0.5) / 0.8)))
 
-    // SkeletonClock runs while anyone counts in, as Skeleton does
     readonly property bool moving: label !== null && label.visible && style === "shimmer"
     readonly property bool breathing: label !== null && label.visible && style === "pulse"
     property bool countedSweep: false
@@ -42,7 +33,6 @@ Item {
         id: band
         objectName: "sheenBand"
         visible: sheen.textured && sheen.label !== null
-        // the label and its halo, on whole pixels so the words stay sharp
         readonly property real m: sheen.label && sheen.label.halo ? Math.ceil((sheen.label.halo as TextHalo).pad) + 2 : 2
         readonly property real lx: sheen.label ? sheen.label.x : 0
         x: Math.floor(lx) - m
@@ -56,8 +46,6 @@ Item {
             sourceRect: sheen.label ? Qt.rect(band.x - sheen.label.x, band.y - sheen.label.y, band.width, band.height)
                                     : Qt.rect(0, 0, 0, 0)
         }
-        // the band's centre and half-width in texture x; it meets the word's
-        // edges at either end of the clock's -0.3..1.3, so the loop never jumps
         readonly property real u0: sheen.label ? (sheen.label.x - x) / Math.max(1, width) : 0
         readonly property real uw: sheen.label ? sheen.label.width / Math.max(1, width) : 1
         property real pos: u0 + uw * SkeletonClock.sheen

@@ -1,9 +1,7 @@
-// SponsorBlock segments for a video, from sponsor.ajay.app's hashed lookup.
 import { createHash } from "node:crypto";
 import { keptAliveFetch } from "./proxy";
 
 export const SB_API = "https://sponsor.ajay.app/api/skipSegments/";
-// every category with a time range; the UI picks which of them skip
 export const SB_CATEGORIES = [
   "music_offtopic", "sponsor", "selfpromo", "interaction", "intro", "outro", "preview", "hook", "filler",
 ] as const;
@@ -11,16 +9,13 @@ export const SB_CATEGORIES = [
 export type Segment = { start: number; end: number; category: string; uuid: string; videoDuration: number };
 
 const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
-// the prefix length the API recommends; one prefix answers for dozens of videos
 const PREFIX_LEN = 4;
 const TIMEOUT_MS = 6000;
 const CACHE_MAX = 300;
-// a found list is kept an hour, a miss five minutes: new submissions show up
 const HIT_TTL_MS = 3600_000;
 const MISS_TTL_MS = 300_000;
 const MIN_LENGTH = 0.5;
 
-/** The hashed request: only a sha256 prefix of the id leaves the machine. */
 export function lookupUrl(videoId: string): string {
   const prefix = createHash("sha256").update(videoId).digest("hex").slice(0, PREFIX_LEN);
   const q = new URLSearchParams({
@@ -30,7 +25,6 @@ export function lookupUrl(videoId: string): string {
   return `${SB_API}${prefix}?${q}`;
 }
 
-/** This video's ranges out of a hashed answer, in time order. */
 export function parseSegments(body: unknown, videoId: string): Segment[] {
   if (!Array.isArray(body)) return [];
   const hit = body.find((v: any) => v?.videoID === videoId);
@@ -52,7 +46,6 @@ const inflight = new Map<string, Promise<Segment[]>>();
 
 export function clearSegmentCache(): void { cache.clear(); inflight.clear(); }
 
-/** A video's segments, cached per id. A failure is an empty list and is not cached. */
 export async function getSegments(videoId: string, fetchImpl: Fetch = fetch, now = Date.now): Promise<Segment[]> {
   if (typeof videoId !== "string" || !VIDEO_ID.test(videoId)) return [];
   const known = cache.get(videoId);
@@ -62,13 +55,11 @@ export async function getSegments(videoId: string, fetchImpl: Fetch = fetch, now
   if (pending) return pending;
   const p = (async () => {
     try {
-      // one connection kept open: a new one per track cost ~100 ms
       const get = (fetchImpl === fetch && keptAliveFetch()) || fetchImpl;
       const res = await get(lookupUrl(videoId), {
         headers: { "User-Agent": "melo (https://github.com/melo-foundation/melo)" },
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
-      // 404: no video under this prefix has a segment
       const segs = res.status === 404 ? [] : res.ok ? parseSegments(await res.json(), videoId) : null;
       if (segs === null) return [];
       if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value!);
@@ -83,7 +74,6 @@ export async function getSegments(videoId: string, fetchImpl: Fetch = fetch, now
   return p;
 }
 
-// a row, a card or the next tracks: asked ahead so the start is known by play
 const WARM_MAX = 12;
 export function warmSegments(videoIds: unknown, fetchImpl: Fetch = fetch): number {
   if (!Array.isArray(videoIds)) return 0;

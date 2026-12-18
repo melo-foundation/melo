@@ -1,17 +1,14 @@
 import { INTERCEPT_ACTIONS } from "./permissions";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync, readFileSync } from "fs";
-import { tmpdir } from "os";
+import { writeFileSync, mkdirSync, rmSync, readFileSync } from "fs";
 import { fileURLToPath } from "url";
 import { dirname, join } from "path";
 import { validateUi, validateSettings, SLOT_IDS } from "./ui-manifest";
+import { tempDir } from "../test-temp";
 
-// The plugin dir is nested one level inside `root` so that the containment
-// test, which writes its escape target to `join(dir, "..")`, lands inside the
-// sandbox that afterEach removes — not in the shared system temp dir.
 let root: string, dir: string;
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "melo-ui-"));
+  root = tempDir("melo-ui-");
   dir = join(root, "plugin");
   mkdirSync(join(dir, "ui"), { recursive: true });
   writeFileSync(join(dir, "ui/Main.qml"), "import QtQuick\nItem {}\n");
@@ -66,9 +63,6 @@ describe("validateUi", () => {
     expect(validateUi({ windows: [] }, dir, 3).error).toMatch(/window/);
   });
   it("rejects a window qml path escaping the plugin dir", () => {
-    // create the file the traversal points at, so an impl that only ran
-    // existsSync — with no containment check — would pass and must not.
-    // Without this the assertion could be satisfied by a mere "missing".
     writeFileSync(join(dir, "..", "evil.qml"), "import QtQuick\nItem {}\n");
     const bad = { ...win, qml: "../evil.qml" };
     expect(validateUi({ windows: [bad] }, dir, 3).error).toMatch(/escapes/);
@@ -85,9 +79,6 @@ describe("validateUi", () => {
     const bad = { id: "eq", qml: "ui/Eq.qml", width: 275, height: 116, snapTo: "ghost" };
     expect(validateUi({ windows: [win, bad] }, dir, 3).error).toMatch(/snapTo/);
   });
-  // A cycle in the snapTo graph reaches the shell-side window positioner as
-  // unbounded recursion or oscillating geometry — the app hangs. Reject it here,
-  // at install time, where the offending window can still be named.
   it("rejects a window that snaps to itself", () => {
     const r = validateUi({ windows: [{ ...win, snapTo: "main" }] }, dir, 3);
     expect(r.error).toMatch(/cycle/);
@@ -127,9 +118,6 @@ describe("validateUi", () => {
     expect(r.error).toBeNull();
     expect(r.ui!.windows[0].snapTo).toBe("main");
   });
-  // The Winamp rig: several windows docked to one main window. The naive form
-  // of the acyclic memo — a single visited set marked on ENTRY rather than
-  // after a completed walk — reports a false cycle on the second window here.
   it("accepts two windows snapping to the same target", () => {
     const r = validateUi({ windows: [
       win,
@@ -139,9 +127,6 @@ describe("validateUi", () => {
     expect(r.error).toBeNull();
     expect(r.ui!.windows.map((w) => w.snapTo)).toEqual([undefined, "main", "main"]);
   });
-  // Geometry numbers reach shell-side window positioning. A zero step in a
-  // round-to-nearest-step calculation is NaN geometry, so they are checked the
-  // same way width/height are rather than silently dropped.
   it("rejects a negative snap distance", () => {
     const r = validateUi({ snap: { distance: -5 }, windows: [win] }, dir, 3);
     expect(r.error).toMatch(/snap\.distance/);
@@ -192,7 +177,6 @@ describe("ui.buttons", () => {
     expect(r.error).toBeNull();
     expect(r.ui!.buttons).toBeUndefined();
   });
-  // No cap: a count protects nothing, and every number is wrong for somebody.
   it("takes as many as the plugin declares", () => {
     const many = Array.from({ length: 12 }, (_, i) => ({ ...btn, id: `b${i}` }));
     const r = validateUi({ windows: [win], buttons: many }, dir, 3);
@@ -233,9 +217,6 @@ describe("ui.buttons", () => {
 });
 
 describe("ui.slots", () => {
-  // A slot is a named place the shell already has; a plugin OFFERS to fill one
-  // and the user binds it. Declaring is not being granted, exactly as declaring
-  // an intercept is not being granted one.
   it("accepts a slot whose qml is inside the plugin", () => {
     const r = validateUi({ windows: [win], slots: { eq: "ui/Eq.qml" } }, dir, 3);
     expect(r.error).toBeNull();
@@ -246,8 +227,6 @@ describe("ui.slots", () => {
     expect(r.error).toBeNull();
     expect(r.ui!.slots).toBeUndefined();
   });
-  // An unknown slot id is an error. Dropping it silently leaves a
-  // plugin that never appears in any picker and no way to find out why.
   it("names an unknown slot id", () => {
     const r = validateUi({ windows: [win], slots: { eqq: "ui/Eq.qml" } }, dir, 3);
     expect(r.ui).toBeNull();
@@ -274,9 +253,6 @@ describe("ui.slots", () => {
     expect(r.ui).toBeNull();
     expect(r.error).toMatch(/ui\.slots/);
   });
-  // The catalog is the shell's, and every id in it is a place that exists
-  // because the chrome exists. Kept as one list so the twin on the C++ side has
-  // something to be a twin OF.
   it("accepts every id in the catalog", () => {
     for (const id of SLOT_IDS) {
       const r = validateUi({ windows: [win], slots: { [id]: "ui/Eq.qml" } }, dir, 3);
@@ -296,6 +272,26 @@ describe("validateSettings", () => {
     expect(r.error).toBeNull();
     expect(r.settings).toHaveLength(3);
   });
+  it("keeps perProfile on a row that holds a value", () => {
+    const r = validateSettings([
+      { key: "token", type: "secret", label: "User token", perProfile: true },
+      { key: "go", type: "action", label: "Go", perProfile: true },
+      { key: "user", type: "text", label: "User", perProfile: "yes" },
+    ]);
+    expect(r.settings.map((f) => f.perProfile)).toEqual([true, undefined, undefined]);
+  });
+  it("keeps when on a row shown for one choice of an earlier select", () => {
+    const pick = { key: "server", type: "select", label: "Server", options: [{ label: "A", value: "a" }, { label: "Other", value: "other" }] };
+    const r = validateSettings([pick, { key: "address", type: "text", label: "Address", when: { key: "server", value: "other" } }]);
+    expect(r.error).toBeNull();
+    expect(r.settings[1].when).toEqual({ key: "server", value: "other" });
+    expect(validateSettings([pick, { key: "x", type: "text", label: "X", when: { key: "server", value: "b" } }]).error)
+      .toBe("settings x: when.value must be one of server's options");
+    expect(validateSettings([{ key: "x", type: "text", label: "X", when: { key: "server", value: "a" } }, pick]).error)
+      .toBe("settings x: when.key must name an earlier select row");
+    expect(validateSettings([pick, { key: "x", type: "text", label: "X", when: "server" }]).error)
+      .toBe("settings x: when must be { key, value }");
+  });
   it("rejects an unknown field type", () => {
     expect(validateSettings([{ key: "x", type: "colorwheel", label: "X" }]).error).toMatch(/type/);
   });
@@ -308,9 +304,6 @@ describe("validateSettings", () => {
   it("rejects a select with no options", () => {
     expect(validateSettings([{ key: "a", type: "select", label: "A" }]).error).toMatch(/options/);
   });
-  // loadPluginDir has no try/catch anywhere above it — initPlugins calls it
-  // bare — so a throw here aborts sidecar startup instead of reporting one bad
-  // plugin. Every malformed option must come back as an error value.
   it("rejects a null option entry without throwing", () => {
     const r = validateSettings([{ key: "a", type: "select", label: "A", options: [null] }]);
     expect(r.error).toMatch(/option/);
@@ -326,9 +319,6 @@ describe("validateSettings", () => {
     expect(validateSettings([{ key: "a", type: "select", label: "A",
       options: [{ value: "always" }] }]).error).toMatch(/option/);
   });
-  // The Settings page concatenates `dir` into a file:// URL and hands it to
-  // Qt.openUrlExternally with no check of its own, so a traversal here is one
-  // click of "Open folder" away from melo xdg-opening any folder on the machine.
   it("rejects a file dir that escapes the plugin's data folder", () => {
     for (const bad of ["../../../home/someone/.ssh", "skins/../../..", "..",
                        "a/../../b", "..\\..\\windows"]) {
@@ -356,7 +346,6 @@ describe("validateSettings", () => {
     expect(r.settings[0].dir).toBe("skins/classic");
     expect(r.settings[1].dir).toBe("");
   });
-  // Only a whole segment is a traversal; "..equalizer" is just a folder name.
   it("accepts a name that merely starts with dots", () => {
     const r = validateSettings([{ key: "skin", type: "file", label: "Skin", dir: "..equalizer" }]);
     expect(r.error).toBeNull();
@@ -369,9 +358,6 @@ describe("validateSettings", () => {
   });
 });
 
-// A plugin that only fills a slot has no window; that is the ordinary shape
-// for a visualiser replacement, which draws where melo's visualiser draws and
-// wants nothing of its own.
 describe("a ui block without windows", () => {
   it("is fine when it declares slots", () => {
     const r = validateUi({ slots: { visualizer: "ui/Eq.qml" } }, dir, 3);
@@ -386,16 +372,12 @@ describe("a ui block without windows", () => {
     expect(r.error).toBeNull();
   });
 
-  // ...but a ui block that declares NOTHING is a plugin whose QML loads and can
-  // never appear. That is the silent drop the slot id check exists to avoid, so
-  // it is an error naming what is missing.
   it("is an error when it declares nothing at all", () => {
     const r = validateUi({}, dir, 3);
     expect(r.ui).toBeNull();
     expect(r.error).toMatch(/declares nothing/);
   });
 
-  // The primary rule is about windows that exist, not a demand for one.
   it("needs no primary window when there are no windows", () => {
     const r = validateUi({ slots: { queuePanel: "ui/Eq.qml" } }, dir, 3);
     expect(r.error).toBeNull();
@@ -408,10 +390,6 @@ describe("a ui block without windows", () => {
   });
 });
 
-// The skin's declaration as a fixture (tests/fixtures/skin-plugin), also read
-// by tst_windowsnap: three windows, a snapTo chain, a two-axis resize grid,
-// shade heights. Its QML is not instantiated, so a window can still be blank
-// or loop. The skin's repository validates it with these same validators.
 describe("a real multi-window manifest", () => {
   const winampDir = join(dirname(fileURLToPath(import.meta.url)),
                          "..", "..", "..", "tests", "fixtures", "skin-plugin");
@@ -427,15 +405,9 @@ describe("a real multi-window manifest", () => {
   it("passes validateUi with its own files resolved from its own directory", () => {
     const r = validateUi(shipped.ui, winampDir, shipped.apiVersion);
     expect(r.error).toBeNull();
-    // Every declared qml resolved — `within()` returns "missing" for a path
-    // that is not there, so this also asserts the seven files exist.
     expect(r.ui!.windows.map((w) => w.id)).toEqual(["main", "eq", "playlist"]);
   });
 
-  // Both halves of the bar surface. The button is additive: it sits beside
-  // melo's controls and invokes the skin's own toggleGroup. The intercept is
-  // the other half: granted toggleEq, melo's equaliser button opens the skin's
-  // instead.
   it("ships a bar button bound to one of its own commands", () => {
     const { ui, error } = validateUi(shipped.ui, winampDir, shipped.apiVersion);
     expect(error).toBeNull();
@@ -445,9 +417,6 @@ describe("a real multi-window manifest", () => {
     expect(shipped.commands.map((c: { id: string }) => c.id)).toContain(b.command);
   });
 
-  // Declaring an intercept and ANSWERING it is a plugin-authoring rule, tested
-  // in the skin's repository with the QML it reads. The half melo owns: a
-  // declared action has to be one melo's catalog knows.
   it("asks for an intercept melo's catalog has", () => {
     expect(shipped.permissions.intercept).toEqual(["toggleEq"]);
     for (const a of shipped.permissions.intercept)
@@ -461,8 +430,6 @@ describe("a real multi-window manifest", () => {
     expect(main.snapTo).toBeUndefined();
     expect(eq.snapTo).toBe("main");
     expect(pl.snapTo).toBe("eq");
-    // Both secondaries start hidden, which is what made the docked chain's
-    // behaviour across a show the shipped default rather than an edge case.
     expect(eq.initial).toBe("hidden");
     expect(pl.initial).toBe("hidden");
   });
@@ -478,8 +445,6 @@ describe("a real multi-window manifest", () => {
           if (w.resize[k] !== undefined) nums.push(w.resize[k]!);
     }
     for (const n of nums) expect(Number.isInteger(n)).toBe(true);
-    // The values tst_windowsnap asserts the C++ host reads back, written out
-    // here so a change to either file has to be made in both.
     expect(ui!.windows.map((w) => [w.width, w.height]))
       .toEqual([[275, 116], [275, 116], [275, 232]]);
     expect(ui!.windows[0].shade!.height).toBe(14);
@@ -495,22 +460,15 @@ describe("a real multi-window manifest", () => {
                                     dir: "skins", extensions: ["wsz"] });
     expect(r.settings[1].key).toBe("scale");
     expect(r.settings[1].type).toBe("slider");
-    // Off by default. Enabling a plugin must not make melo's window disappear,
-    // and someone who wants both windows should not have to find a setting to
-    // get the shell back.
     const hide = r.settings!.find((f) => f.key === "hideShell")!;
     expect(hide.type).toBe("toggle");
     expect(hide.default).toBe(false);
-    // Likewise: a window that refuses to minimize is a surprise unless asked for.
     const up = r.settings!.find((f) => f.key === "alwaysUp")!;
     expect(up.type).toBe("toggle");
     expect(up.default).toBe(false);
   });
 });
 
-// The divergence itself, from both directions. A double that is not a whole
-// number reaches the shell as toInt()'s default 0 and fails there with a
-// message naming neither the field nor the value, so it has to be refused here.
 describe("geometry numbers are whole pixels", () => {
   const w = (over: Record<string, unknown>) =>
     validateUi({ windows: [{ ...win, ...over }] }, dir, 3).error;
@@ -523,8 +481,6 @@ describe("geometry numbers are whole pixels", () => {
     expect(w({ width: 2147483648 })).toMatch(/whole pixels/);
     expect(w({ height: 1e300 })).toMatch(/whole pixels/);
   });
-  // stepH 2147483647 would overflow the shell's int quantiser: a size, minimum
-  // or step past 16384 is refused on both sides.
   it("rejects a window size, minimum or step past 16384", () => {
     expect(w({ width: 16385 })).toMatch(/from 1 to 16384/);
     expect(w({ height: 2147483647 })).toMatch(/from 1 to 16384/);
@@ -537,9 +493,6 @@ describe("geometry numbers are whole pixels", () => {
     expect(w({ width: 275, height: 116 })).toBeNull();
     expect(w({ width: 1, height: 1 })).toBeNull();
   });
-  // The one place a fractional number is CORRECT, asserted so that "make the
-  // numbers consistent" cannot quietly delete it. A slider's from/to/step go
-  // to melo's Settings page as JS numbers and never through toInt().
   it("still accepts a fractional slider range, which is not window geometry", () => {
     const r = validateSettings([
       { key: "gain", type: "slider", label: "Gain", from: 0, to: 1, step: 0.1 }]);
@@ -554,7 +507,6 @@ describe("geometry numbers are whole pixels", () => {
       .toMatch(/resize\.minHeight must be a whole pixel count from 1/);
     expect(validateUi({ snap: { distance: 10.5 }, windows: [win] }, dir, 3).error)
       .toMatch(/snap\.distance must be a non-negative whole/);
-    // ...and zero is still "no magnetism", not a rejected value.
     expect(validateUi({ snap: { distance: 0 }, windows: [win] }, dir, 3).error)
       .toBeNull();
   });
@@ -582,8 +534,6 @@ describe("geometry numbers are whole pixels", () => {
   });
 });
 
-// String() throws on an object whose own toString is not a function: these
-// messages must name such ids without it.
 describe("ui ids that cannot be printed", () => {
   const unprintable = { toString: 1 };
   it("are named as JSON instead of throwing", () => {

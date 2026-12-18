@@ -1,0 +1,806 @@
+{
+ "titles": [
+  {
+   "text": "\u591c\u306b\u99c6\u3051\u308b",
+   "latin": "Yoru ni Kakeru"
+  },
+  {
+   "text": "\u7fa4\u9752",
+   "latin": "Gunjou"
+  },
+  {
+   "text": "\u821e\u53f0\u6027\u30ca\u30cb\u30ab",
+   "latin": "Butaisei Nanika"
+  },
+  {
+   "text": "\u602a\u96fb\u8a71",
+   "latin": "Kaidenwa"
+  },
+  {
+   "text": "\u304d\u3063\u3068\u306d\uff01",
+   "latin": "Kitto ne!"
+  },
+  {
+   "text": "\u30a4\u30a4\u30b3\u3068\u5996\u72d0",
+   "latin": "Iiko to Youko"
+  },
+  {
+   "text": "\u5c06\u68cb\u4e00\u756a\uff01",
+   "latin": "Shougi Ichiban!"
+  },
+  {
+   "text": "\u4eba\u751f\u30de\u30bf\u30bf\u30d3",
+   "latin": "Jinsei Matatabi"
+  },
+  {
+   "text": "\u3044\u307e\u3059\u3050\u8f2a\u5efb",
+   "latin": "Imasugu Rinne"
+  },
+  {
+   "text": "\u3053\u306e\u3086\u3073\u3068\u307e\u308c",
+   "latin": "Kono Yubi Tomare"
+  },
+  {
+   "text": "\u3057\u3089\u306a\u3044\u30d7\u30e9\u30cd\u30c3\u30c8",
+   "latin": "Shiranai Puranetto"
+  },
+  {
+   "text": "\u3072\u3068\u308a\u3054\u3068",
+   "latin": "Hitorigoto"
+  },
+  {
+   "text": "\u307e\u306b\u307e\u306b",
+   "latin": "Manimani"
+  },
+  {
+   "text": "\u3084\u308b\u6c17\u304c\u306a\u3044",
+   "latin": "Yaruki ga Nai"
+  },
+  {
+   "text": "\u30a2\u30eb\u30b4\u30ea\u30ba\u30e0\u306e\u304d\u307e\u3050\u308c",
+   "latin": "Arugorizumu no Kimagure"
+  },
+  {
+   "text": "\u30ab\u30f3\u30b1\u30fc\u30ac\u30fc\u30eb",
+   "latin": "Kankee Gaaru"
+  },
+  {
+   "text": "\u30b9\u30d7\u30ea\u30c3\u30c8\u30c0\u30f3\u30b9",
+   "latin": "Supuritto Dansu"
+  },
+  {
+   "text": "\u30b9\u30fc\u30d1\u30fc\u30ce\u30f4\u30a1",
+   "latin": "Suupaanova"
+  },
+  {
+   "text": "\u30da\u30f3\u30c8\u30d0\u30eb\u30d3\u30bf\u30fc\u30eb",
+   "latin": "Pentobarubitaaru"
+  },
+  {
+   "text": "\u30df\u30b8\u5b50\u306e\u604b",
+   "latin": "Mijiko no Koi"
+  },
+  {
+   "text": "\u30df\u30e5\u30fc\u30c6\u30fc\u30b7\u30e7\u30f3",
+   "latin": "Myuuteeshon"
+  },
+  {
+   "text": "\u4e09\u65e5\u6708\u30b9\u30c6\u30c3\u30d7",
+   "latin": "Mikazuki Suteppu"
+  },
+  {
+   "text": "\u500b\u6027\u306b\u306a\u3063\u3061\u3083\u3063\u305f",
+   "latin": "Kosei ni Natchatta"
+  },
+  {
+   "text": "\u541b\u307f\u305f\u3044\u306b\u306a\u308a\u305f\u3044",
+   "latin": "Kimi Mitai ni Naritai"
+  },
+  {
+   "text": "\u5618\u304c\u3042\u308b",
+   "latin": "Uso ga Aru"
+  },
+  {
+   "text": "\u590f\u306b\u6eb6\u3051\u308b",
+   "latin": "Natsu ni Tokeru"
+  },
+  {
+   "text": "\u5bb6\u306e\u88cf\u3067\u30de\u30f3\u30dc\u30a6\u304c\u6b7b\u3093\u3067\u308b",
+   "latin": "Ie no Ura de Manbou ga Shinderu"
+  },
+  {
+   "text": "\u5e78\u798f\u5211",
+   "latin": "Koufukukei"
+  },
+  {
+   "text": "\u6050\u6016\uff01\u7834\u7dbb\uff01\u66b4\u529b\u6027\uff01",
+   "latin": "Kyoufu! Hatan! Bouryokusei!"
+  },
+  {
+   "text": "\u6843\u6e90\u90f7\u3078\u884c\u3053\u3046",
+   "latin": "Tougenkyou e Ikou"
+  },
+  {
+   "text": "\u69cb\u7bc9\u3057\u3066\u3044\u308b",
+   "latin": "Kouchiku Shiteiru"
+  },
+  {
+   "text": "\u6b8b\u97ff\u3068\u3086\u3081",
+   "latin": "Zankyou to Yume"
+  },
+  {
+   "text": "\u6c34\u65cf\u9928\u3067\u4f1a\u3044\u307e\u3057\u3087\u3046",
+   "latin": "Suizokukan de Aimashou"
+  },
+  {
+   "text": "\u767d\u65e5\u5922",
+   "latin": "Hakujitsumu"
+  },
+  {
+   "text": "\u9752\u306b\u97ff\u3044\u3066",
+   "latin": "Ao ni Hibiite"
+  },
+  {
+   "text": "\u30a2\u30a4\u30c9\u30eb",
+   "latin": "Aidoru"
+  },
+  {
+   "text": "\u602a\u7269",
+   "latin": "Kaibutsu"
+  },
+  {
+   "text": "\u3046\u3063\u305b\u3047\u308f",
+   "latin": "Usseewa"
+  },
+  {
+   "text": "\u7d05\u84ee\u83ef",
+   "latin": "Gurenge"
+  },
+  {
+   "text": "\u708e",
+   "latin": "Homura"
+  },
+  {
+   "text": "\u767d\u65e5",
+   "latin": "Hakujitsu"
+  },
+  {
+   "text": "\u30de\u30ea\u30fc\u30b4\u30fc\u30eb\u30c9",
+   "latin": "Mariigoorudo"
+  },
+  {
+   "text": "\u6253\u4e0a\u82b1\u706b",
+   "latin": "Uchiage Hanabi"
+  },
+  {
+   "text": "\u30c9\u30e9\u30a4\u30d5\u30e9\u30ef\u30fc",
+   "latin": "Doraifurawaa"
+  },
+  {
+   "text": "\u9999\u6c34",
+   "latin": "Kousui"
+  },
+  {
+   "text": "\u732b",
+   "latin": "Neko"
+  },
+  {
+   "text": "\u5343\u672c\u685c",
+   "latin": "Senbonzakura"
+  },
+  {
+   "text": "\u30e1\u30eb\u30c8",
+   "latin": "Meruto"
+  },
+  {
+   "text": "\u30ed\u30ad",
+   "latin": "Roki"
+  },
+  {
+   "text": "\u7802\u306e\u60d1\u661f",
+   "latin": "Suna no Wakusei"
+  },
+  {
+   "text": "\u5929\u30ce\u5f31",
+   "latin": "Ama no Jaku"
+  },
+  {
+   "text": "\u8133\u6f3f\u70b8\u88c2\u30ac\u30fc\u30eb",
+   "latin": "Noushou Sakuretsu Gaaru"
+  },
+  {
+   "text": "\u7089\u5fc3\u878d\u89e3",
+   "latin": "Roshin Yuukai"
+  },
+  {
+   "text": "\u30ed\u30fc\u30ea\u30f3\u30ac\u30fc\u30eb",
+   "latin": "Roorin Gaaru"
+  },
+  {
+   "text": "\u30de\u30c8\u30ea\u30e7\u30b7\u30ab",
+   "latin": "Matoryoshika"
+  },
+  {
+   "text": "\u30d1\u30f3\u30c0\u30d2\u30fc\u30ed\u30fc",
+   "latin": "Panda Hiiroo"
+  },
+  {
+   "text": "\u30ab\u30b2\u30ed\u30a6\u30c7\u30a4\u30ba",
+   "latin": "Kagerou Deizu"
+  },
+  {
+   "text": "\u591c\u660e\u3051\u3068\u86cd",
+   "latin": "Yoake to Hotaru"
+  },
+  {
+   "text": "\u547d\u306b\u5acc\u308f\u308c\u3066\u3044\u308b",
+   "latin": "Inochi ni Kirawareteiru"
+  },
+  {
+   "text": "\u30f4\u30a1\u30f3\u30d1\u30a4\u30a2",
+   "latin": "Vanpaia"
+  },
+  {
+   "text": "\u30b7\u30e3\u30eb\u30eb",
+   "latin": "Sharuru"
+  },
+  {
+   "text": "\u30b0\u30c3\u30d0\u30a4\u5ba3\u8a00",
+   "latin": "Gubbai Sengen"
+  },
+  {
+   "text": "\u30c1\u30e5\u30fc\u30ea\u30f3\u30b0\u30e9\u30d6",
+   "latin": "Chuuringu Rabu"
+  },
+  {
+   "text": "\u30d9\u30ce\u30e0",
+   "latin": "Benomu"
+  },
+  {
+   "text": "\u9154\u3044\u3069\u308c\u77e5\u3089\u305a",
+   "latin": "Yoidore Shirazu"
+  },
+  {
+   "text": "\u6669\u9910\u6b4c",
+   "latin": "Bansanka"
+  },
+  {
+   "text": "\u6625\u6ce5\u68d2",
+   "latin": "Haru Dorobou"
+  },
+  {
+   "text": "\u82b1\u306b\u4ea1\u970a",
+   "latin": "Hana ni Bourei"
+  },
+  {
+   "text": "\u8a00\u3063\u3066\u3002",
+   "latin": "Itte."
+  },
+  {
+   "text": "\u305f\u3060\u541b\u306b\u6674\u308c",
+   "latin": "Tada Kimi ni Hare"
+  },
+  {
+   "text": "\u3060\u304b\u3089\u50d5\u306f\u97f3\u697d\u3092\u8f9e\u3081\u305f",
+   "latin": "Dakara Boku wa Ongaku o Yameta"
+  },
+  {
+   "text": "\u524d\u524d\u524d\u4e16",
+   "latin": "Zenzenzense"
+  },
+  {
+   "text": "\u306a\u3093\u3067\u3082\u306a\u3044\u3084",
+   "latin": "Nandemonaiya"
+  },
+  {
+   "text": "\u5c0f\u3055\u306a\u604b\u306e\u3046\u305f",
+   "latin": "Chiisana Koi no Uta"
+  },
+  {
+   "text": "\u6804\u5149\u306e\u67b6\u6a4b",
+   "latin": "Eikou no Kakehashi"
+  },
+  {
+   "text": "\u4e16\u754c\u306b\u4e00\u3064\u3060\u3051\u306e\u82b1",
+   "latin": "Sekai ni Hitotsu Dake no Hana"
+  },
+  {
+   "text": "\u6b8b\u9177\u306a\u5929\u4f7f\u306e\u30c6\u30fc\u30bc",
+   "latin": "Zankoku na Tenshi no Teeze"
+  },
+  {
+   "text": "\u5929\u4f53\u89b3\u6e2c",
+   "latin": "Tentai Kansoku"
+  },
+  {
+   "text": "\u6625\u3088\u3001\u6765\u3044",
+   "latin": "Haru yo, Koi"
+  },
+  {
+   "text": "\u3072\u307e\u308f\u308a\u306e\u7d04\u675f",
+   "latin": "Himawari no Yakusoku"
+  },
+  {
+   "text": "\u4e38\u306e\u5185\u30b5\u30c7\u30a3\u30b9\u30c6\u30a3\u30c3\u30af",
+   "latin": "Marunouchi Sadisutikku"
+  },
+  {
+   "text": "\u604b",
+   "latin": "Koi"
+  },
+  {
+   "text": "\u6771\u4eac\u30d5\u30e9\u30c3\u30b7\u30e5",
+   "latin": "Toukyou Furasshu"
+  },
+  {
+   "text": "\u65b0\u6642\u4ee3",
+   "latin": "Shinjidai"
+  },
+  {
+   "text": "\u795d\u798f",
+   "latin": "Shukufuku"
+  },
+  {
+   "text": "\u52c7\u8005",
+   "latin": "Yuusha"
+  },
+  {
+   "text": "\u602a\u7363\u306e\u82b1\u5504",
+   "latin": "Kaijuu no Hanauta"
+  },
+  {
+   "text": "\u8e0a\u308a\u5b50",
+   "latin": "Odoriko"
+  },
+  {
+   "text": "\u96ea\u306e\u83ef",
+   "latin": "Yuki no Hana"
+  },
+  {
+   "text": "\u611b\u3057\u3066\u611b\u3057\u3066\u611b\u3057\u3066",
+   "latin": "Aishite Aishite Aishite"
+  },
+  {
+   "text": "\u541b\u306e\u77e5\u3089\u306a\u3044\u7269\u8a9e",
+   "latin": "Kimi no Shiranai Monogatari"
+  },
+  {
+   "text": "\u9752\u3068\u590f",
+   "latin": "Ao to Natsu"
+  },
+  {
+   "text": "\u518d\u4f1a",
+   "latin": "Saikai"
+  },
+  {
+   "text": "\u5c11\u5973\u30ec\u30a4",
+   "latin": "Shoujo Rei"
+  },
+  {
+   "text": "\u4e59\u5973\u89e3\u5256",
+   "latin": "Otome Kaibou"
+  },
+  {
+   "text": "\u79d2\u91dd\u3092\u565b\u3080",
+   "latin": "Byoushin o Kamu"
+  },
+  {
+   "text": "\u5e1d\u56fd\u5c11\u5973",
+   "latin": "Teikoku Shoujo"
+  },
+  {
+   "text": "\u30a8\u30a4\u30ea\u30a2\u30f3\u30a8\u30a4\u30ea\u30a2\u30f3",
+   "latin": "Eirian Eirian"
+  },
+  {
+   "text": "\u56de\u308b\u7a7a\u3046\u3055\u304e",
+   "latin": "Mawaru Sora Usagi"
+  },
+  {
+   "text": "\u732b\u306e\u5730\u7403\u5100",
+   "latin": "Neko no Chikyuugi"
+  }
+ ],
+ "artists": [
+  {
+   "text": "\u7c73\u6d25\u7384\u5e2b",
+   "latin": "Yonezu Kenshi"
+  },
+  {
+   "text": "\u304d\u304f\u304a",
+   "latin": "Kikuo"
+  },
+  {
+   "text": "\u521d\u97f3\u30df\u30af",
+   "latin": "Hatsune Miku"
+  },
+  {
+   "text": "\u91cd\u97f3\u30c6\u30c8",
+   "latin": "Kasane Teto"
+  },
+  {
+   "text": "\u93e1\u97f3\u30ea\u30f3",
+   "latin": "Kagamine Rin"
+  },
+  {
+   "text": "\u93e1\u97f3\u30ec\u30f3",
+   "latin": "Kagamine Ren"
+  },
+  {
+   "text": "\u5de1\u97f3\u30eb\u30ab",
+   "latin": "Megurine Ruka"
+  },
+  {
+   "text": "\u6b4c\u611b\u30e6\u30ad",
+   "latin": "Kaai Yuki"
+  },
+  {
+   "text": "\u82b1\u9688\u5343\u51ac",
+   "latin": "Hanakuma Chifuyu"
+  },
+  {
+   "text": "\u53ef\u4e0d",
+   "latin": "Kafu"
+  },
+  {
+   "text": "\u97f3\u8857\u30a6\u30ca",
+   "latin": "Otomachi Una"
+  },
+  {
+   "text": "\u8db3\u7acb\u30ec\u30a4",
+   "latin": "Adachi Rei"
+  },
+  {
+   "text": "\u96ea\u6b4c\u30e6\u30d5",
+   "latin": "Setsuka Yufu"
+  },
+  {
+   "text": "\u767d\u4e0a\u30d5\u30d6\u30ad",
+   "latin": "Shirakami Fubuki"
+  },
+  {
+   "text": "\u3082\u304f\u308d",
+   "latin": "Mokuro"
+  },
+  {
+   "text": "\u3048\u3044\u3077",
+   "latin": "Eipu"
+  },
+  {
+   "text": "\u3061\u304f\u308f",
+   "latin": "Chikuwa"
+  },
+  {
+   "text": "\u661f\u8857\u3059\u3044\u305b\u3044",
+   "latin": "Hoshimachi Suisei"
+  },
+  {
+   "text": "\u5b9d\u9418\u30de\u30ea\u30f3",
+   "latin": "Houshou Marin"
+  },
+  {
+   "text": "\u514e\u7530\u307a\u3053\u3089",
+   "latin": "Usada Pekora"
+  },
+  {
+   "text": "\u6e4a\u3042\u304f\u3042",
+   "latin": "Minato Akua"
+  },
+  {
+   "text": "\u3055\u304f\u3089\u307f\u3053",
+   "latin": "Sakura Miko"
+  },
+  {
+   "text": "\u620c\u795e\u3053\u308d\u306d",
+   "latin": "Inugami Korone"
+  },
+  {
+   "text": "\u732b\u53c8\u304a\u304b\u3086",
+   "latin": "Nekomata Okayu"
+  },
+  {
+   "text": "\u5b87\u591a\u7530\u30d2\u30ab\u30eb",
+   "latin": "Utada Hikaru"
+  },
+  {
+   "text": "\u690e\u540d\u6797\u6a8e",
+   "latin": "Shiina Ringo"
+  },
+  {
+   "text": "\u4e2d\u5cf6\u307f\u3086\u304d",
+   "latin": "Nakajima Miyuki"
+  },
+  {
+   "text": "\u677e\u4efb\u8c37\u7531\u5b9f",
+   "latin": "Matsutouya Yumi"
+  },
+  {
+   "text": "\u5c71\u4e0b\u9054\u90ce",
+   "latin": "Yamashita Tatsurou"
+  },
+  {
+   "text": "\u7af9\u5185\u307e\u308a\u3084",
+   "latin": "Takeuchi Mariya"
+  },
+  {
+   "text": "\u7f8e\u7a7a\u3072\u3070\u308a",
+   "latin": "Misora Hibari"
+  },
+  {
+   "text": "\u5742\u672c\u4e5d",
+   "latin": "Sakamoto Kyuu"
+  },
+  {
+   "text": "\u4e45\u77f3\u8b72",
+   "latin": "Hisaishi Jou"
+  },
+  {
+   "text": "\u5742\u672c\u9f8d\u4e00",
+   "latin": "Sakamoto Ryuuichi"
+  },
+  {
+   "text": "\u7d30\u91ce\u6674\u81e3",
+   "latin": "Hosono Haruomi"
+  },
+  {
+   "text": "\u5e73\u6ca2\u9032",
+   "latin": "Hirasawa Susumu"
+  },
+  {
+   "text": "\u85e4\u4e95\u98a8",
+   "latin": "Fujii Kaze"
+  },
+  {
+   "text": "\u3042\u3044\u307f\u3087\u3093",
+   "latin": "Aimyon"
+  },
+  {
+   "text": "\u512a\u91cc",
+   "latin": "Yuuri"
+  },
+  {
+   "text": "\u745b\u4eba",
+   "latin": "Eito"
+  },
+  {
+   "text": "\u83c5\u7530\u5c06\u6689",
+   "latin": "Suda Masaki"
+  },
+  {
+   "text": "\u661f\u91ce\u6e90",
+   "latin": "Hoshino Gen"
+  },
+  {
+   "text": "\u798f\u5c71\u96c5\u6cbb",
+   "latin": "Fukuyama Masaharu"
+  },
+  {
+   "text": "\u6851\u7530\u4f73\u7950",
+   "latin": "Kuwata Keisuke"
+  },
+  {
+   "text": "\u5c3e\u5d0e\u8c4a",
+   "latin": "Ozaki Yutaka"
+  },
+  {
+   "text": "\u9577\u6e15\u525b",
+   "latin": "Nagabuchi Tsuyoshi"
+  },
+  {
+   "text": "\u4e95\u4e0a\u967d\u6c34",
+   "latin": "Inoue Yousui"
+  },
+  {
+   "text": "\u7389\u7f6e\u6d69\u4e8c",
+   "latin": "Tamaki Kouji"
+  },
+  {
+   "text": "\u6d5c\u5d0e\u3042\u3086\u307f",
+   "latin": "Hamasaki Ayumi"
+  },
+  {
+   "text": "\u5b89\u5ba4\u5948\u7f8e\u6075",
+   "latin": "Amuro Namie"
+  },
+  {
+   "text": "\u5016\u7530\u4f86\u672a",
+   "latin": "Kouda Kumi"
+  },
+  {
+   "text": "\u897f\u91ce\u30ab\u30ca",
+   "latin": "Nishino Kana"
+  },
+  {
+   "text": "\u4e2d\u68ee\u660e\u83dc",
+   "latin": "Nakamori Akina"
+  },
+  {
+   "text": "\u677e\u7530\u8056\u5b50",
+   "latin": "Matsuda Seiko"
+  },
+  {
+   "text": "\u5c71\u53e3\u767e\u6075",
+   "latin": "Yamaguchi Momoe"
+  },
+  {
+   "text": "\u5de5\u85e4\u9759\u9999",
+   "latin": "Kudou Shizuka"
+  },
+  {
+   "text": "\u5c0f\u7530\u548c\u6b63",
+   "latin": "Oda Kazumasa"
+  },
+  {
+   "text": "\u69c7\u539f\u656c\u4e4b",
+   "latin": "Makihara Noriyuki"
+  },
+  {
+   "text": "\u5e73\u4e95\u5805",
+   "latin": "Hirai Ken"
+  },
+  {
+   "text": "\u79e6\u57fa\u535a",
+   "latin": "Hata Motohiro"
+  },
+  {
+   "text": "\u68ee\u5c71\u76f4\u592a\u6717",
+   "latin": "Moriyama Naotarou"
+  },
+  {
+   "text": "\u4e2d\u5cf6\u7f8e\u5609",
+   "latin": "Nakashima Mika"
+  },
+  {
+   "text": "\u7d62\u9999",
+   "latin": "Ayaka"
+  },
+  {
+   "text": "\u5bb6\u5165\u30ec\u30aa",
+   "latin": "Ieiri Reo"
+  },
+  {
+   "text": "\u5e7e\u7530\u308a\u3089",
+   "latin": "Ikuta Rira"
+  },
+  {
+   "text": "\u6253\u9996\u7344\u9580\u540c\u597d\u4f1a",
+   "latin": "Uchikubi Gokumon Doukoukai"
+  },
+  {
+   "text": "\u6771\u4eac\u4e8b\u5909",
+   "latin": "Toukyou Jihen"
+  },
+  {
+   "text": "\u5d50",
+   "latin": "Arashi"
+  },
+  {
+   "text": "\u6b05\u574246",
+   "latin": "Keyakizaka46"
+  },
+  {
+   "text": "\u4e43\u6728\u574246",
+   "latin": "Nogizaka46"
+  },
+  {
+   "text": "\u65e5\u5411\u574246",
+   "latin": "Hinatazaka46"
+  },
+  {
+   "text": "\u6afb\u574246",
+   "latin": "Sakurazaka46"
+  },
+  {
+   "text": "\u7dd1\u9ec4\u8272\u793e\u4f1a",
+   "latin": "Ryokuoushoku Shakai"
+  },
+  {
+   "text": "\u7d50\u675f\u30d0\u30f3\u30c9",
+   "latin": "Kessoku Bando"
+  },
+  {
+   "text": "\u653e\u8ab2\u5f8c\u30c6\u30a3\u30fc\u30bf\u30a4\u30e0",
+   "latin": "Houkago Tiitaimu"
+  },
+  {
+   "text": "\u96fb\u6c17\u30b0\u30eb\u30fc\u30f4",
+   "latin": "Denki Guruuvu"
+  },
+  {
+   "text": "\u7b4b\u8089\u5c11\u5973\u5e2f",
+   "latin": "Kinniku Shoujo Tai"
+  },
+  {
+   "text": "\u4eba\u9593\u6905\u5b50",
+   "latin": "Ningen Isu"
+  },
+  {
+   "text": "\u76f8\u5bfe\u6027\u7406\u8ad6",
+   "latin": "Soutaisei Riron"
+  },
+  {
+   "text": "\u795e\u8056\u304b\u307e\u3063\u3066\u3061\u3083\u3093",
+   "latin": "Shinsei Kamattechan"
+  },
+  {
+   "text": "\u8d64\u3044\u516c\u5712",
+   "latin": "Akai Kouen"
+  },
+  {
+   "text": "\u6771\u4eac\u30b9\u30ab\u30d1\u30e9\u30c0\u30a4\u30b9\u30aa\u30fc\u30b1\u30b9\u30c8\u30e9",
+   "latin": "Toukyou Sukaparadaisu Ookesutora"
+  },
+  {
+   "text": "\u30b2\u30b9\u306e\u6975\u307f\u4e59\u5973",
+   "latin": "Gesu no Kiwami Otome"
+  },
+  {
+   "text": "\u5ca1\u5d0e\u4f53\u80b2",
+   "latin": "Okazaki Taiiku"
+  },
+  {
+   "text": "\u5927\u585a\u611b",
+   "latin": "Ootsuka Ai"
+  },
+  {
+   "text": "\u68ee\u9ad8\u5343\u91cc",
+   "latin": "Moritaka Chisato"
+  },
+  {
+   "text": "\u5927\u8cab\u5999\u5b50",
+   "latin": "Oonuki Taeko"
+  },
+  {
+   "text": "\u5409\u7530\u62d3\u90ce",
+   "latin": "Yoshida Takurou"
+  },
+  {
+   "text": "\u677e\u5c71\u5343\u6625",
+   "latin": "Matsuyama Chiharu"
+  },
+  {
+   "text": "\u5bae\u672c\u6d69\u6b21",
+   "latin": "Miyamoto Hiroji"
+  },
+  {
+   "text": "\u30e8\u30eb\u30b7\u30ab",
+   "latin": "Yorushika"
+  },
+  {
+   "text": "\u305a\u3063\u3068\u771f\u591c\u4e2d\u3067\u3044\u3044\u306e\u306b\u3002",
+   "latin": "Zutto Mayonaka de Ii no ni."
+  },
+  {
+   "text": "\u30dd\u30eb\u30ce\u30b0\u30e9\u30d5\u30a3\u30c6\u30a3",
+   "latin": "Porunogurafiti"
+  },
+  {
+   "text": "\u30b9\u30d4\u30c3\u30c4",
+   "latin": "Supittsu"
+  },
+  {
+   "text": "\u30b5\u30ab\u30ca\u30af\u30b7\u30e7\u30f3",
+   "latin": "Sakanakushon"
+  },
+  {
+   "text": "\u3086\u305a",
+   "latin": "Yuzu"
+  },
+  {
+   "text": "\u3044\u304d\u3082\u306e\u304c\u304b\u308a",
+   "latin": "Ikimonogakari"
+  },
+  {
+   "text": "\u3082\u3082\u3044\u308d\u30af\u30ed\u30fc\u30d0\u30fcZ",
+   "latin": "Momoiro Kuroobaa Z"
+  },
+  {
+   "text": "\u304d\u3083\u308a\u30fc\u3071\u307f\u3085\u3071\u307f\u3085",
+   "latin": "Kyarii Pamyupamyu"
+  },
+  {
+   "text": "\u30af\u30ea\u30fc\u30d7\u30cf\u30a4\u30d7",
+   "latin": "Kuriipuhaipu"
+  }
+ ]
+}

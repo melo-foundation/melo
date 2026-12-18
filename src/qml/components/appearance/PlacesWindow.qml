@@ -8,8 +8,6 @@ import "pick.js" as PickJs
 import "reach.js" as Reach
 import "elements.js" as E
 
-// A tint's places (its ⋯ › Places…): search and Pick add one, the list holds every
-// place it colours under where it shows, a row outlines its place, − hands it back.
 MeloWindow {
     id: pw
     objectName: "placesWindow"
@@ -36,7 +34,6 @@ MeloWindow {
         ThemeEdit.placesOutline = []
         if (ThemeEdit.placesPick.length) { ThemeEdit.placesPick = ""; if (typeof PickBridge !== "undefined") PickBridge.active = false }
     }
-    // the tint renamed or gone
     Connections {
         target: typeof ThemeBackend !== "undefined" ? ThemeBackend : null
         function onRevisionChanged() {
@@ -48,8 +45,6 @@ MeloWindow {
         }
     }
 
-    // ---- the list ----
-    // the rows: { head } a section, else { id, name, count, items, wins, sel, part, scope, chain, dim }
     property var rows: []
     function build() {
         const be = ThemeEdit.placesBackend
@@ -68,7 +63,6 @@ MeloWindow {
                 const area = Places.areaOf(h.chain)
                 for (const p of h.parts) {
                     seenKeys[p.key] = true
-                    // one row per name in an area: the play, pause and next buttons' controls together
                     const type = String(Theme.tree.type[p.sel] || "")
                     const name = Names.name(p.sel, ThemeEdit.nodeOf(p.sel), type,
                                             p.part === "edge" ? "edge" : type === "ink" || type === "line" ? "" : "face",
@@ -79,7 +73,6 @@ MeloWindow {
                         r = recs[id] = { id: id, key: p.key, name: name, area: area, subs: [], items: [], wins: [], dim: false }
                         order.push(id)
                     }
-                    // where Remove hands it back: the element it is in, else its area
                     const sub = { sel: p.sel, part: p.part, scope: elScope || area, chain: h.chain }
                     if (!r.subs.some(x => x.sel === sub.sel && x.part === sub.part && x.scope === sub.scope)) r.subs.push(sub)
                     r.items.push(h.item); r.wins.push(host.win)
@@ -115,7 +108,6 @@ MeloWindow {
     Connections { target: ThemeEdit; function onPlacesMemoChanged() { if (pw.visible) pw.build() } }
     Timer { interval: 1000; repeat: true; running: pw.visible; onTriggered: pw.build() }
 
-    // the row hovered, and the one chosen; the hovered one is outlined, else the chosen
     property int hoverIndex: -1
     property string chosen: ""
     function rowById(id) { return pw.rows.find(r => r.id === id) || null }
@@ -132,21 +124,18 @@ MeloWindow {
         pw.chosen = r.id
         if (r.items.length) Places.reveal(r.items[0])
     }
-    // the place back to the colour it had before the tint (ThemeBackend.releaseTintPlace)
     function remove(r) {
         for (const x of r.subs) ThemeEdit.placesBackend.releaseTintPlace(x.sel, x.scope, x.part, pw.tintId, x.chain)
         if (pw.chosen === r.id) pw.chosen = ""
         pw.hoverIndex = -1
         pw.build()
     }
-    // the place picked in the editor, its rows beside the panel
     function edit(r) {
         if (!r.items.length) return
         ThemeEdit.pick(r.items[0], r.wins[0], r.subs[0].part === "edge")
         if (pw.editor) { pw.editor.showIn("look", ""); pw.editor.requestActivate() }
     }
 
-    // ---- adding: a search over everything that takes a colour, and Pick ----
     function addOptions() {
         const ed = pw.editor
         if (!ed) return []
@@ -160,7 +149,7 @@ MeloWindow {
             const g = go.kind === "item" ? ed.found[go.key] : null
             const type = String(Theme.tree.type[role] || "")
             const el = g ? g.element : go.element || ""
-            const where = g ? g.scopes.filter(s => s !== "window").slice(0, 2).reverse().map(s => Reach.scopeWords(s, g.labels)[0]).join(" › ") : ""
+            const where = g ? g.scopes.filter(s => s !== "window").slice(0, 2).reverse().map(s => Reach.scopeWords(s, g.labels)[0]).join(" " + Theme.mark("forward") + " ") : ""
             out.push({ value: o.value, label: Names.name(role, ThemeEdit.nodeOf(role), type, edge ? "edge" : type === "ink" || type === "line" ? "" : "face",
                                                          el.length ? E.labelOf(el) : "") + (where.length ? " · " + where : ""),
                        sub: o.sub || "", role: role, edge: edge, chain: g ? g.scopes : [] })
@@ -168,8 +157,6 @@ MeloWindow {
         return out
     }
     property var adds: []
-    // a kind takes the tint everywhere it is, as Assign by picking does: every slot, or
-    // slot by slot where all its colours are grey
     function assign(role, edge, chain, node) {
         const n = node || ThemeEdit.nodeOf(role)
         const sel = Reach.selectorFor(n, ({ everything: false }), "")
@@ -253,12 +240,10 @@ MeloWindow {
                     objectName: isHead ? "placesHead:" + modelData.head : "placeRow:" + modelData.name
                     y: row.index * pw.rowH
                     width: flick.width; height: pw.rowH
-                    // on the row's buttons too: a handler on the row
                     HoverHandler {
                         enabled: !row.isHead
                         onHoveredChanged: { if (hovered) pw.hoverIndex = row.index; else if (pw.hoverIndex === row.index) pw.hoverIndex = -1 }
                     }
-                    // its buttons are their own
                     TapHandler { enabled: !row.isHead; onTapped: (pt) => { if (pt.position.x < tools.x) pw.choose(row.modelData) } }
                     Surface {
                         anchors.fill: parent
@@ -274,7 +259,6 @@ MeloWindow {
                         ink: row.isHead ? "textFaint" : Theme.selInk(row.modelData.dim ? "textFaint" : "text", row.picked)
                         elide: Text.ElideRight
                         readonly property bool stepped: row.isHead && Theme.stepSet("sectionLabel")
-                        // a head's case and tracking set here, not by `step`: a row reused for a place keeps none
                         font { pixelSize: stepped ? Theme.fs(10, "sectionLabel") : Theme.fs(row.isHead ? 10 : 12); family: Theme.fontFamily
                                weight: stepped ? Theme.fw(Theme.weightMedium, "sectionLabel@10") : row.isHead ? Theme.weightMedium : Font.Normal
                                capitalization: stepped ? Theme.step("sectionLabel@10").caps : Theme.labelCaps
@@ -290,13 +274,13 @@ MeloWindow {
                     }
                     Row {
                         id: tools
-                        anchors.right: parent.right; anchors.rightMargin: Theme.gap(2)
+                        anchors.right: parent.right; anchors.rightMargin: Math.max(Theme.gap(2), Theme.focusRingOn ? Theme.focusRingOffset + Theme.focusRingWidth : 0)
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: Theme.gap(3)
                         visible: !row.isHead
                         PushButton {
                             objectName: "placeRemove"
-                            width: Theme.ctl(22); height: Theme.sp(20); pad: 0; label: "−"; fontSize: 12
+                            width: Theme.ctl(22); height: Theme.sp(20); pad: 0; glyph: "minus"; label: "Remove"; fontSize: 12
                             onClicked: pw.remove(row.modelData)
                         }
                         PushButton {

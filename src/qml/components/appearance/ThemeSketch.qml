@@ -1,16 +1,11 @@
 import QtQuick
 
-// A theme at a glance until its bake lands: its window, title bar, header,
-// page, two cards, an accent and its player bar as plain rectangles in the
-// theme's own colours and corners. Nothing here shapes text or runs a shader,
-// so a grid of them costs next to nothing to build.
 Item {
     id: sk
     objectName: "themeSketch"
     property var resolved: ({ palette: ({}), settings: ({}) })
     readonly property var pal: resolved && resolved.palette ? resolved.palette : ({})
     readonly property var st: resolved && resolved.settings ? resolved.settings : ({})
-    // an entry's colour: a colour, a fill's base, or a stack's bottom layer
     function colourOf(name, fallback) {
         let e = sk.pal[name]
         if (e && typeof e === "object" && e.layers && e.layers.length) e = e.layers[0]

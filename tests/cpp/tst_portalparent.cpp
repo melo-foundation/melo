@@ -9,9 +9,6 @@
 #include "PortalDialog.h"
 #include "PortalParent.h"
 
-// A file dialog sends the window that opened it as the portal's parent_window.
-// A fake FileChooser on a private session bus records each request.
-
 bool meloRefuseFromPlugin(const char*) { return false; }
 
 class FakeChooser : public QObject, protected QDBusContext {
@@ -34,7 +31,6 @@ private:
     }
 };
 
-// The offscreen platform exports no handles; name the window instead.
 class TitledPortal : public PortalDialog {
 protected:
     QString parentHandle(QWindow* w) const override {
@@ -47,13 +43,13 @@ class TstPortalParent : public QObject {
     FakeChooser chooser_;
     TitledPortal portal_;
 
-    // Each PortalDialog entry point once; returns the parent_window each sent.
     QStringList openAll() {
         chooser_.methods.clear();
         chooser_.parents.clear();
         portal_.openFile("f", "Open", "Audio", {"*.mp3"}, false);
+        portal_.openFolder("d", "Folder");
         portal_.saveFile("s", "Save", "x.json", "Theme", {"*.json"});
-        if (!QTest::qWaitFor([this] { return chooser_.parents.size() == 2; }, 3000)) return {};
+        if (!QTest::qWaitFor([this] { return chooser_.parents.size() == 3; }, 3000)) return {};
         return chooser_.parents;
     }
     static void focus(QWindow* w) {
@@ -82,12 +78,11 @@ private slots:
         main.show();
         focus(&settings);
         QCOMPARE(portalParentWindow(), &settings);
-        const QStringList want(2, QStringLiteral("test:melo settings"));
+        const QStringList want(3, QStringLiteral("test:melo settings"));
         QCOMPARE(openAll(), want);
-        QCOMPARE(chooser_.methods, (QStringList{"OpenFile", "SaveFile"}));
+        QCOMPARE(chooser_.methods, (QStringList{"OpenFile", "OpenFile", "SaveFile"}));
     }
 
-    // a menu row's act runs while its popup still has focus
     void popupHandsOverToItsWindow() {
         QWindow main;
         main.setTitle("melo");
@@ -98,7 +93,7 @@ private slots:
         menu.setTransientParent(&main);
         focus(&menu);
         QCOMPARE(portalParentWindow(), &main);
-        QCOMPARE(openAll(), QStringList(2, QStringLiteral("test:melo")));
+        QCOMPARE(openAll(), QStringList(3, QStringLiteral("test:melo")));
     }
 };
 

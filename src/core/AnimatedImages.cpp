@@ -11,14 +11,11 @@
 #include <QCoreApplication>
 #include <cmath>
 
-// GIF and WebP through Qt's readers; APNG through Apng. Over the caps, or one
-// frame only, there is nothing to play.
 AnimatedDecode::Frames AnimatedDecode::decodeFile(const QString& path, const Apng::Caps& caps) {
     Frames out;
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly) || f.size() > (64ll << 20)) return out;
     const QByteArray bytes = f.readAll();
-    // decoded only as the format the name gives: APNG is a .png
     if (Apng::isApng(bytes) && ThemeAssets::pictureFormat(path) == "png") {
         const Apng::Animation a = Apng::decode(bytes, caps);
         out.frames = a.frames; out.delays = a.delays; out.loops = a.loops;
@@ -39,7 +36,6 @@ AnimatedDecode::Frames AnimatedDecode::decodeFile(const QString& path, const Apn
         out.delays.append(r.nextImageDelay());
         if (!r.canRead()) break;
     }
-    // Qt: -1 loops forever, n plays n more times; kept as APNG's 0 forever, n plays
     const int lc = r.loopCount();
     out.loops = lc < 0 ? 0 : lc + 1;
     if (out.frames.size() < 2) return {};
@@ -63,8 +59,6 @@ QString AnimatedPicture::fileSource() const {
     return stamp_ == 0 ? url_.toString() : url_.toString() + QLatin1Char('#') + QString::number(stamp_);
 }
 
-// one decode at a time, none for a file known to be still; frames that arrive
-// with nobody left to show them are not kept
 void AnimatedPicture::decode() {
     if (still_ || decoding_ == stamp_ || !AnimatedImages::moves(url_.toLocalFile())) return;
     QPointer<AnimatedPicture> guard(this);
@@ -131,8 +125,6 @@ void AnimatedPicture::left() {
     if (users_.isEmpty() && !delays_.isEmpty()) release_.start();
 }
 
-// Nobody shows it: the frames go, and it is the file again, whose first frame
-// is the next user's at once while the frames decode again.
 void AnimatedPicture::release() {
     if (!users_.isEmpty()) return;
     const bool wasPlaying = timer_.isActive();
@@ -149,15 +141,12 @@ void AnimatedPicture::release() {
     if (source_ != file) { source_ = file; emit sourceChanged(); }
 }
 
-// plays while someone shows it, from where it stopped; never past its loops
 void AnimatedPicture::sync() {
     const bool want = !active_.isEmpty() && !done_ && delays_.size() > 1;
     if (want && !timer_.isActive()) { carry_ = 0; arm(); emit playingChanged(); }
     else if (!want && timer_.isActive()) { timer_.stop(); emit playingChanged(); }
 }
 
-// The next frame no sooner than the animation rate allows; frames that fall
-// inside one tick are skipped, so the picture keeps its own speed.
 void AnimatedPicture::arm() {
     const int floorMs = int(std::ceil(1000.0 / AnimationClock::capFps()));
     iv_ = std::max(floorMs, AnimatedImages::playDelay(delays_.value(at_)) - carry_);
@@ -199,7 +188,6 @@ void AnimatedPicture::setFrames(QList<QImage> frames, QList<int> delays, int loo
     loops_ = loops;
     at_ = 0; played_ = 0; done_ = false;
     if (!moves_ && delays_.size() > 1) { moves_ = true; emit movesChanged(); }
-    // frame 0 is what the file showed: switch without a visible change
     if (delays_.size() > 1) { source_ = QStringLiteral("image://anim/%1/0").arg(id_); emit sourceChanged(); }
     sync();
 }
@@ -211,10 +199,8 @@ QImage AnimatedPicture::frame(int i, const QSize& want) {
     if (!want.isValid() || (want.width() <= 0 && want.height() <= 0)
         || ((want.width() <= 0 || want.width() >= f.width()) && (want.height() <= 0 || want.height() >= f.height())))
         return f;
-    // decoded smaller once per size, as the fill's 1024px tile asks
     QSize to = f.size().scaled(want.width() > 0 ? want.width() : f.width(),
                                want.height() > 0 ? want.height() : f.height(), Qt::KeepAspectRatio);
-    // a few sizes at once; a new one past them starts the set again
     if (!scaled_.contains(sizeKey(to)) && scaled_.size() >= 4) scaled_.clear();
     QList<QImage>& list = scaled_[sizeKey(to)];
     if (list.size() != frames_.size()) list = QList<QImage>(frames_.size());
@@ -247,9 +233,6 @@ AnimatedPicture* AnimatedImages::track(const QString& url) {
     return p;
 }
 
-// A save replaces the file or rewrites it in steps: shown again once it has
-// settled, and watched again, since a replaced file drops out of the watcher.
-// A file still missing is looked for again, 20 times over 4 s.
 void AnimatedImages::changed(const QString& path) {
     if (QTimer* t = settling_.value(path)) { t->setProperty("tries", 0); t->start(); return; }
     auto* t = new QTimer(this);

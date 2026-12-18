@@ -2,7 +2,6 @@ import QtQuick
 import QtTest
 import "../../src/qml/components/nowplaying/artsizes.js" as ArtSizes
 
-// Now Playing's art, largest first, for both of YouTube's picture hosts
 TestCase {
     name: "ArtSizes"
 

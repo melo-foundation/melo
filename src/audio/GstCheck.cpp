@@ -1,4 +1,5 @@
 #include "GstCheck.h"
+#include "PullRace.h"
 #include <QDir>
 #include <QStringList>
 #include <QUrl>
@@ -12,8 +13,8 @@ namespace {
 struct CheckRun {
     GstElement* pipe = nullptr;
     std::mutex m;
-    QStringList used;      // demuxers, parsers and decoders decodebin plugged
-    QStringList missing;   // streams nothing could decode
+    QStringList used;
+    QStringList missing;
     int raw = 0;
 };
 
@@ -56,7 +57,6 @@ void onElementAdded(GstBin*, GstBin*, GstElement* el, gpointer user) {
     if (!r->used.contains(n)) r->used << n;
 }
 
-// empty when the file decoded to the end
 QString decode(const QString& path, CheckRun& r) {
     GstElement* dec = gst_element_factory_make("uridecodebin", nullptr);
     if (!dec) return QStringLiteral("no uridecodebin");
@@ -66,12 +66,12 @@ QString decode(const QString& path, CheckRun& r) {
     g_signal_connect(dec, "pad-added", G_CALLBACK(onPad), &r);
     g_signal_connect(dec, "unknown-type", G_CALLBACK(onUnknownType), &r);
     g_signal_connect(dec, "deep-element-added", G_CALLBACK(onElementAdded), &r);
+    meloAvoidPullRace(dec);
 
     QString err;
     GstBus* bus = gst_element_get_bus(r.pipe);
     if (gst_element_set_state(r.pipe, GST_STATE_PLAYING) == GST_STATE_CHANGE_FAILURE)
         err = QStringLiteral("will not start");
-    // 30 s: a fixture is a second or two of media
     const gint64 deadline = g_get_monotonic_time() + 30 * G_USEC_PER_SEC;
     while (err.isEmpty()) {
         const gint64 left = deadline - g_get_monotonic_time();
@@ -112,7 +112,7 @@ QString meloOpusDecoder() {
     GList* all = gst_element_factory_list_get_elements(GST_ELEMENT_FACTORY_TYPE_DECODABLE, GST_RANK_MARGINAL);
     GstCaps* opus = gst_caps_from_string("audio/x-opus, channel-mapping-family=(int)0, channels=(int)2");
     GList* fit = gst_element_factory_list_filter(all, opus, GST_PAD_SINK, FALSE);
-    fit = g_list_sort(fit, gst_plugin_feature_rank_compare_func);   // decodebin's order
+    fit = g_list_sort(fit, gst_plugin_feature_rank_compare_func);
     QString name;
     for (GList* l = fit; l && name.isEmpty(); l = l->next) {
         const gchar* klass = gst_element_factory_get_metadata(GST_ELEMENT_FACTORY(l->data), GST_ELEMENT_METADATA_KLASS);

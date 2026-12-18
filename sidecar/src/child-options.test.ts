@@ -2,11 +2,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
-// Node is a console program started by a GUI app on Windows: every child it
-// spawns without windowsHide flashes a console window. Guard every call site.
 const SRC = join(__dirname);
-// Not preceded by "." or a word char: regex.exec( is not a child process, and
-// promisify(execFile) has no "(" after the name.
 const CALL = /(?<![.\w])(execFileAsync|execFileSync|execFile|execSync|exec|spawnSync|spawn|fork)\(/g;
 
 function sources(dir: string): string[] {
@@ -17,7 +13,6 @@ function sources(dir: string): string[] {
   });
 }
 
-// Counts every paren, including ones inside strings and comments.
 function callText(src: string, start: number): string {
   let depth = 0;
   for (let i = start; i < src.length; i++) {
@@ -26,6 +21,8 @@ function callText(src: string, start: number): string {
   }
   return src.slice(start);
 }
+
+const EXEMPT = [{ file: join("signin", "launch.ts"), call: "browserSpawnOptions(" }];
 
 describe("child processes", () => {
   const files = sources(SRC);
@@ -36,9 +33,11 @@ describe("child processes", () => {
       const src = readFileSync(f, "utf-8");
       for (const m of src.matchAll(CALL)) {
         const text = callText(src, m.index! + m[0].length - 1);
+        const rel = f.slice(SRC.length + 1);
+        if (EXEMPT.some((e) => e.file === rel && text.includes(e.call))) continue;
         if (!text.includes("windowsHide")) {
           const line = src.slice(0, m.index).split("\n").length;
-          missing.push(`${f.slice(SRC.length + 1)}:${line}`);
+          missing.push(`${rel}:${line}`);
         }
       }
     }

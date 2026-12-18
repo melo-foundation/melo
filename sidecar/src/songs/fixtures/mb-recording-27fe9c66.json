@@ -1,0 +1,193 @@
+{
+ "disambiguation": "",
+ "artist-credit": [
+  {
+   "artist": {
+    "type": "Person",
+    "disambiguation": "Vocaloid producer",
+    "id": "23987750-a64d-4241-a147-2213890464a2",
+    "name": "\u304d\u304f\u304a",
+    "sort-name": "Kikuo",
+    "aliases": [
+     {
+      "type": "Search hint",
+      "end": null,
+      "locale": null,
+      "ended": false,
+      "name": "Kikou",
+      "primary": null,
+      "sort-name": "Kikou",
+      "begin": null,
+      "type-id": "1937e404-b981-3cb7-8151-4c86ebfc8d8e"
+     },
+     {
+      "type": "Legal name",
+      "end": null,
+      "locale": "en",
+      "name": "Kikuchi Keisuke",
+      "ended": false,
+      "primary": false,
+      "sort-name": "Kikuchi Keisuke",
+      "begin": null,
+      "type-id": "d4dcd0c0-b341-3612-a332-c0ce797b25cf"
+     },
+     {
+      "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc",
+      "sort-name": "Kikuo",
+      "begin": null,
+      "locale": "en",
+      "ended": false,
+      "name": "Kikuo",
+      "primary": true,
+      "type": "Artist name",
+      "end": null
+     },
+     {
+      "begin": "2003",
+      "sort-name": "kikk",
+      "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc",
+      "end": null,
+      "type": "Artist name",
+      "primary": null,
+      "ended": true,
+      "name": "kikk",
+      "locale": null
+     },
+     {
+      "type": "Artist name",
+      "end": null,
+      "locale": "ja",
+      "name": "\u304d\u304f\u304a",
+      "ended": false,
+      "primary": true,
+      "sort-name": "\u304d\u304f\u304a",
+      "begin": null,
+      "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc"
+     },
+     {
+      "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc",
+      "sort-name": "\u304d\u304f\u304a\u3068\u30fc\u3093",
+      "begin": null,
+      "locale": null,
+      "ended": false,
+      "name": "\u304d\u304f\u304a\u3068\u30fc\u3093",
+      "primary": null,
+      "type": "Artist name",
+      "end": null
+     },
+     {
+      "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc",
+      "sort-name": "\u304d\u3063\u304f",
+      "begin": null,
+      "locale": null,
+      "name": "\u304d\u3063\u304f",
+      "ended": false,
+      "primary": null,
+      "type": "Artist name",
+      "end": null
+     },
+     {
+      "primary": null,
+      "ended": true,
+      "name": "\u304d\u3063\u304f\u306e\u30b7\u30e7\u30a6\u30fb\u30bf\u30a4\u30e0\uff01",
+      "locale": null,
+      "end": "2004-04-29",
+      "type": "Artist name",
+      "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc",
+      "begin": "2001",
+      "sort-name": "\u304d\u3063\u304f\u306e\u30b7\u30e7\u30a6\u30fb\u30bf\u30a4\u30e0\uff01"
+     },
+     {
+      "name": "\u5730\u7344\u5e95\u8fba",
+      "ended": true,
+      "locale": null,
+      "primary": null,
+      "end": "2014-01-03",
+      "type": "Artist name",
+      "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc",
+      "begin": null,
+      "sort-name": "\u5730\u7344\u5e95\u8fba"
+     },
+     {
+      "begin": null,
+      "sort-name": "\u83ca\u5730\u6075\u4ecb",
+      "type-id": "d4dcd0c0-b341-3612-a332-c0ce797b25cf",
+      "end": null,
+      "type": "Legal name",
+      "name": "\u83ca\u5730\u6075\u4ecb",
+      "ended": false,
+      "locale": null,
+      "primary": null
+     }
+    ],
+    "type-id": "b6e035f4-3ce9-331c-97df-83397230b0df",
+    "country": "JP"
+   },
+   "name": "\u304d\u304f\u304a",
+   "joinphrase": ""
+  }
+ ],
+ "title": "\u821e\u53f0\u6027\u30ca\u30cb\u30ab (Vocaloid ver.)",
+ "id": "27fe9c66-ac54-4f04-b348-0889ec6ab0d3",
+ "first-release-date": "2019-11-06",
+ "video": false,
+ "isrcs": [
+  "JPE561905977"
+ ],
+ "relations": [
+  {
+   "ended": false,
+   "work": {
+    "id": "fe2124cb-424c-42fa-bc1d-e32473218bdc",
+    "title": "\u821e\u53f0\u6027\u30ca\u30cb\u30ab",
+    "languages": [
+     "jpn"
+    ],
+    "type": "Song",
+    "disambiguation": "",
+    "attributes": [],
+    "type-id": "f061270a-2fd6-32f1-a641-f0f8676d14e6",
+    "language": "jpn",
+    "iswcs": [
+     "T-927.548.169-1"
+    ]
+   },
+   "target-type": "work",
+   "end": null,
+   "direction": "forward",
+   "attributes": [],
+   "source-credit": "",
+   "target-credit": "",
+   "attribute-values": {},
+   "type": "performance",
+   "attribute-ids": {},
+   "type-id": "a3005666-a872-32c3-ad06-98af558e99b0",
+   "begin": null
+  }
+ ],
+ "length": 301139,
+ "aliases": [
+  {
+   "sort-name": "Histrionic",
+   "begin": null,
+   "type-id": "5d564c8f-97de-3572-94bb-7f40ad661499",
+   "type": "Recording name",
+   "end": null,
+   "primary": true,
+   "locale": "en",
+   "name": "Histrionic",
+   "ended": false
+  },
+  {
+   "type": null,
+   "end": null,
+   "locale": null,
+   "name": "\u821e\u53f0\u6027\u30ca\u30cb\u30ab (Vocaloid ver.)",
+   "ended": false,
+   "primary": null,
+   "sort-name": "\u821e\u53f0\u6027\u30ca\u30cb\u30ab (Vocaloid ver.)",
+   "begin": null,
+   "type-id": null
+  }
+ ]
+}

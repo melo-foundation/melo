@@ -4,9 +4,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// The player bar keeps a renderer per layout it may swap to. Layouts the warm list stops
-// naming (a theme switch) are dropped once no swap uses them; the shown one stays.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -import tests/qml/stubs -input tests/qml/tst_barprune.qml
 Item {
     id: root
     width: 900; height: 200
@@ -15,6 +12,10 @@ Item {
     TestCase {
         name: "BarPrune"
         when: windowShown
+        function test_the_bar_carries_the_plugin_sources() {
+            verify(Array.isArray(bar.pluginSources))
+            compare(bar.pluginSources.length, 0)
+        }
         function test_layouts_no_longer_warmed_go() {
             tryVerify(() => bar.shownItem !== null, 3000)
             const shown = bar.shownItem.key

@@ -4,14 +4,9 @@ import "../../src/qml"
 import "../../src/qml/components"
 import "../../src/qml/components/barstyles"
 
-// The window is frameless, so the title bar's buttons are the only window
-// controls. Each needs a role, a name, keyboard reach, a key and an assistive
-// press that do what a click does, and a focus ring.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_accessibility.qml
 Item {
     width: 600; height: 160
     TitleBar { id: title; width: 600 }
-    // no PlayerState in the test runner, so this one has no track
     TransportButton { id: next; y: 80; which: "next" }
 
     SignalSpy { id: searchSpy; target: title; signalName: "searchToggle" }
@@ -23,7 +18,6 @@ Item {
 
         function init() { searchSpy.clear(); settingsSpy.clear() }
 
-        // the title bar's own buttons, in row order, keyed by glyph
         function buttons() {
             const out = {}
             function walk(it) {
@@ -99,7 +93,6 @@ Item {
             compare(settingsSpy.count, 1)
         }
 
-        // A transport with nothing to play is named but skipped by Tab.
         function test_an_idle_transport_is_named_and_out_of_the_tab_order() {
             compare(next.Accessible.role, Accessible.Button)
             compare(next.Accessible.name, "Next track")

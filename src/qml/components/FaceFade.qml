@@ -1,8 +1,6 @@
 import QtQuick
 import ".."
 
-// A control face's colour change, `motion.face` long: on a state change of a shown face,
-// never on an apply (Theme.picking). An empty end fades in the other end's colour, not black
 Behavior {
     id: fade
     readonly property Item face: fade.targetProperty.object as Item

@@ -1,8 +1,3 @@
-// ThemeStore: undo, the kind tree's reaches, and tints. Included at the end
-// of ThemeStore.cpp for its file-local helpers (keysFor, lookParts, merged).
-
-// ---- undo ------------------------------------------------------------------
-// ui keys a step restores as they were, or clears: absent stays absent
 static const char* kDraftKeys[] = {"paletteOverrides", "layoutOverrides", "themeSwatches", "tints", "themePresets",
                                    "presetEdits", "colourMode", "customColours", "barEdits"};
 QVariantMap ThemeStore::draftSnapshot() const {
@@ -15,7 +10,6 @@ QVariantMap ThemeStore::draftSnapshot() const {
         if (settings_->uiHas(QLatin1String(k))) s[QLatin1String(k)] = settings_->uiGet(QLatin1String(k));
     return s;
 }
-// a draft put back: the worn theme and every override as captured
 void ThemeStore::applySnapshot(const QVariantMap& s) {
     const QVariantMap over = s.value(QStringLiteral("overrides")).toMap();
     QVariantMap patch = over;
@@ -30,12 +24,10 @@ void ThemeStore::applySnapshot(const QVariantMap& s) {
     const QString was = activeId_;
     activeId_ = s.value(QStringLiteral("from")).toString();
     patch[QStringLiteral("activeThemeId")] = activeId_;
-    // an arrangement put back is announced by the settings handler, as layoutsChanged
     settings_->uiApply(patch, clear);
     applyPalette();
     rebuildSettings();
     emit themeSwatchesChanged();
-    // a step back to another theme moves what its presets and styles read
     if (activeId_ != was) announceThemes();
 }
 static constexpr int kUndoDepth = 100;
@@ -112,7 +104,6 @@ void ThemeStore::renameTheme(const QString& id, const QString& name) {
 QVariantMap ThemeStore::themePalette(const QString& id) const {
     return drawnPalette(themeTree(id == activeId_ ? wornTheme() : findTheme(id)), baseTints(id));
 }
-// a frame band's colour follows a tint as a palette slot does
 static QJsonValue bandsResolved(const QJsonValue& frame, const QJsonArray& tints) {
     QJsonObject wf = frame.toObject();
     QJsonArray bs = wf.value(QStringLiteral("bands")).toArray();
@@ -132,7 +123,6 @@ QVariant ThemeStore::drawnSetting(const QString& key) const {
     if (key == QLatin1String("windowFrame")) v = bandsResolved(v, shownTints_);
     return ThemeFormat::shiftAll(v, ThemeFormat::allShift(shownTints_)).toVariant();
 }
-// settings as drawn: the bands' tints resolved, every colour under the All colours shift
 static QVariantMap shiftedSettings(QVariantMap st, const QJsonArray& tints) {
     const QString wf = QStringLiteral("windowFrame");
     if (st.contains(wf)) st[wf] = bandsResolved(QJsonValue::fromVariant(st.value(wf)), tints).toVariant();
@@ -141,14 +131,11 @@ static QVariantMap shiftedSettings(QVariantMap st, const QJsonArray& tints) {
     return ThemeFormat::shiftAll(QJsonObject::fromVariantMap(st), s).toObject().toVariantMap();
 }
 QVariantMap ThemeStore::themeResolved(const QString& id) const {
-    // "variant:<kind>:<preset>": the worn theme with a style on it, for a
-    // style's preview; a layout names the main bar's
     if (id.startsWith(QLatin1String("variant:"))) return withStyle(id, themeResolved(activeId_), currentTints());
     if (id == activeId_)
         return QVariantMap{{"palette", resolvedPalette_}, {"settings", shiftedSettings(shownSettings_, shownTints_)}};
     return themeSaved(id);
 }
-// what themeprefs.js kindOf reads: palette.window, settings.opacity.window, cornerStyle, windowRadius
 static QVariantMap lookOf(const QVariantMap& r) {
     QVariantMap settings;
     const QVariantMap st = r.value("settings").toMap();
@@ -160,9 +147,7 @@ static QVariantMap lookOf(const QVariantMap& r) {
 }
 QVariantMap ThemeStore::resolvedLook(const QString& id) const { return lookOf(themeSaved(id)); }
 QVariantMap ThemeStore::themeLook(const QString& id) const {
-    // the worn theme's edits show; the rest are as saved, read once per content
     if (id == activeId_) return lookOf(themeResolved(id));
-    // a built-in as shipped: resolving Hi-Fi's costs 46-91 ms
     if (const ListedTheme* e = listed(id); e && e->builtIn && !e->ownPresets) {
         static const QJsonObject shipped = QJsonDocument::fromJson(QByteArray(kBuiltInLooks)).object();
         if (shipped.contains(id)) return shipped.value(id).toObject().toVariantMap();
@@ -197,15 +182,13 @@ void ThemeStore::fillLooks(std::function<bool()> quiet) {
     }
     fillTimer_->start(1000);
 }
-// In list order, so the first tiles of All themes are ready first. Reading a
-// file and resolving its look are separate steps: Hi-Fi's are 19 and 46-91 ms.
 void ThemeStore::fillStep() {
     if (fillWhen_ && !fillWhen_()) { fillTimer_->start(500); return; }
     readLooks();
     const qsizetype all = builtIns_.size() + userThemes_.size();
     while (fillAt_ < all) {
         const qsizetype i = fillAt_;
-        const bool builtIn = i < builtIns_.size();   // shipped, or resolved when the picker asks
+        const bool builtIn = i < builtIns_.size();
         const QString id = builtIn ? builtIns_[i].id : userThemes_[i - builtIns_.size()].id;
         const QByteArray key = builtIn || id == activeId_ ? QByteArray() : lookKey(id);
         if (key.isEmpty() || looks_.contains(key)) { ++fillAt_; fillRead_ = false; continue; }
@@ -227,7 +210,6 @@ void ThemeStore::fillStep() {
     }
     if (qEnvironmentVariableIsSet("MELO_THEME_DEBUG")) std::fprintf(stderr, "[theme] looks filled\n");
 }
-// the theme's own content, what it points at, and how a look is read
 QByteArray ThemeStore::lookKey(const QString& id) const {
     const ListedTheme* e = listed(id);
     if (!e || e->hash.isEmpty()) return {};
@@ -243,7 +225,6 @@ QByteArray ThemeStore::lookKey(const QString& id) const {
 QString ThemeStore::looksPath() const {
     return QFileInfo(PictureBake::cacheRoot()).path() + QStringLiteral("/theme-looks.json");
 }
-// the looks of the themes there are now
 void ThemeStore::writeLooks() const {
     QJsonObject o;
     const auto add = [&](const ListedTheme& e) {
@@ -256,10 +237,6 @@ void ThemeStore::writeLooks() const {
     QSaveFile f(looksPath());
     if (f.open(QIODevice::WriteOnly)) { f.write(QJsonDocument(o).toJson(QJsonDocument::Compact)); f.commit(); }
 }
-// A theme whose default colours are the desktop's is drawn in its first other
-// default (Modern: Dark), with each desktop accent at its fallback: a tile never
-// reads the desktop's palette. A built-in's own palette is its default look; a
-// user theme is drawn in its default colours.
 QJsonObject ThemeStore::tileTheme(const QString& id) const {
     QJsonObject t = findTheme(id);
     const QJsonArray list = ThemePresets::colourPresets(t);
@@ -279,7 +256,6 @@ QJsonObject ThemeStore::tileTheme(const QString& id) const {
     for (int i = 0; cp.isEmpty() && i < list.size(); ++i)
         if (!desktop(list[i].toObject())) cp = list[i].toObject();
     if (cp.isEmpty()) return t;
-    // a palette lent by another theme is drawn from a copy, as wornBase draws it
     const QJsonObject src = paletteSource(t);
     if (src != t) {
         t["palette"] = src.value("palette");
@@ -298,19 +274,14 @@ QJsonObject ThemeStore::tileTheme(const QString& id) const {
     t["tints"] = tints;
     return t;
 }
-// a theme as its file has it, in its own colours: no edits, picks, Mode,
-// Amount or transparency, so only a save moves its tile; a style on the worn
-// theme as saved
 QVariantMap ThemeStore::themeSaved(const QString& id) const {
     const bool style = id.startsWith(QLatin1String("variant:"));
     const QJsonObject theme = tileTheme(style ? activeId_ : id);
     const QJsonArray tints = tintsOf(paletteSource(theme));
     QJsonObject s = merged(defaults_, themeSettingsOf(theme));
-    // size and behaviour are the profile's, whichever theme is shown
     for (const char* p : {"size", "behaviour"})
         for (const QString& k : keysFor(QLatin1String(p)))
             if (mergedSettings_.contains(k)) s[k] = QJsonValue::fromVariant(mergedSettings_[k]);
-    // the inline looks of the theme's own bar layouts
     QJsonObject raw = themeTree(theme);
     for (const char* slot : {"barMain", "barNp", "barMini"}) {
         const QString lid = s.value(QLatin1String(slot)).toString();
@@ -318,7 +289,6 @@ QVariantMap ThemeStore::themeSaved(const QString& id) const {
         for (auto it = vals.constBegin(); it != vals.constEnd(); ++it) raw.insert(it.key(), it.value());
     }
     QVariantMap pal = drawnPalette(raw, tints);
-    // a role added to the tree leaves the key of a theme that does not name it
     for (const QString& k : ThemeFormat::unsetNewerKeys(pal.keys(), raw)) pal.remove(k);
     const QVariantMap r{{"palette", pal}, {"settings", shiftedSettings(s.toVariantMap(), tints)}};
     return style ? withStyle(id, r, tints) : r;
@@ -343,13 +313,12 @@ QVariantList ThemeStore::wearPictures(const QString& id) const {
     const QJsonObject settings = t.value("settings").toObject();
     QVariantList out;
     QSet<QString> seen;
-    const double dpr = qApp ? qApp->devicePixelRatio() : 1.0;   // the highest of all screens
+    const double dpr = qApp ? qApp->devicePixelRatio() : 1.0;
     const auto add = [&](const QString& src, const char* size) {
         if (src.isEmpty() || seen.contains(QLatin1String(size) + src)) return;
         seen.insert(QLatin1String(size) + src);
         out.append(QVariantMap{{"src", src}, {"size", QLatin1String(size)}, {"url", picture(src, dpr)}});
     };
-    // a layer's picture is params.src; fit 4 and 5 place it at its own pixels (StyledFill)
     const std::function<void(const QJsonValue&)> walk = [&](const QJsonValue& v) {
         if (v.isArray()) { for (const QJsonValue& x : v.toArray()) walk(x); return; }
         if (!v.isObject()) return;
@@ -379,10 +348,7 @@ QJsonArray ThemeStore::savedStamp(const QString& id) const {
     for (const char* p : {"size", "behaviour"})
         for (const QString& k : keysFor(QLatin1String(p)))
             if (mergedSettings_.contains(k)) profile[k] = QJsonValue::fromVariant(mergedSettings_[k]);
-    // its revisions and those of the themes it takes parts from stand for the
-    // documents: a stamp holding the documents would keep every theme read
     QJsonArray a{id, revsOf(tid), profile};
-    // the layouts its bars name
     const QStringList bars = barsOf(tid);
     for (int i = 0; i < 3; ++i) {
         static const char* const kSlots[] = {"barMain", "barNp", "barMini"};
@@ -415,14 +381,12 @@ QVariantMap ThemeStore::withStyle(const QString& id, QVariantMap r, const QJsonA
     else {
         const QJsonObject body = findPreset(kind, pid).value("body").toObject();
         if (kind == QLatin1String("palette")) {
-            // the bar's inline looks stay: they draw under the same tints
             const QVariantMap was = r.value(QStringLiteral("palette")).toMap();
             QVariantMap pal = drawnPalette(body, tints);
             for (auto it = was.constBegin(); it != was.constEnd(); ++it)
                 if (it.key().startsWith(QLatin1Char('~'))) pal.insert(it.key(), it.value());
             r[QStringLiteral("palette")] = pal;
         }
-        // what applying it would write: the master's opacity map, the menu's own
         else {
             const QVariantMap patch = presetPatch(kind, body, st);
             for (auto it = patch.constBegin(); it != patch.constEnd(); ++it) st[it.key()] = it.value();
@@ -432,7 +396,6 @@ QVariantMap ThemeStore::withStyle(const QString& id, QVariantMap r, const QJsonA
     return r;
 }
 
-// ---- the tree ------------------------------------------------------------------
 QVariantMap ThemeStore::nodeParents() const { return ThemeFormat::nodeParents().toVariantMap(); }
 QVariantMap ThemeStore::nodeNames() const {
     QVariantMap m;
@@ -448,7 +411,6 @@ void ThemeStore::writeOverrides(const QVariantMap& set, const QStringList& unset
     applyPalette();
     rebuildSettings();
 }
-// the overrides hold these values already: writing them changes nothing
 bool ThemeStore::overridesHold(const QVariantMap& set) const {
     if (recordAdvanced_ && !wornColour().isEmpty()) return false;
     const QVariantMap over = settings_->uiGet("paletteOverrides", QVariantMap{}).toMap();
@@ -458,14 +420,11 @@ bool ThemeStore::overridesHold(const QVariantMap& set) const {
     }
     return true;
 }
-// the scopes a reach reads from: the reach and those outside it in the chain
 static QStringList reachScopes(const QString& scope, const QStringList& chain) {
     if (scope.isEmpty()) return {};
     const int at = chain.indexOf(scope);
     return at >= 0 ? chain.mid(at) : QStringList{scope};
 }
-// An entry naming its own kind and at most an effect draws the kind's colour from outside:
-// not a colour of its own (Brutalissimo's underlined account name)
 static bool followsOut(const QJsonValue& v, const QString& sel) {
     if (!v.isObject()) return false;
     const QJsonObject o = v.toObject();
@@ -473,10 +432,7 @@ static bool followsOut(const QJsonValue& v, const QString& sel) {
         if (it.key() != QLatin1String("kind") && it.key() != QLatin1String("effect")) return false;
     return ThemeFormat::canonicalKey(o.value(QStringLiteral("kind")).toString()) == ThemeFormat::canonicalKey(sel);
 }
-// "A+B": a family of kinds an edit at one reach writes together; a plain selector is a family of one
 static QStringList familyOf(const QString& selector) { return selector.split(QLatin1Char('+'), Qt::SkipEmptyParts); }
-// Places inside a reach with their own entry for the kind: for everywhere, every scoped entry
-// plus user overrides; for a scope, the picked chain's inner scopes plus element scopes inside it
 QVariantList ThemeStore::ownInside(const QString& selector, const QString& scope, const QString& part,
                                    const QStringList& chain) const {
     const QJsonObject theme = themeTree(wornTheme());
@@ -496,7 +452,6 @@ QVariantList ThemeStore::ownInside(const QString& selector, const QString& scope
             }
         }
     };
-    // everywhere: every scoped entry of the kind in the theme plus overrides
     if (scope.isEmpty()) {
         QSet<QString> scopes;
         for (auto it = theme.constBegin(); it != theme.constEnd(); ++it) {
@@ -510,7 +465,6 @@ QVariantList ThemeStore::ownInside(const QString& selector, const QString& scope
         for (const QString& s : scopes) add(s);
         return out;
     }
-    // a scope: the picked chain's scopes inside it, plus element scopes named <scope>.<x>
     const int at = chain.indexOf(scope);
     if (at <= 0) return out;
     for (const QString& s : chain.mid(0, at)) add(s);
@@ -525,7 +479,6 @@ QVariantList ThemeStore::ownInside(const QString& selector, const QString& scope
     }
     return out;
 }
-// A write at a reach covers the thing picked: the scopes inside the reach drop their own entry
 void ThemeStore::giveWayInside(QVariantMap& set, QStringList& unset, const QString& selector, const QString& scope,
                                const QString& part, const QStringList& chain) const {
     const QVariantList own = ownInside(selector, scope, part, chain);
@@ -534,12 +487,10 @@ void ThemeStore::giveWayInside(QVariantMap& set, QStringList& unset, const QStri
         const QString k = m.value("key").toString();
         if (k.isEmpty() || set.contains(k)) continue;
         const QJsonObject theme = themeTree(wornTheme());
-        // the theme's own colour is unset; an override over a theme entry that follows out goes
         if (theme.contains(k) && !followsOut(theme.value(k), ThemeFormat::parseSelector(k).key)) set[k] = QVariant::fromValue(nullptr);
         else unset << k;
     }
 }
-// the tints a key resolves with: the theme's, re-bound by the scope it sits in
 static ThemeFormat::TintMap tintsIn(const QJsonObject& raw, const QString& key, const QJsonArray& tints) {
     ThemeFormat::TintMap tm = liveTints(tints);
     const QString scope = ThemeFormat::parseSelector(key).scope;
@@ -552,17 +503,13 @@ static ThemeFormat::TintMap tintsIn(const QJsonObject& raw, const QString& key, 
     }
     return tm;
 }
-// an entry for a key, each literal beside a ref the colour it draws there (a scope's tints included)
 QJsonValue ThemeStore::literalsAt(const QString& key, const QJsonValue& e) const {
     return ThemeFormat::withLiterals(QJsonObject{{key, e}}, tintsIn(rawPalette(), key, currentTints())).value(key);
 }
-// what a tint's colour is written as: a hex, or a desktop colour, the accent
-// with its colour now as the fallback
 static QString tintEntry(const QString& colour) {
     if (colour == QLatin1String("systemaccent"))
         return QStringLiteral("systemaccent:") + QGuiApplication::palette().color(QPalette::Highlight).name();
     if (ThemeFormat::isDesktopColour(colour)) return colour;
-    // a tint keeps its alpha: every place following it draws at it
     const QColor c(colour);
     return c.isValid() ? c.name(c.alpha() < 255 ? QColor::HexArgb : QColor::HexRgb) : QString();
 }
@@ -572,7 +519,6 @@ QJsonObject ThemeStore::winningEntry(const QString& selector, const QString& sco
     const ThemeFormat::Hit h = ThemeFormat::resolveScoped(raw, selector, reachScopes(scope, chain), part);
     if (h.key.isEmpty()) return {};
     if (!ThemeFormat::parseSelector(h.key).scope.isEmpty() && followsOut(h.entry, selector)) {
-        // one scope out's entry, wearing this one's effect: an edit here starts from what shows
         const QStringList rs = reachScopes(scope, chain);
         const int at = int(rs.indexOf(ThemeFormat::parseSelector(h.key).scope));
         QJsonObject outer = winningEntry(selector, at >= 0 ? rs.value(at + 1) : QString(), part, chain);
@@ -585,7 +531,6 @@ QJsonObject ThemeStore::winningEntry(const QString& selector, const QString& sco
         }
         return outer;
     }
-    // its literals as they draw now, refs kept, so an edit starts from what shows
     const QJsonObject one = ThemeFormat::withLiterals(QJsonObject{{h.key, h.entry}}, tintsIn(raw, h.key, currentTints()));
     return QJsonObject{{"key", h.key}, {"entry", one.value(h.key)}};
 }
@@ -598,13 +543,11 @@ QVariantMap ThemeStore::nodeValue(const QString& selector, const QString& scope,
     QVariantMap out{{"key", here}, {"set", raw.contains(here) && !raw.value(here).isNull()}, {"from", h.key},
                     {"edited", settings_->uiGet("paletteOverrides", QVariantMap{}).toMap().contains(here)}};
     if (h.key.isEmpty()) {
-        // no node names it: the built-in default, or for a part the component's own
         out["colour"] = QString();
         out["slots"] = QVariantList{};
         return out;
     }
     if (!ThemeFormat::parseSelector(h.key).scope.isEmpty() && followsOut(h.entry, selector)) {
-        // drawn as one scope out draws it: that value, this place's key
         const QStringList rs = reachScopes(scope, chain);
         const int at = int(rs.indexOf(ThemeFormat::parseSelector(h.key).scope));
         QVariantMap outer = nodeValue(selector, at >= 0 ? rs.value(at + 1) : QString(), part, chain);
@@ -614,9 +557,7 @@ QVariantMap ThemeStore::nodeValue(const QString& selector, const QString& scope,
     const QJsonValue lit = ThemeFormat::withLiterals(QJsonObject{{h.key, h.entry}}, tintsIn(raw, h.key, currentTints())).value(h.key);
     out["colour"] = ThemeFormat::firstColour(lit);
     out["entry"] = ThemeFormat::resolveRefs(lit, tintsIn(raw, h.key, currentTints())).toVariant();
-    // the entry with its refs: what the picker opens on, so a slot keeps following
     out["refs"] = lit.toVariant();
-    // each colour slot: its colour, and the tint it follows with its offsets
     QVariantList slotList;
     const int n = ThemeFormat::slotCount(lit);
     QStringList cols = ThemeFormat::literalsOf(lit);
@@ -631,7 +572,6 @@ QVariantMap ThemeStore::nodeValue(const QString& selector, const QString& scope,
         slotList << sm;
     }
     out["slots"] = slotList;
-    // the tint a part follows: the first of its slots that follows one
     for (int i = 0; i < n; ++i) {
         const QString id = ThemeFormat::slotRef(lit, i).value("id").toString();
         if (!id.isEmpty()) { out["tint"] = id; break; }
@@ -664,14 +604,11 @@ void ThemeStore::setNode(const QString& selector, const QString& scope, const QS
     EditStep step(this);
     writeOverrides(set, unset);
 }
-// the entry an edit at a reach starts from: what wins there, or a flat colour
 static QJsonValue seedEntry(const QJsonObject& win, const QString& fallback) {
     const QJsonValue e = win.value(QStringLiteral("entry"));
     if (!e.isUndefined() && !e.isNull()) return e;
     return QJsonValue(fallback.isEmpty() ? QStringLiteral("#808080") : fallback);
 }
-// A colour picked for a part: its first slot takes it. A slot following a tint
-// keeps following it, with the offsets that give the colour picked.
 QJsonValue ThemeStore::slotColoured(const QString& selector, const QString& scope, const QString& part,
                                     const QString& colour, const QStringList& chain, int slot) const {
     const QColor qc(colour);
@@ -686,7 +623,6 @@ QJsonValue ThemeStore::slotColoured(const QString& selector, const QString& scop
         const ThemeFormat::TintMap tm = tintsIn(rawPalette(), key, currentTints());
         const QString id = ref.value("id").toString();
         if (tm.contains(id)) e = ThemeFormat::assignTint(e, at, id, tm.value(id));
-        // a ref with its own alpha keeps it, at the colour's alpha
         if (ref.value("a").isDouble()) {
             QJsonObject r = ThemeFormat::slotRef(e, at);
             r["a"] = c.a;
@@ -707,13 +643,10 @@ void ThemeStore::setNodeColour(const QString& selector, const QString& scope, co
     EditStep step(this);
     writeOverrides(set, unset);
 }
-// While the picker is open: what the screen would show with this value at the
-// reach (a whole entry, or one slot's colour), nothing written.
 void ThemeStore::previewNode(const QString& selector, const QString& scope, const QString& part, int slot,
                              const QVariant& value, const QStringList& chain, bool coverInside) {
     const QVariant v = unwrapJs(value);
     QJsonObject raw = rawPalette();
-    // covering the places inside with their own colour: drawn as if they gave way
     if (coverInside)
         for (const QVariant& o : ownInside(selector, scope, part, chain)) raw.remove(o.toMap().value("key").toString());
     for (const QString& one : familyOf(selector)) {
@@ -780,13 +713,11 @@ void ThemeStore::releaseTintPlace(const QString& selector, const QString& scope,
     const QJsonObject theme = themeTree(wornTheme());
     const ThemeFormat::Hit th = ThemeFormat::resolveScoped(theme, selector, reachScopes(scope, chain), part);
     const bool themeTies = !th.key.isEmpty() && ThemeFormat::tintsOf(th.entry).contains(tintId);
-    // the theme names nothing here: an assignment made here is dropped, back to the default
     if (th.key.isEmpty() && settings_->uiGet("paletteOverrides", QVariantMap{}).toMap().contains(key)) {
         writeOverrides({}, {key});
         return;
     }
     if (!th.key.isEmpty() && !themeTies) {
-        // what the theme gives it, before the tint was assigned
         if (th.key == key) writeOverrides({}, {key});
         else writeOverrides({{key, ThemeFormat::withLiterals(QJsonObject{{th.key, th.entry}}, tintsIn(theme, th.key, baseTints(activeId_))).value(th.key).toVariant()}});
         return;
@@ -802,7 +733,6 @@ void ThemeStore::setNodeOffsets(const QString& selector, const QString& scope, c
     const QString key = ThemeFormat::selectorKey(selector, part, scope);
     const QJsonValue seed = seedEntry(winningEntry(selector, scope, part, chain), {});
     QJsonValue e = ThemeFormat::setOffsets(seed, slot, QJsonObject::fromVariantMap(unwrapJs(offsets).toMap()));
-    // the literal beside the ref follows the new offsets
     e = literalsAt(key, e);
     QVariantMap set{{key, e.toVariant()}};
     QStringList unset;
@@ -814,7 +744,6 @@ void ThemeStore::setNodeOffsets(const QString& selector, const QString& scope, c
 void ThemeStore::resetNode(const QString& selector, const QString& scope, const QString& part) {
     if (selector.contains(QLatin1Char('+'))) { EditStep step(this); for (const QString& one : familyOf(selector)) resetNode(one, scope, part); return; }
     const QString k = ThemeFormat::selectorKey(selector, part, scope);
-    // the theme's own value at this key is unset by a null; an edit is dropped
     if (themeTree(wornTheme()).contains(k)) {
         const QVariantMap set{{k, QVariant::fromValue(nullptr)}};
         if (overridesHold(set)) { endPreview(); return; }
@@ -840,7 +769,6 @@ void ThemeStore::pushUpNode(const QString& selector, const QString& scope, const
     writeOverrides(set, unset);
 }
 
-// ---- tints -------------------------------------------------------------------------
 bool ThemeStore::tintsDirty() const {
     return settings_->uiHas(QStringLiteral("tints")) && currentTints() != baseTints(activeId_);
 }
@@ -850,7 +778,6 @@ void ThemeStore::writeTints(const QJsonArray& list) {
     applyPalette();
     rebuildSettings();
 }
-// places by tint: every slot following it, and the roles they are in
 void ThemeStore::countPlaces() const {
     if (placesAt_ == placesGen_) return;
     placesAt_ = placesGen_;
@@ -884,16 +811,13 @@ QVariantList ThemeStore::tints() const {
         const QString id = m.value("id").toString();
         m["entry"] = m.value("colour");
         m["desktop"] = ThemeFormat::isDesktopColour(m.value("colour").toString());
-        // a desktop colour under the name melo gave it: one of a desktop look's own
         const QString kind = ThemeFormat::desktopKind(m.value("colour").toString());
         m["derived"] = m["desktop"].toBool()
             && (m.value("name").toString() == ThemeFormat::desktopTintName(kind) || m.value("name").toString() == ThemeFormat::oldDesktopTintName(kind));
-        // the desktop colour it follows, by name: "Desktop window"
         m["follows"] = m["desktop"].toBool() ? ThemeFormat::desktopTintName(kind) : QString();
         const auto t = live.constFind(id);
         if (m["desktop"].toBool() && t != live.constEnd())
             m["colour"] = ThemeFormat::toHex(t->colour);
-        // Resolved swatch entry: plain colour when unlayered, or the tint's own layer stack.
         if (t != live.constEnd() && !t->layers.isEmpty()) {
             const QJsonObject sample{{QStringLiteral("colour"), ThemeFormat::toHex(t->colour)},
                                      {QStringLiteral("tint"), ThemeFormat::placeRef(t->colour, *t, id)}};
@@ -917,7 +841,6 @@ QVariantList ThemeStore::tintPlaces(const QString& id) const {
     countPlaces();
     return placeList_.value(id);
 }
-// one tint's object in the list, changed by `edit`; false when the list has no such tint
 static bool editTintIn(QJsonArray& list, const QString& id, const std::function<void(QJsonObject&)>& edit) {
     for (int i = 0; i < list.size(); ++i) {
         QJsonObject o = list[i].toObject();
@@ -970,8 +893,6 @@ void ThemeStore::setTintLayers(const QString& id, const QVariantList& layers) {
         writeTints(list);
     } else endPreview();
 }
-// Two lists of a tint's layers that differ only in numbers inside `params`: a lever moved. A
-// picture or a contour never counts: its levers change what is built (a file, the field's reach).
 static bool leversOnly(const QJsonArray& was, const QJsonArray& now) {
     if (was.size() != now.size() || was.isEmpty()) return false;
     const auto lever = [](const QJsonValue& v) { return v.isDouble() || v.isBool() || v.isUndefined(); };
@@ -989,8 +910,6 @@ static bool leversOnly(const QJsonArray& was, const QJsonArray& now) {
     }
     return true;
 }
-// `next` against the tints as drawn: tint `id` alone differs, and only by a lever step on its
-// layers. Then its fills take the numbers (tintLevers) and the palette stays as it is.
 bool ThemeStore::leverStep(const QString& id, const QJsonArray& next) {
     if (next.size() != shownTints_.size()) return false;
     QJsonArray layers;
@@ -1034,7 +953,6 @@ void ThemeStore::setTintPosition(const QString& id, const QString& position) {
         writeTints(list);
     } else endPreview();
 }
-// one tint's object with an edit laid over it; false for a colour this cannot write
 static bool editedTint(QJsonObject& o, const QVariantMap& e) {
     if (e.contains("colour")) {
         const QString w = tintEntry(e.value("colour").toString());
@@ -1091,7 +1009,6 @@ void ThemeStore::setNodeTintLayers(const QString& selector, const QString& scope
     EditStep step(this);
     writeOverrides(set, unset);
 }
-// All colours: the tints with the shift entry set to (l, c, h), first; none drops it
 static QJsonArray withAllShift(QJsonArray list, double l, double c, double h, const QString& mode) {
     for (int i = list.size() - 1; i >= 0; --i)
         if (list[i].toObject().value("id").toString() == ThemeFormat::kAllShiftId) list.removeAt(i);
@@ -1124,7 +1041,7 @@ void ThemeStore::previewAllShift(double l, double c, double h, const QString& mo
     showPreview(rawPalette(), withAllShift(currentTints(), l, c, h, mode));
 }
 int ThemeStore::suggestTints() {
-    if (recordAdvanced_) return 0;   // a recording is single-element edits
+    if (recordAdvanced_) return 0;
     QJsonArray list = currentTints(), made;
     QStringList ids;
     for (const QJsonValue& v : list) ids << v.toObject()["id"].toString();
@@ -1140,7 +1057,6 @@ int ThemeStore::suggestTints() {
     writeOverrides(set);
     return int(made.size());
 }
-// A, B, C… for a new tint, the first letter no tint has
 QString ThemeStore::addTint(const QString& colour, const QString& name) {
     EditStep step(this);
     QJsonArray list = currentTints();
@@ -1176,7 +1092,6 @@ void ThemeStore::renameTint(const QString& id, const QString& name) {
         return;
     }
 }
-// a deleted tint's places keep the colour they draw now, as their own
 void ThemeStore::deleteTint(const QString& id) {
     if (recordAdvanced_) return;
     EditStep step(this);
@@ -1215,8 +1130,6 @@ void ThemeStore::resetScopeTint(const QString& scope, const QString& id) {
     else writeOverrides({{QLatin1Char('@') + scope, o.toVariantMap()}});
 }
 
-// What Save writes: refs with their literal brought up to date, the scopes
-// split out, and the tints as they are now.
 QJsonObject ThemeStore::savedPalette(QJsonObject* scopes, QJsonArray* tints) const {
     const QJsonArray cur = currentTints();
     const QJsonObject tree = ThemeFormat::withLiterals(rawPalette(), liveTints(cur));
@@ -1256,11 +1169,10 @@ QString ThemeStore::drawnColour(const QString& colour) const {
     return c.ok ? ThemeFormat::toHex(ThemeFormat::shiftColour(c, s)) : colour;
 }
 
-// ---- Take parts… ----------------------------------------------------------------
 void ThemeStore::previewTakeParts(const QString& id, const QStringList& parts) {
     if (recordAdvanced_) return;
     if (!taking_) { takeSnap_ = draftSnapshot(); taking_ = true; }
-    ++editDepth_;   // a look, not an edit: no undo step
+    ++editDepth_;
     applySnapshot(takeSnap_);
     takePartsInto(id, parts);
     --editDepth_;
@@ -1304,8 +1216,6 @@ QVariantList ThemeStore::colourPresetsOf(const QString& id) const {
     }
     return out;
 }
-// The theme as wearing `preset` draws it: its palette inlined, the preset's
-// colours and its advanced entries for the worn transparency, in the preset's mode.
 QJsonObject ThemeStore::themeInPreset(const QString& id, const QString& preset) const {
     QJsonObject t = findTheme(id);
     const QJsonObject cp = ThemePresets::findPreset(ThemePresets::colourPresets(t), preset);
@@ -1322,9 +1232,6 @@ QJsonObject ThemeStore::themeInPreset(const QString& id, const QString& preset) 
     return ThemePresets::withAdvanced(t, cp.value("advanced").toArray(), wornTransparency(), mode,
                                       merged(defaults_, themeSettingsOf(t)), effectsOn());
 }
-// The other theme's palette as edits of the worn one: every key it sets,
-// its scoped keys and parts with them, the worn theme's own keys it lacks
-// unset; its tints join the worn theme's, renamed where an id is taken.
 void ThemeStore::takePaletteFrom(const QString& id, const QString& preset) {
     const QJsonObject theme = preset.isEmpty() ? findTheme(id) : themeInPreset(id, preset);
     if (theme.isEmpty()) return;
@@ -1335,7 +1242,6 @@ void ThemeStore::takePaletteFrom(const QString& id, const QString& preset) {
     for (const QJsonValue& v : tints) taken << v.toObject().value("id").toString();
     QHash<QString, QString> rename;
     int n = 1;
-    // the other's All colours shift comes with its colours, in place of the worn one's
     for (int i = tints.size() - 1; i >= 0; --i)
         if (tints[i].toObject().value("id").toString() == ThemeFormat::kAllShiftId) tints.removeAt(i);
     for (const QJsonValue& v : preset.isEmpty() ? baseTints(id) : tintsOf(paletteSource(theme))) {
@@ -1364,7 +1270,6 @@ void ThemeStore::takePaletteFrom(const QString& id, const QString& preset) {
         }
         set[it.key()] = e.toVariant();
     }
-    // what the worn theme sets and the other does not: unset, so the other's colours show
     const QJsonObject worn = themeTree(wornTheme());
     for (auto it = worn.constBegin(); it != worn.constEnd(); ++it)
         if (!other.contains(it.key())) set[it.key()] = QVariant::fromValue(nullptr);
@@ -1372,14 +1277,11 @@ void ThemeStore::takePaletteFrom(const QString& id, const QString& preset) {
     writeOverrides(set);
 }
 
-// ---- Borders, and going back -----------------------------------------------------
-// a line role's or an edge's key, any scope
 static bool isBorderKey(const QString& k) {
     if (k.startsWith(QLatin1Char('@')) || k.startsWith(QLatin1Char('~'))) return false;
     const ThemeFormat::Selector sel = ThemeFormat::parseSelector(k);
     return sel.part == QLatin1String("edge") || (!sel.key.isEmpty() && ThemeFormat::roleClass(sel.key) == QLatin1String("Lines"));
 }
-// a frame, widths or edges that plain has not: the line colours alone are plain
 bool ThemeStore::hasBorders(const QJsonObject& theme) const {
     if (theme.isEmpty()) return false;
     const QJsonObject ts = themeSettingsOf(theme);
@@ -1397,8 +1299,6 @@ QStringList ThemeStore::borderOverrides() const {
         if (isBorderKey(it.key())) out << it.key();
     return out;
 }
-// The other theme's borders on the worn one: its border settings, and its line
-// and edge entries as literals in the palette it wears in the worn mode.
 void ThemeStore::takeBordersFrom(const QString& id) {
     const QJsonObject base = findTheme(id);
     if (base.isEmpty()) return;
@@ -1408,7 +1308,6 @@ void ThemeStore::takeBordersFrom(const QString& id) {
     const QJsonObject theme = preset.isEmpty() ? base : themeInPreset(id, preset);
     const QJsonObject other = themeTree(theme);
     const QJsonArray tints = tintsOf(paletteSource(theme));
-    // settings: the theme's, else the default
     const QJsonObject ts = merged(defaults_, themeSettingsOf(base));
     QVariantMap patch;
     QStringList clear;
@@ -1427,7 +1326,6 @@ void ThemeStore::takeBordersFrom(const QString& id) {
         }
         patch[k] = v.toVariant();
     }
-    // the palette: what it sets, and what the worn one sets that it does not unset
     QVariantMap set;
     for (auto it = other.constBegin(); it != other.constEnd(); ++it)
         if (isBorderKey(it.key())) set[it.key()] = ThemeFormat::resolveRefs(it.value(), tintsIn(other, it.key(), tints)).toVariant();
@@ -1462,7 +1360,6 @@ void ThemeStore::revertPart(const QString& id, const QString& part) {
         return;
     }
     if (part != QLatin1String("palette")) { discardPart(part); return; }
-    // the colours: overrides, tints, theme swatches and the preset's advanced edits
     QVariantMap edits = settings_->uiGet(QStringLiteral("presetEdits"), QVariantMap{}).toMap();
     QVariantMap patch{{QStringLiteral("paletteOverrides"), QVariantMap{}}};
     if (edits.remove(id)) patch[QStringLiteral("presetEdits")] = edits;
@@ -1473,7 +1370,6 @@ void ThemeStore::revertPart(const QString& id, const QString& part) {
 }
 void ThemeStore::revertTheme(const QString& id) {
     if (id != activeId_) { revertPart(id, QStringLiteral("palette")); return; }
-    // Discard, kept as one step: it clears the history as a switch does
     emit stepping();
     const QVariantMap before = draftSnapshot();
     const QList<QVariantMap> kept = undo_;

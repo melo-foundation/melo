@@ -3,10 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// A view the layout shows or hides: kept on Smooth; on Low built when asked for, given
-// back 10 s after it was hidden when it can be shown again as it was, and handed what
-// it left when it is built again.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_viewhost.qml
 Item {
     id: root
     width: 300; height: 200

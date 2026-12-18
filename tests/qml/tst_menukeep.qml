@@ -3,8 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// A checklist's rows keep the list open and show the new ticks; a plain row
-// closes it as a dropdown does.
 Item {
     id: root
     width: 400; height: 300

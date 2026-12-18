@@ -7,7 +7,6 @@
 #include <QtCore/private/qobject_p.h>
 #endif
 
-// QtWayland's data source as the watcher sees it: its class name and its signals
 namespace QtWaylandClient {
 class QWaylandDataSource : public QObject {
     Q_OBJECT
@@ -26,7 +25,6 @@ signals:
 class TstDragOutcome : public QObject {
     Q_OBJECT
 private slots:
-    // KWin on a release over the desktop: drop performed, then cancelled
     void a_drop_then_cancel_is_a_drop() {
         if (!DragOutcome::watchesWayland()) QSKIP("built without QtCore's private headers");
         QtWaylandClient::QWaylandDataSource src;
@@ -37,7 +35,6 @@ private slots:
         o.finish(QStringLiteral("wayland"));
         QVERIFY(o.dropPerformed());
     }
-    // Esc, and Mutter or Hyprland on either: cancelled alone
     void cancelled_alone_is_a_cancel() {
         QtWaylandClient::QWaylandDataSource src;
         DragOutcome o;
@@ -55,7 +52,6 @@ private slots:
         o.finish(QStringLiteral("wayland"));
         QVERIFY(!o.dropPerformed());
     }
-    // a drop before begin() or after end() is not this drag's
     void only_while_armed() {
         if (!DragOutcome::watchesWayland()) QSKIP("built without QtCore's private headers");
         QtWaylandClient::QWaylandDataSource src;
@@ -80,14 +76,12 @@ private slots:
         o.end();
         QVERIFY(!o.dropPerformed());
     }
-    // X11 and Windows: no button held at the end is a release
     void elsewhere_a_released_button_is_a_drop() {
         DragOutcome o;
         o.begin();
         o.finish(QStringLiteral("xcb"));
         QVERIFY(o.dropPerformed());
     }
-    // QML's Drag.onDragFinished ends the watch from inside the signal that ends the drag
     void ended_from_a_qml_handler() {
         DragOutcome o;
         QQmlEngine engine;
@@ -104,7 +98,6 @@ private slots:
 #endif
     }
 #ifdef MELO_HAVE_SIGNAL_SPY
-    // the removal end() leaves for the event loop does not undo a begin() made before it runs
     void armed_again_before_the_removal() {
         QtWaylandClient::QWaylandDataSource src;
         DragOutcome o;
@@ -119,7 +112,6 @@ private slots:
         QCoreApplication::processEvents();
         QCOMPARE(qt_signal_spy_callback_set.loadAcquire(), nullptr);
     }
-    // a holder that replaced the hook and cleared it without chaining back leaves the next drag watched
     void a_hook_replaced_and_cleared_is_installed_again() {
         static QSignalSpyCallbackSet theirs{nullptr, nullptr, nullptr, nullptr};
         QtWaylandClient::QWaylandDataSource src;
@@ -137,7 +129,6 @@ private slots:
         QCoreApplication::processEvents();
         QCOMPARE(qt_signal_spy_callback_set.loadAcquire(), nullptr);
     }
-    // a holder under us that chains back to us is called once, not in a loop
     void a_holder_chaining_back_is_called_once() {
         static int seen = 0;
         static QSignalSpyCallbackSet* back = nullptr;
@@ -160,7 +151,6 @@ private slots:
         back = nullptr;
         qt_register_signal_spy_callbacks(nullptr);
     }
-    // another holder of Qt's hook keeps its calls while armed and gets the hook back after
     void a_previous_hook_is_chained_and_restored() {
         static int seen = 0;
         static QSignalSpyCallbackSet theirs{[](QObject*, int, void**) { ++seen; }, nullptr, nullptr, nullptr};

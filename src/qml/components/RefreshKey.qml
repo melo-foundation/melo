@@ -1,23 +1,17 @@
 import QtQuick
 import ".."
 
-// A page's refresh: the round ↻, or its word where the theme's tool buttons are words
-// (toolButtons: text), as tall as the layout words beside it.
 Item {
     id: rk
-    // "home.refresh", "subs.refresh": the key's own scope
     property string themeScope
-    // a pick on either form is the button element
     readonly property string themeElement: "button"
     property string name: "refresh"
     property bool on: true
     signal clicked()
     readonly property bool words: Theme.toolButtons === "text"
-    // a cell of a headerGrid tool row this tall: square, or its word with air, ruled at gridRule
     property real cellH: 0
     readonly property bool cell: cellH > 0
     readonly property real wordW: word.item ? (word.item as Item).implicitWidth : 0
-    // px from its left edge to its word's first ink (0 as a glyph)
     property real keyInkL: 0
     property real keyInkR: 0
     readonly property real inkL: words && word.item ? ((word.item as Item).width - wordW) / 2 + keyInkL : 0
@@ -43,12 +37,10 @@ Item {
         intent: "pageAction"
         readonly property string themeLabel: "Refresh"
         objectName: rk.words ? "" : rk.name
-        // a round one, never taller than it is wide
-        // a cell's square from cellH, not the key's size: the key's size is read from this one
         width: rk.cell ? rk.cellH : Math.max(Theme.ctl(28), height); radius: rk.cell ? 0 : Theme.pill(height / 2)
         height: rk.cell ? rk.cellH : implicitHeight
         borderWidth: rk.cell ? Theme.gridRule : link ? 0 : primary ? (primaryEdge.length > 0 ? 1 : 0) : 1
-        label: "↻"; fontSize: 12; round: true
+        glyph: "refresh"; label: "Refresh"; fontSize: 12; round: true
         enabled: rk.on
         onClicked: rk.clicked()
     }
@@ -66,7 +58,6 @@ Item {
             TextKey {
                 id: key
                 anchors.centerIn: parent
-                // off the grid, the size of the chips beside it
                 fontSize: Theme.headerGrid ? 12 : 11
                 word: qsTr("refresh")
                 ink: !rk.on ? "textFaint" : ma.containsMouse ? "textSoft" : "textDim"

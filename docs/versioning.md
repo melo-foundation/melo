@@ -16,6 +16,15 @@ last nightly, and replaces it under the `nightly` tag. It is not tested. Its
 packages are versioned `<version>+git<YYYYMMDD>.<commit>`, where `<commit>` is
 the 7-character commit hash.
 
+The preview is the next alpha before it ships, versioned `0.N.0-preview`
+(`0.N.0-preview` sorts below `0.N.0`), and built from the `preview` branch on the
+rolling `preview` tag as a pre-release. Its packages are not in the package
+repositories. A preview AppImage updates to a newer preview of the same alpha,
+and to `0.N.0` once that is released; a later alpha's preview is a manual
+download. To build one, configure with `-DMELO_PRERELEASE=preview` (or set
+`MELO_PRERELEASE=preview`); the build date is the commit's, or
+`SOURCE_DATE_EPOCH`.
+
 ## Releasing an alpha
 
 1. Change the version in every file listed below, and add a `<release>` for it
@@ -42,7 +51,7 @@ Change the version in each of these files:
 
 ```
 grep -rn "0\.1\.0" CMakeLists.txt \
-     sidecar/package.json sidecar/src/main.ts sidecar/src/metadata.ts
+     sidecar/package.json sidecar/src/metadata.ts
 ```
 
 Replace `0\.1\.0` with the version you are leaving.

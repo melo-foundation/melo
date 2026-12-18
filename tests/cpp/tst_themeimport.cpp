@@ -20,9 +20,6 @@
 #include "ThemeStore.h"
 #include "ZipWriter.h"
 
-// Theme import off the GUI thread: the event loop keeps turning, the result is the
-// synchronous one, and a failure, a cancel or a quit leaves nothing behind. Wearing
-// a theme waits for its pictures to decode off the GUI thread, then switches at once.
 class TestThemeImport : public QObject {
     Q_OBJECT
 
@@ -30,7 +27,7 @@ class TestThemeImport : public QObject {
     SidecarService* sidecar_ = nullptr;
     SettingsStore* settings_ = nullptr;
     ThemeStore* store_ = nullptr;
-    static constexpr int kBig = 7;   // pictures in the big fixture
+    static constexpr int kBig = 7;
 
     QString themes() const { return dir_.path() + "/themes"; }
     QString staging() const { return themes() + "/.importing"; }
@@ -64,7 +61,6 @@ class TestThemeImport : public QObject {
     static QJsonObject layer(const QString& src) {
         return QJsonObject{{"source", "image"}, {"params", QJsonObject{{"src", src}, {"fit", 5}, {"speed", 0}, {"scale", 1}, {"angle", 0}}}};
     }
-    // n pictures on the button, the first also on a bar it brings
     static QJsonObject theme(const QString& name, int n, const QString& colour = "#101010") {
         QJsonArray layers{"#00000000"};
         for (int i = 0; i < n; ++i) layers.append(layer(QString("pictures/p%1.png").arg(i)));
@@ -86,7 +82,6 @@ class TestThemeImport : public QObject {
     }
     QString big_, small_;
 
-    // what an import left: the theme file with its ids taken out, its pictures, its bar
     QString result(const QString& id) const {
         QFile f(themes() + "/" + id + ".json");
         if (!f.open(QIODevice::ReadOnly)) return {};
@@ -113,15 +108,17 @@ class TestThemeImport : public QObject {
     }
     bool stagingEmpty() const { return QDir(staging()).isEmpty() || !QDir(staging()).exists(); }
 
-    struct Run { QString id, error; qint64 maxGapMs = 0, ms = 0; QList<QPair<int, int>> progress; };
-    // one async import, the event loop timed while it runs
+    struct Run { QString id, error; qint64 maxGapMs = 0, applyMs = -1, ms = 0; QList<QPair<int, int>> progress; };
     Run runAsync(const QString& path) {
         Run r;
         QSignalSpy done(store_, &ThemeStore::importFinished), failed(store_, &ThemeStore::importFailed);
         QElapsedTimer clock, gap;
         QTimer tick;
         tick.setInterval(2);
-        connect(&tick, &QTimer::timeout, this, [&] { r.maxGapMs = std::max(r.maxGapMs, gap.restart()); });
+        connect(&tick, &QTimer::timeout, this, [&] { if (r.applyMs < 0) r.maxGapMs = std::max(r.maxGapMs, gap.restart()); });
+        const auto applied = [&] { if (r.applyMs < 0) r.applyMs = gap.elapsed(); };
+        auto f1 = connect(store_, &ThemeStore::importFinished, this, applied);
+        auto f2 = connect(store_, &ThemeStore::importFailed, this, applied);
         auto c = connect(store_, &ThemeStore::importProgressChanged, this, [&] {
             if (store_->importTicket()) r.progress.append({store_->importDone(), store_->importTotal()});
         });
@@ -131,9 +128,11 @@ class TestThemeImport : public QObject {
         const int ticket = store_->startImport(path);
         r.maxGapMs = std::max(r.maxGapMs, gap.restart());
         while (done.isEmpty() && failed.isEmpty() && clock.elapsed() < 60000) QTest::qWait(1);
-        r.maxGapMs = std::max(r.maxGapMs, gap.elapsed());
+        if (r.applyMs < 0) r.maxGapMs = std::max(r.maxGapMs, gap.elapsed());
         r.ms = clock.elapsed();
         disconnect(c);
+        disconnect(f1);
+        disconnect(f2);
         if (!done.isEmpty() && done[0][0].toInt() == ticket) r.id = done[0][1].toString();
         if (!failed.isEmpty() && failed[0][0].toInt() == ticket) r.error = failed[0][1].toString();
         return r;
@@ -162,14 +161,13 @@ private slots:
         QVERIFY2(!syncId.isEmpty(), qPrintable(store_->lastError()));
         const Run r = runAsync(big_);
         QVERIFY2(!r.id.isEmpty(), qPrintable(r.error));
-        qInfo("sync import blocks %lld ms; async: %lld ms in all, longest event-loop stall %lld ms",
-              syncMs, r.ms, r.maxGapMs);
+        qInfo("sync import blocks %lld ms; async: %lld ms in all, longest event-loop stall %lld ms while read, %lld ms "
+              "to apply", syncMs, r.ms, r.maxGapMs, r.applyMs);
         QVERIFY2(syncMs > 4 * r.maxGapMs, "the fixture is too small to show a stall");
         QVERIFY(r.maxGapMs < 100);
-        // the same theme as the synchronous path
+        QVERIFY(r.applyMs >= 0 && r.applyMs < syncMs);
         QCOMPARE(result(r.id), result(syncId));
         QVERIFY(QFile::exists(themes() + "/" + r.id + "/pictures/p6.png"));
-        // progress counts the files checked, up to all of them
         QVERIFY(!r.progress.isEmpty());
         QCOMPARE(r.progress.last(), (QPair<int, int>{kBig + 1, kBig + 1}));
         QCOMPARE(store_->importTicket(), 0);
@@ -203,7 +201,6 @@ private slots:
         QTRY_VERIFY(store_->importDone() > 0);
         store_->cancelImport(ticket);
         QCOMPARE(store_->importTicket(), 0);
-        // the next one waits for the cancelled read to stop, then runs
         const Run r = runAsync(small_);
         QVERIFY2(!r.id.isEmpty(), qPrintable(r.error));
         QCOMPARE(done.size(), 1);
@@ -211,7 +208,6 @@ private slots:
         QCOMPARE(store_->themes().size(), before + 1);
         QVERIFY(stagingEmpty());
         store_->deleteTheme(r.id);
-        // and one cancelled while queued never starts
         const int a = store_->startImport(small_), b = store_->startImport(small_);
         store_->cancelImport(b);
         QTRY_COMPARE(done.size(), 2);
@@ -259,12 +255,10 @@ private slots:
         const QString id = store_->importTheme(big_);
         QVERIFY2(!id.isEmpty(), qPrintable(store_->lastError()));
         const QVariantList pics = store_->wearPictures(id);
-        // the button's seven at their own pixels (fit 5), and the bar's copy of the first
         QVERIFY2(pics.size() == kBig + 1, qPrintable(QJsonDocument::fromVariant(pics).toJson(QJsonDocument::Compact)));
         int own = 0;
         for (const QVariant& v : pics) {
             QCOMPARE(v.toMap()["size"].toString(), QString("native"));
-            // fromLocalFile: "file://" + "D:/..." would make the drive letter the host
             own += v.toMap()["src"].toString().startsWith(QUrl::fromLocalFile(themes() + "/" + id + "/pictures/p").toString());
         }
         QCOMPARE(own, kBig);
@@ -295,7 +289,6 @@ private slots:
             draft = r.value<QObject*>();
         }
         QVERIFY(draft);
-        // a newer wear drops the older: only the last one switches
         QMetaObject::invokeMethod(o.get(), "wear", Q_ARG(QVariant, id));
         QCOMPARE(store_->activeId(), QString("modern"));
         QCOMPARE(draft->property("readying").toString(), id);
@@ -316,7 +309,6 @@ private slots:
         QCOMPARE(draft->property("readying").toString(), QString());
         qInfo("wear readied in %lld ms, longest event-loop stall %lld ms", clock.elapsed(), maxGap);
         QVERIFY(maxGap < 100);
-        // what StyledFill then loads in step is already decoded
         QVariant url;
         QMetaObject::invokeMethod(o.get(), "first", Q_RETURN_ARG(QVariant, url));
         QQmlComponent img(&engine);
@@ -326,10 +318,9 @@ private slots:
         std::unique_ptr<QObject> im(img.createWithInitialProperties({{"source", url}}));
         const qint64 hit = t.elapsed();
         QVERIFY2(im, qPrintable(img.errorString()));
-        QCOMPARE(im->property("status").toInt(), 1);   // Ready
+        QCOMPARE(im->property("status").toInt(), 1);
         qInfo("a synchronous load after the wear took %lld ms", hit);
         QVERIFY(hit < 50);
-        // a theme without pictures is worn in the call
         const QString plainFile = src_.path() + "/plain.json";
         put(plainFile, QJsonDocument(QJsonObject{{"version", ThemeFormat::kThemeVersion}, {"name", "Plain"},
                                                  {"palette", QJsonObject{{"window", "#202020"}}}}).toJson());

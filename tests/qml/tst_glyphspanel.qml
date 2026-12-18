@@ -5,14 +5,10 @@ import "../../src/qml/components"
 import "../../src/qml/components/appearance"
 import "../../src/qml/components/appearance/glyphgroups.js" as G
 
-// The editor's Glyphs panel: every glyph once in its group, the search, the
-// own marker, the selection's rows, the cell menu, a drop and a pick.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_glyphspanel.qml
 Item {
     id: root
     width: 420; height: 1400
 
-    // the editor's ContextMenu, keeping the rows for the test to act on
     QtObject {
         id: menuStub
         property var rows: []
@@ -84,7 +80,6 @@ Item {
             compare(p.groups.map(g => g.name), ["Layout"])
             p.filter = "Check"
             compare(cells(p), ["check", "checkBox"])
-            // by the label as the tooltip reads it
             p.filter = "layout l"
             compare(cells(p), ["layoutList"])
             p.filter = ""
@@ -120,7 +115,6 @@ Item {
             verify(menuStub.act("Built-in"))
             compare(last().k, "glyphs")
             compare(JSON.stringify(last().v), JSON.stringify({ prev: e }))
-            // nothing of its own: Import… only
             mouseClick(find(p, "glyphCell:shuffle"), 5, 5, Qt.RightButton)
             compare(menuStub.rows.map(r => r.label), ["Import…"])
             let opened = 0
@@ -138,7 +132,6 @@ Item {
             compare(read, "file:///x/radio.svg")
             compare(ThemeEdit.glyph, "radio")
             compare(JSON.stringify(last().v), JSON.stringify({ radio: entry }))
-            // a file that is not a picture: the error on its Picture row, nothing written
             p.rows.importer = (path) => ({ ok: false, error: "not an SVG or a picture" })
             verify(!p.dropOn("vis", "file:///x/notes%20v2.txt"))
             compare(root.writes.length, 1)

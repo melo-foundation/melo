@@ -3,7 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_popupmodetoggle.qml
 Item {
     width: 300; height: 60
     property var picks: []
@@ -33,7 +32,7 @@ Item {
             const s = segs()
             mouseClick(s[1])
             compare(picks.length, 1); compare(picks[0], true)
-            verify(!s[1].active)      // the owner flips `video` after saving it
+            verify(!s[1].active)
             t.video = true
             verify(s[1].active); verify(!s[0].active)
             mouseClick(s[0])

@@ -3,9 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components/appearance"
 
-// A segment per option, the value's active, a click reports its value, and a
-// new list of as many options keeps every segment.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_segmentpick.qml
 Item {
     width: 400; height: 60
     property var picks: []
@@ -63,8 +60,6 @@ Item {
             compare(g.map(x => x.objectName), ["glass:opaque", "glass:frosted"])
             verify(g[1].active)
         }
-        // headerGrid with framed toggles: the segments are ruled cells, each sharing its neighbour's
-        // rule and as tall as a button; unset, they stand apart
         function test_ruled_cells_share_their_rules() {
             const was = { g: Theme.ts.headerGrid, t: Theme.ts.toggles }
             Theme.ts.toggles = "button"; Theme.tsChanged(); wait(30)

@@ -1,14 +1,10 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from "vitest";
-import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "fs";
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, statfsSync, writeFileSync } from "fs";
 import { tmpdir, userInfo } from "os";
 import { spawnSync } from "child_process";
 import { basename, dirname, join, resolve, sep } from "path";
 import { DatabaseSync } from "node:sqlite";
 
-// A synthetic Firefox profile: youtube.com's own cookies, a container's and an
-// embed's copy, and another site's. The real store is never in reach: HOME and
-// XDG_CONFIG_HOME point into the scratch folder, and every test checks Firefox's
-// folders are under it first. yt-dlp is a script that records the jar it got.
 const h = vi.hoisted(() => ({ settings: {} as Record<string, unknown> }));
 vi.mock("./settings", async (orig) => ({ ...(await orig<typeof import("./settings")>()), loadSettings: () => h.settings }));
 import { readFirefoxDirectForTest } from "./guest-cookies";
@@ -18,15 +14,18 @@ import { FIREFOX_JAR, jarFolder, withFirefoxJar } from "./firefox-jar";
 import { ytdlp } from "./ytdlp";
 import { setEnv } from "./env";
 import { tempDirTracked } from "./ytdlp-proc";
+import { tempDir } from "./test-temp";
 
 const now = Math.floor(Date.now() / 1000);
-const root = mkdtempSync(join(tmpdir(), "melo-ffjar-test-"));
-// Firefox's first folder once HOME, XDG_CONFIG_HOME and APPDATA point into root
+const root = tempDir("melo-ffjar-test-");
 let db = "";
 const log = join(root, "seen");
-// tmpfs, as $XDG_RUNTIME_DIR is; skipped where the machine has none
-const runtime = process.env.XDG_RUNTIME_DIR && existsSync(process.env.XDG_RUNTIME_DIR)
-  ? mkdtempSync(join(process.env.XDG_RUNTIME_DIR, "melo-ffjar-test-")) : "";
+const tmpfs = (dir: string) => {
+  try { return [0x01021994, 0x858458f6].includes(Number(statfsSync(dir).type)); } catch { return false; }
+};
+const runtimeBase = process.platform !== "linux" ? undefined
+  : [process.env.XDG_RUNTIME_DIR, "/dev/shm"].find((d) => d && existsSync(d) && tmpfs(d));
+const runtime = runtimeBase ? mkdtempSync(join(runtimeBase, "melo-ffjar-test-")) : "";
 const ENV_KEYS = ["HOME", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR", "APPDATA", "LOCALAPPDATA"] as const;
 const saved = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
 const win = process.platform === "win32";
@@ -64,7 +63,6 @@ beforeAll(() => {
   db = join(firefoxRoots()[0], "fake.default-release", "cookies.sqlite");
   mkdirSync(join(firefoxRoots()[0], "fake.default-release"), { recursive: true });
   const fake = join(root, "yt-dlp");
-  // the cookie argument, the jar's mode and text; or the browser flag it got
   writeFileSync(fake, `#!/bin/bash
 shift 2
 while [ $# -gt 0 ]; do
@@ -126,7 +124,6 @@ describe("browser mode's yt-dlp cookies from Firefox", () => {
 
   it.skipIf(win)("lets yt-dlp read Firefox where no folder is private and off disk", async () => {
     writeProfile("mine");
-    // /tmp may be tmpfs; the package folder is on disk
     const disk = mkdtempSync(join(__dirname, "..", ".melo-ffjar-disk-"));
     process.env.XDG_RUNTIME_DIR = disk;
     try {
@@ -149,7 +146,6 @@ describe("browser mode's yt-dlp cookies from Firefox", () => {
       const text = readFileSync(path, "utf-8");
       expect(text).toContain("\tVISITOR_INFO1_LIVE\tmine");
       for (const no of ["container", "embed", "bank"]) expect(text).not.toContain(no);
-      // the user's own entry, none inherited, and no other account's but the system's
       const acl = spawnSync("icacls", [dirname(path)], { encoding: "utf-8" }).stdout;
       const aces = acl.split(/\r?\n/).map((l) => l.replace(dirname(path), "").trim()).filter((l) => /:\(/.test(l));
       console.error(`[firefox-jar test] ${aces.join(" | ")}`);

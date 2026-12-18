@@ -21,8 +21,6 @@
 #include <QRegularExpression>
 #include <QJsonValue>
 
-// unwrapJs lives in jsvalue.h — see the trap it exists for.
-
 SettingsStore::SettingsStore(SidecarService* sidecar, QObject* parent)
     : QObject(parent), sidecar_(sidecar) {
     connect(sidecar_, &SidecarService::readyChanged, this, [this] {
@@ -31,7 +29,7 @@ SettingsStore::SettingsStore(SidecarService* sidecar, QObject* parent)
 }
 
 QString SettingsStore::dataDir() const {
-    return meloConfigDir();   // shared source of truth (src/core/paths.h)
+    return meloConfigDir();
 }
 
 QVariantMap SettingsStore::writeReport(const QString& kind, const QVariantMap& details) const {
@@ -54,7 +52,6 @@ QVariantMap SettingsStore::writeReport(const QString& kind, const QVariantMap& d
         const QVariant v = it.value();
         const QString text = (v.typeId() == QMetaType::QVariantMap || v.typeId() == QMetaType::QVariantList)
             ? QString::fromUtf8(QJsonDocument::fromVariant(v).toJson(QJsonDocument::Compact)) : v.toString();
-        // the log's rules: a detail can carry a cookie or a stream URL
         out += QString::fromUtf8(LogFile::redact(QStringLiteral("%1: %2").arg(it.key(), text).toUtf8())) + QLatin1Char('\n');
     }
     const QStringList tail = meloLogTail(dataDir() + QStringLiteral("/logs"), 500);
@@ -70,7 +67,6 @@ QVariantMap SettingsStore::writeReport(const QString& kind, const QVariantMap& d
 const char* const SettingsStore::kReportIssueUrl =
     "https://github.com/melo-foundation/melo/issues/new?template=bug_report.yml";
 
-// README.txt beside the reports, rewritten with each one
 void SettingsStore::writeReportReadme(const QDir& dir) {
     QFile f(dir.filePath(QStringLiteral("README.txt")));
     if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) return;
@@ -103,12 +99,9 @@ void SettingsStore::refresh() {
     connect(c, &RpcCall::finished, this, [this](const QJsonValue& r) { apply(r.toObject()); });
 }
 
-void SettingsStore::patch(const QJsonObject& p, const QStringList& holdUi, const QStringList& removeUi) {
-    // every setter and uiSet lands here
+void SettingsStore::patch(const QJsonObject& p, const QStringList& holdUi, const QStringList& removeUi,
+                          const QStringList& holdTop) {
     if (meloRefuseFromPlugin("a Settings write")) return;
-    // optimistic local apply, authoritative on reply. `ui` is merged per key
-    // (same shallow merge the sidecar performs), never replaced wholesale, so
-    // an older or concurrent patch cannot clobber unrelated ui keys.
     for (auto it = p.begin(); it != p.end(); ++it) {
         if (it.key() == QLatin1String("ui") && it.value().isObject()) {
             QJsonObject ui = s_["ui"].toObject();
@@ -124,40 +117,32 @@ void SettingsStore::patch(const QJsonObject& p, const QStringList& holdUi, const
         for (const QString& k : removeUi) ui.remove(k);
         s_["ui"] = ui;
     }
-    // Held until this write's own reply. Any reply (this one's, another
-    // patch's, a refresh) replaces the mirror wholesale with a snapshot the
-    // sidecar may have taken before this write reached it, so the keys written
-    // here go back on top of every snapshot until then.
     const QJsonObject ui = s_["ui"].toObject();
     const quint64 n = ++writeSeq_;
     for (const QString& k : holdUi) { pendingUi_[k] = ui.value(k); pendingSeq_[k] = n; }
+    for (const QString& k : holdTop) { pendingTop_[k] = s_.value(k); pendingTopSeq_[k] = n; }
     QPointer<SettingsStore> self(this);
-    const auto onReply = [self, holdUi, n](const QJsonObject& r) {
-        if (!self) return;
-        // Only this write's own keys, and only if nothing newer has claimed
-        // them since: a reply releasing a key a later write is still holding
-        // lets that reply's older snapshot replace the newer value.
+    const auto release = [self, holdUi, holdTop, n]() {
         for (const QString& k : holdUi)
             if (self->pendingSeq_.value(k) == n) { self->pendingUi_.remove(k); self->pendingSeq_.remove(k); }
+        for (const QString& k : holdTop)
+            if (self->pendingTopSeq_.value(k) == n) { self->pendingTop_.remove(k); self->pendingTopSeq_.remove(k); }
+    };
+    const auto onReply = [self, release](const QJsonObject& r) {
+        if (!self) return;
+        release();
         self->apply(r);
     };
-    const auto onFail = [self, holdUi, n]() {
+    const auto onFail = [self, release]() {
         if (!self) return;
-        for (const QString& k : holdUi)
-            if (self->pendingSeq_.value(k) == n) { self->pendingUi_.remove(k); self->pendingSeq_.remove(k); }
+        release();
         self->refresh();
     };
-    // Send before emit changed(): listeners (e.g. ThemeStore) can re-enter
-    // uiSet/uiApply during changed(); sending first keeps RPC order in strict
-    // lockstep with local mutation order and writeSeq_.
-    // The sidecar merges ui per key, so a key left out of the patch stays:
-    // a removal is named to it, or it comes back with the next snapshot.
     if (patchTransport_) {
         patchTransport_(p, removeUi, onReply, onFail);
     } else {
         auto* c = sidecar_->call("settings/set", {{"patch", p}, {"removeUi", QJsonArray::fromStringList(removeUi)}});
         connect(c, &RpcCall::finished, this, [onReply](const QJsonValue& r) { onReply(r.toObject()); });
-        // a refused write (a profile name the sidecar rejects): the mirror goes back to what is saved
         connect(c, &RpcCall::failed, this, [onFail](int, const QString&) { onFail(); });
     }
     emit changed();
@@ -165,10 +150,11 @@ void SettingsStore::patch(const QJsonObject& p, const QStringList& holdUi, const
 
 void SettingsStore::apply(const QJsonObject& fresh) {
     s_ = fresh;
+    for (auto it = pendingTop_.begin(); it != pendingTop_.end(); ++it) {
+        if (it.value().isUndefined()) s_.remove(it.key()); else s_[it.key()] = it.value();
+    }
     if (!pendingUi_.isEmpty()) {
         QJsonObject ui = s_["ui"].toObject();
-        // a held removal is Undefined: assigning that through operator[]
-        // leaves a null behind, so it is removed by name
         for (auto it = pendingUi_.begin(); it != pendingUi_.end(); ++it) {
             if (it.value().isUndefined()) ui.remove(it.key()); else ui[it.key()] = it.value();
         }
@@ -176,6 +162,40 @@ void SettingsStore::apply(const QJsonObject& fresh) {
     }
     if (!loaded_) { loaded_ = true; emit loadedChanged(); }
     emit changed();
+}
+
+namespace {
+const QStringList kNameEntries{QStringLiteral("original"), QStringLiteral("app"), QStringLiteral("latin")};
+
+QStringList namesListOf(const QStringList& stored) {
+    QStringList out;
+    for (const QString& e : stored)
+        if (kNameEntries.contains(e) && !out.contains(e)) out << e;
+    for (const QString& e : kNameEntries)
+        if (!out.contains(e)) out << e;
+    return out;
+}
+}
+
+QVariant SettingsStore::names() const {
+    const QJsonObject ui = s_["ui"].toObject();
+    const QJsonValue stored = s_["names"];
+    if (!stored.isArray() || ui.value("nameScript") != ui.value("nameScriptSeen")) {
+        return ui.value("nameScript").toString() == QLatin1String("app")
+            ? QStringList{QStringLiteral("app"), QStringLiteral("original"), QStringLiteral("latin")}
+            : kNameEntries;
+    }
+    QStringList list;
+    for (const QJsonValue& v : stored.toArray()) list << v.toString();
+    return namesListOf(list);
+}
+
+void SettingsStore::setNames(const QStringList& list) {
+    const QStringList all = namesListOf(list);
+    const QString script = all.first() == QLatin1String("app") ? QStringLiteral("app") : QStringLiteral("original");
+    patch({{"names", QJsonArray::fromStringList(all)},
+           {"ui", QJsonObject{{"nameScript", script}, {"nameScriptSeen", script}}}},
+          {QStringLiteral("nameScript"), QStringLiteral("nameScriptSeen")}, {}, {QStringLiteral("names")});
 }
 
 QVariant SettingsStore::uiGet(const QString& key, const QVariant& fallback) const {
@@ -196,16 +216,10 @@ void SettingsStore::uiSetMany(const QVariantMap& values) {
     patch({{"ui", delta}}, QStringList(values.keys()));
 }
 
-// Set + REMOVE in one RPC patch: theme switches adopt the new theme's
-// appearance wholesale, clearing overrides the theme doesn't define.
 void SettingsStore::uiApply(const QVariantMap& values, const QStringList& remove) {
     QJsonObject delta;
     for (auto it = values.begin(); it != values.end(); ++it)
         delta[it.key()] = QJsonValue::fromVariant(unwrapJs(it.value()));
-    // A removed key is held as a removal too: without it a stale snapshot
-    // brings back the override a theme switch (or a section's Theme) has
-    // just cleared. patch() holds ui.value(k), which for a removed key
-    // is Undefined, and inserting Undefined into the mirror removes it.
     QStringList hold = QStringList(values.keys());
     hold += remove;
     patch(delta.isEmpty() ? QJsonObject{} : QJsonObject{{"ui", delta}}, hold, remove);

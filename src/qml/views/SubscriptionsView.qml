@@ -7,35 +7,24 @@ import "../components/subsfeed.js" as SF
 import "../components/attach.js" as Attach
 import "../components/downloads.js" as Dl
 
-// Subscriptions page: a two-pane reader. Left, All, the identity's groups and
-// its channels, each with a new count; right, the selection's uploads as
-// compact rows, newest first, new ones marked. Groups and seen state are
-// Subscriptions.reader's (local, per identity). Narrow, the left pane folds
-// into a menu on the header; the header's sidebar button folds it at any width.
 HostedView {
     id: view
-    // a container scope: everything on the page
     readonly property string themeScope: "subs"
     property var contextMenu: null
     property var trackMenu: null
     property var prompt: null
-    // "library-layout", shared by every list: list | compact rows, or grid cards
     property string layout: "list"
     signal changeLayout(string mode)
     readonly property bool compact: layout === "compact"
-    // the store and the sidecar call; a test hands in its own
     property var subs: typeof Subscriptions !== "undefined" ? Subscriptions : null
-    // the ↻ button and its shortcut: off while a refresh runs
     readonly property bool canRefresh: !!subs && !subs.refreshing && subs.count > 0
     function refresh() { if (canRefresh) subs.refreshFeed(true) }
     readonly property var reader: subs ? subs.reader : null
     property var rpc: (method, params, cb) => sidecar.rpc(method, params, cb || (() => {}))
     property var nav: typeof CreatorNav !== "undefined" ? CreatorNav : null
     property var player: typeof Player !== "undefined" ? Player : null
-    // the clock the ages read; ticks once a minute while shown
     property double now: Date.now()
     Timer { interval: 60000; repeat: true; running: view.visible; onTriggered: view.now = Date.now() }
-    // shown: the clock, Videos, and a refresh of what is due
     onVisibleChanged: if (visible) {
         now = Date.now()
         if (reader) reader.setFilter("videos")
@@ -43,9 +32,7 @@ HostedView {
     }
 
     property var settings: typeof Settings !== "undefined" ? Settings : null
-    // folded by hand at any width, or by a window too narrow for the pane
     property bool paneFolded: false
-    // ViewHost: the fold and the place; the feed lives in Subscriptions
     property real restoreY: NaN
     function snapshot() { return ({ folded: paneFolded, y: (layout === "grid" ? cardGrid : list).contentY }) }
     function restore(k) { paneFolded = k.folded; restoreY = k.y }
@@ -64,11 +51,8 @@ HostedView {
     readonly property bool tight: width < Theme.sp(660)
     readonly property bool narrow: tight || paneFolded
     readonly property real paneW: narrow ? 0 : Theme.sp(250)
-    // reactive on every count change and selection change
     readonly property int selNew: reader ? (reader.newTotal, reader.newIn(reader.selection)) : 0
-    // the channel the selection is, or ""
     readonly property string selectedChannel: reader && reader.selection.startsWith("c:") ? reader.selection.slice(2) : ""
-    // a short line after an import or an add, cleared after a while
     property string notice: ""
     Timer { id: noticeOff; interval: 4000; onTriggered: view.notice = "" }
     function say(s) { notice = s; noticeOff.restart() }
@@ -80,7 +64,6 @@ HostedView {
             for (let i = ts.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = ts[i]; ts[i] = ts[j]; ts[j] = t }
         player.playQueue(ts, 0)
     }
-    // Play All's menu, as the Library's; New Only while the selection has new uploads
     function playAllActs() {
         const acts = [
             { label: "In Order", act: () => view.play(view.reader.playAllTracks(view.reader.selection)) },
@@ -94,7 +77,6 @@ HostedView {
         if (!SF.playable(row)) return
         play(reader.shownTracks(index))
     }
-    // playing a new upload anywhere marks it seen
     Connections {
         target: typeof PlayerState !== "undefined" ? PlayerState : null
         function onTrackChanged() {
@@ -136,7 +118,6 @@ HostedView {
         else if (row.kind === "group") contextMenu.open(sx, sy, SF.groupActs(row, reader.groupAt(row.groupId), menuCtx()))
         else if (row.kind === "all") contextMenu.open(sx, sy, SF.allActs(row, menuCtx()))
     }
-    // the narrow layout's picker: every row of the left pane as one menu
     function openPicker(sx, sy) {
         const acts = []
         const m = reader.sidebar
@@ -172,13 +153,10 @@ HostedView {
         }
     }
 
-    // headerGrid: the title, the head and chip rows and the channel pane are cells of the
-    // window's grid, sharing its rules
     readonly property bool ruled: Theme.headerGrid
     readonly property real rule: Theme.gridRule
     readonly property real cellH: Theme.ctl(26) + 2 * rule
     readonly property color ruleColour: Theme.roleColour(Theme.scoped("border", view))
-    // pageTitle: the page's name in a box over both panes
     PageTitleBox {
         id: subsTitle
         readonly property string themeScope: "subs.pageTitle"
@@ -190,14 +168,12 @@ HostedView {
         count: view.subs && view.subs.count > 0 ? view.subs.count + (view.subs.count === 1 ? " channel" : " channels") : ""
     }
     readonly property real titleH: Theme.pageTitle ? subsTitle.height : 0
-    // a push button, in the grid a cell from rule to rule
     component CellKey: PushButton {
         height: view.ruled ? view.cellH : implicitHeight
         radius: view.ruled ? 0 : (Theme.radii.button < 0 ? height / 2 : Theme.radii.button)
         borderWidth: view.ruled ? view.rule : link ? 0 : primary ? (primaryEdge.length > 0 ? 1 : 0) : 1
         pad: view.ruled ? 28 : 16
     }
-    // the rule between the channel pane and the feed
     Rectangle {
         visible: view.ruled && pane.visible
         z: 1
@@ -207,7 +183,6 @@ HostedView {
         color: view.ruleColour
     }
 
-    // ---------- left pane ----------
     Item {
         id: pane
         visible: !view.narrow
@@ -223,13 +198,11 @@ HostedView {
             objectName: "subsSidebar"
             QQC.ScrollBar.vertical: sideBar
             anchors.top: parent.top
-            // level with the header's first row; under the tabs, by the first row's face 1 px inside it
             anchors.topMargin: view.titleH > 0 ? Theme.pageHeaderAir : Theme.underTabsY(1)
             anchors.bottom: paneFoot.top
             anchors.bottomMargin: Theme.gap(6)
             width: parent.width
             clip: true
-            // wheel only: a press and drag moves a channel, not the list
             interactive: false
             model: view.reader ? view.reader.sidebar : null
             reuseItems: true
@@ -248,12 +221,10 @@ HostedView {
                 height: head ? Theme.sp(30) : Theme.sp(30)
                 objectName: "side:" + model.key
 
-                // groups take channels and other groups
                 DropArea {
                     id: drop
                     anchors.fill: parent
                     keys: srow.kind === "group" ? ["melo-channel", "melo-group"] : []
-                    // the only drag source is the ghost
                     onDropped: (d) => {
                         if (ghost.dragKind === "channel") {
                             if (!view.reader.addToGroup(srow.model.groupId, ghost.channelId)) view.say("Already in " + srow.model.label)
@@ -275,11 +246,9 @@ HostedView {
                     borderRole: "borderStrong"
                 }
 
-                // a heading: Groups (with New group) or Channels
                 Item {
                     visible: srow.head
                     anchors.fill: parent
-                    // `headingRule`: a rule under the heading
                     Rule { role: "divider";
                         visible: Theme.headingRule > 0
                         anchors.bottom: parent.bottom
@@ -303,8 +272,10 @@ HostedView {
                         anchors.bottomMargin: Theme.gap(3)
                         name: "plus"; size: Theme.glyph(12)
                         ink: ngMa.containsMouse ? "text" : "textFaint"
+                        activeFocusOnTab: true
+                        onActivated: view.newGroup("")
                         MouseArea { id: ngMa; anchors.fill: parent; anchors.margins: -4; hoverEnabled: true
-                                    onClicked: view.newGroup("") }
+                                    onClicked: parent.activated() }
                     }
                     InkText {
                         visible: srow.model.key === "head:channels"
@@ -319,7 +290,6 @@ HostedView {
                 }
 
                 readonly property bool chan: kind === "channel" || kind === "member"
-                // a group's chevron: its channels shown under it, or not
                 Icon {
                     id: chev
                     objectName: "groupOpen"
@@ -359,7 +329,6 @@ HostedView {
                         anchors.fill: parent; source: avImg; maskSource: avMask
                         visible: avImg.status === Image.Ready || GridUi.held(avImg.status, avImg.implicitWidth)
                     }
-                    // `channelEdge`: a rule round the picture
                     Rectangle {
                         visible: Theme.channelEdge > 0
                         anchors.fill: parent; radius: Theme.avatarRadius(width)
@@ -393,9 +362,6 @@ HostedView {
                     font { pixelSize: Theme.fs(11); weight: Theme.weightBold; family: Theme.fontFamily }
                 }
 
-                // a click selects; a press that moves drags a channel into a
-                // group or a group to a new place. One MouseArea does both: a
-                // DragHandler beside it would take its presses.
                 MouseArea {
                     id: sma
                     anchors.fill: parent
@@ -431,7 +397,6 @@ HostedView {
                             view.openSideMenu(srow.model, p.x, p.y)
                         } else {
                             view.reader.select(srow.model.key)
-                            // a group opens or closes on any click, as a folder does in VS Code's explorer
                             if (srow.kind === "group") view.reader.setGroupOpen(srow.model.groupId, !srow.model.expanded)
                         }
                     }
@@ -441,7 +406,6 @@ HostedView {
         }
         MScrollBar { readonly property string themeScope: "subs.sidebarScrollbar"; readonly property string themeLabel: "Channels scrollbar"; id: sideBar; scroller: side; mainWindow: true }
 
-        // in the grid: cells across the pane's foot, from the frame to the pane's rule
         Column {
             id: paneFoot
             anchors.bottom: parent.bottom
@@ -460,7 +424,6 @@ HostedView {
         }
     }
 
-    // the dragged channel or group, under the pointer
     Surface {
         id: ghost
         objectName: "subsGhost"
@@ -515,14 +478,11 @@ HostedView {
         }
     }
 
-    // ---------- right pane ----------
     Item {
         id: main
         anchors.top: parent.top
         anchors.topMargin: view.titleH
         anchors.bottom: parent.bottom
-        // the conditions, never `visible`: on a hidden page every item reads invisible, and
-        // the cards would be laid out (and their pictures decoded) again at each hide and show
         anchors.left: view.narrow ? parent.left : pane.right
         anchors.leftMargin: view.ruled ? (view.narrow ? 0 : view.rule) : view.narrow ? Theme.inset("pageHeader", "left") : Theme.gap(12)
         anchors.right: parent.right
@@ -534,13 +494,11 @@ HostedView {
             y: view.ruled ? 0 : view.titleH > 0 ? Theme.pageHeaderAir : Theme.underTabsY(1)
             z: view.ruled ? 1 : 0
             width: parent.width
-            // its tallest control; in the grid a row of cells from its top rule to its bottom one
             height: view.ruled ? view.cellH : Math.max(view.tight ? 0 : paneToggle.height, view.narrow ? picker.height : 0,
                              view.narrow ? 0 : titleRow.height, actions.height)
             Rectangle { visible: view.ruled && !Theme.pageTitle; x: -view.rule; width: parent.width + 2 * view.rule; height: view.rule; color: view.ruleColour }
             Rectangle { visible: view.ruled; x: -view.rule; y: parent.height - view.rule; width: parent.width + 2 * view.rule; height: view.rule; color: view.ruleColour }
 
-            // hidden while the window is too narrow: there is no pane to unfold
             Surface {
                 id: paneToggle
                 objectName: "subsPaneToggle"
@@ -578,7 +536,6 @@ HostedView {
                 anchors.verticalCenter: parent.verticalCenter
                 height: view.ruled ? view.cellH : implicitHeight
                 borderWidth: view.ruled ? view.rule : link ? 0 : primary ? (primaryEdge.length > 0 ? 1 : 0) : 1
-                // up to the actions; a long name ends in an ellipsis
                 width: Math.min(implicitWidth, Math.max(0, actions.x - x - Theme.gap(10)))
                 label: (view.reader ? view.reader.selectionLabel : "") + (view.selNew > 0 ? "  " + view.selNew : "")
                 onClicked: { const p = picker.mapToItem(null, 0, picker.height); view.openPicker(p.x, p.y) }
@@ -607,21 +564,15 @@ HostedView {
             Row {
                 id: actions
                 anchors.right: parent.right
-                // on the text axis: the refresh's last ink there, from the frame's right edge
                 anchors.rightMargin: view.ruled ? -view.rule
                     : Theme.textAxisEnd > 0 ? Theme.textAxisEnd - Theme.inset("pageHeader", "right") - refreshKey.inkR : 0
                 anchors.verticalCenter: parent.verticalCenter
-                // link words have no frame to part them: more air between them; cells share their rules
                 spacing: view.ruled ? -view.rule : Theme.linkButtons ? Theme.gap(14) : Theme.gap(6)
-                // As a toolbar overflows (KDE's, macOS's, Chrome's): the actions that do not fit
-                // fold into a ⋯ menu, least used first; the layout and refresh stay. The picker or
-                // title keeps 110 px.
                 readonly property real room: head.width - (view.tight ? 0 : paneToggle.width + Theme.gap(6))
                                              - Theme.sp(110) - Theme.gap(10)
                 readonly property bool wantAdd: view.narrow
                 readonly property bool wantGo: view.selectedChannel.length > 0 && !!view.nav
                 readonly property bool wantPlay: (view.layout === "grid" ? cardGrid.count : list.count) > 0
-                // how many of [Mark all seen, Go to channel, Add channel, Play All] are folded
                 readonly property int folded: {
                     const items = [[markBtn, true], [goBtn, wantGo], [addNarrowBtn, wantAdd], [playAllBtn, wantPlay]]
                     let w = layoutKeys.width + refreshKey.width + spacing
@@ -695,7 +646,6 @@ HostedView {
                     layout: view.layout
                     onChanged_: (mode) => view.changeLayout(mode)
                 }
-                // Home's; off while a refresh runs
                 RefreshKey {
                     id: refreshKey
                     themeScope: "subs.refresh"
@@ -707,14 +657,12 @@ HostedView {
             }
         }
 
-        // filter and sort chips, and the feed's live state
         Item {
             id: chips
             anchors.top: head.bottom
             anchors.topMargin: view.ruled ? -view.rule : Theme.pageHeaderAir
             z: view.ruled ? 1 : 0
             width: parent.width
-            // too narrow for both strips and a word of status between: the sort goes under the filters
             readonly property bool wrapped: filterRow.width + sortRow.width + Theme.gap(24) + Theme.sp(60) > width
             height: view.ruled ? (wrapped ? 2 * view.cellH - view.rule : view.cellH)
                   : wrapped ? filterRow.height + Theme.gap(6) + sortRow.height : Math.max(filterRow.height, sortRow.height)
@@ -736,9 +684,7 @@ HostedView {
                 id: filterRow
                 objectName: "subsFilters"
                 spacing: Theme.chipStrip(Theme.gap(2))
-                // cells butt the pane's rule; words parted by a separator keep their air
                 x: view.ruled && Theme.chipSeparator === "none" ? -view.rule : 0
-                // y, not an anchor: an anchor taken away mid-run leaves y where it last put it
                 y: chips.wrapped || view.ruled ? 0 : Math.round((parent.height - height) / 2)
                 Repeater {
                     model: [{ v: "all", l: "All" }, { v: "videos", l: "Videos" }, { v: "shorts", l: "Shorts" }, { v: "live", l: "Live" }]
@@ -770,7 +716,6 @@ HostedView {
             Row {
                 id: sortRow
                 anchors.right: parent.right
-                // on the text axis as the actions above: the last word's ink there
                 anchors.rightMargin: view.ruled && Theme.chipSeparator === "none" ? -view.rule
                     : !view.ruled && Theme.textAxisEnd > 0 && sortRep.count > 1
                       ? Theme.textAxisEnd - Theme.inset("pageHeader", "right") - (sortRep.itemAt(1) as SelectTab).inkR : 0
@@ -789,7 +734,6 @@ HostedView {
             }
         }
 
-        // what went wrong with the last refresh, and the way out
         Item {
             id: banner
             anchors.top: chips.bottom
@@ -829,12 +773,10 @@ HostedView {
             spacing: Theme.gap(2)
             reuseItems: true
             cacheBuffer: 400
-            // the layout's other view holds no delegates: it would build and keep a screenful unseen
             model: view.reader && view.layout !== "grid" ? view.reader.items : null
 
             delegate: Surface {
                 id: row
-                // pooled at whatever it was released at: see PlaylistView's rows
                 ListView.onPooled: visible = false
                 ListView.onReused: { visible = true; opacity = 1 }
                 required property int index
@@ -842,7 +784,6 @@ HostedView {
                 readonly property bool active: typeof PlayerState !== "undefined" && PlayerState.hasTrack
                                                && PlayerState.currentTrack.id === model.videoId
                 readonly property bool playable: !model.upcoming && !model.membersOnly
-                // the row under the pointer, its queue button too: the + is part of the row
                 readonly property bool hovered: rma.containsMouse || qma.containsMouse
                 width: Math.max(0, list.width - Theme.mainScrollGutter)
                 height: Theme.sp(view.compact ? 26 : 48)
@@ -866,7 +807,6 @@ HostedView {
                     width: Theme.ctl(7); height: width; radius: width / 2
                     color: Theme.newStar ? "transparent" : Theme.newDot
                     visible: row.model.isNew
-                    // `newMark` "star": a typed * in the dot's place
                     Text {
                         visible: Theme.newStar
                         anchors.centerIn: parent
@@ -889,14 +829,13 @@ HostedView {
                     Image {
                         id: thumbImg
                         anchors.fill: parent
-                        source: GridUi.art(row.model.thumbnail, visible, parent); retainWhileLoading: GridUi.retain; smooth: !GridUi.cellPictures
+                        source: GridUi.art(row.model.thumbnail, visible, parent, GridUi.srcOf(row.model)); retainWhileLoading: GridUi.retain; smooth: !GridUi.cellPictures
                         fillMode: Image.PreserveAspectCrop; asynchronous: true
                         sourceSize: GridUi.cellPictures ? GridUi.decodeSize(width, height, Screen.devicePixelRatio, GridUi.rowPx) : Qt.size(GridUi.rowPx, 0)
                         opacity: status === Image.Ready || GridUi.held(status, implicitWidth) ? 1 : 0
                         Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } }
                     }
                 }
-                // compact: one line, title then channel · age
                 Item {
                     anchors.left: thumb.right
                     anchors.leftMargin: view.compact ? 0 : Theme.gap(10)
@@ -904,7 +843,6 @@ HostedView {
                     anchors.rightMargin: Theme.gap(10)
                     anchors.verticalCenter: parent.verticalCenter
                     height: view.compact ? rowTitle.height : rowTitle.height + Theme.gap(2) + rowMeta.height
-                    // the title's own run, measured apart: a width bound to its own implicitWidth loops
                     TextMetrics { id: rowTitleRun; text: rowTitle.text; font: rowTitle.font }
                     InkText {
                         id: rowTitle
@@ -930,7 +868,7 @@ HostedView {
                 }
                 Row {
                     id: tail
-                    z: 1   // over the row's MouseArea, so the queue button takes its own click
+                    z: 1
                     anchors.right: parent.right
                     anchors.rightMargin: Theme.gap(10)
                     anchors.verticalCenter: parent.verticalCenter
@@ -944,7 +882,6 @@ HostedView {
                         width: mk.implicitWidth + Theme.gap(10); height: Theme.sp(18)
                         radius: Theme.radii.small
                         role: Theme.marksSet ? "mark" : "button"
-                        // a mark has an edge only where the theme gives it one
                         borderWidth: Theme.marksSet && Theme.edgeKey("mark", markBox).length === 0 ? 0 : 1
                         borderRole: "border"
                         InkText { id: mk; anchors.centerIn: parent; text: markBox.text
@@ -952,7 +889,6 @@ HostedView {
                                   font { pixelSize: Theme.fs(10); weight: Theme.weightMedium; family: Theme.fontFamily } }
                     }
                     Item {
-                        // the queue button over the duration while hovered
                         anchors.verticalCenter: parent.verticalCenter
                         width: Math.max(Theme.sp(40), durText.implicitWidth)
                         height: Theme.ctl(22)
@@ -1013,7 +949,6 @@ HostedView {
         }
         MScrollBar { readonly property string themeScope: "subs.feedScrollbar"; readonly property string themeLabel: "Feed scrollbar"; id: listBar; scroller: list; mainWindow: true }
 
-        // grid: the same uploads as cards, new ones dotted
         GridView {
             id: cardGrid
             objectName: "subsCards"
@@ -1022,7 +957,6 @@ HostedView {
             anchors.topMargin: view.ruled ? -view.rule : Theme.pageHeaderAir
             anchors.bottom: parent.bottom
             anchors.bottomMargin: view.ruled ? 0 : GridUi.padBottom
-            // in the grid from under the pane's rule (or the frame) to the scrollbar's column
             x: view.ruled ? -view.rule : 0
             width: parent.width + (view.ruled ? view.rule : 0)
             visible: view.layout === "grid"
@@ -1058,6 +992,7 @@ HostedView {
                     title_: card.model.title
                     meta_: card.model.channel + " · " + SF.age(card.model.publishedAt, view.now)
                     art: card.model.thumbnail || ""
+                    artSource: GridUi.srcOf(card.model)
                     duration: card.model.duration || 0
                     tipTitle: true
                     onClicked_: view.playRow(card.index, card.model)
@@ -1069,7 +1004,6 @@ HostedView {
                     x: Theme.gap(12); y: Theme.gap(8)
                     width: Theme.newStar ? starText.implicitWidth + Theme.gap(6) : Theme.ctl(9); height: Theme.newStar ? starText.implicitHeight : width
                     radius: Theme.newStar ? 0 : width / 2
-                    // a typed * sits on a solid plate of `window`, never on the picture
                     color: Theme.newStar ? Theme.window : Theme.newDot
                     border.width: 1; border.color: Theme.newStar ? Theme.border : Theme.card
                     Text {
@@ -1086,7 +1020,6 @@ HostedView {
         }
         MScrollBar { readonly property string themeScope: "subs.cardsScrollbar"; readonly property string themeLabel: "Cards scrollbar"; id: cardBar; scroller: cardGrid; mainWindow: true }
 
-        // the empty, loading and nothing-here states
         EmptyNote {
             id: subsEmpty
             objectName: "subsEmpty"
@@ -1115,7 +1048,6 @@ HostedView {
         }
     }
 
-    // ---------- Add channel ----------
     Item {
         id: addPanel
         objectName: "addPanel"
@@ -1143,7 +1075,7 @@ HostedView {
                 busy = false
                 if (!r.ok) { status = "Search failed · check the connection and try again"; return }
                 const found = r.result.channels || []
-                if (found.length === 1 && !found[0].name) {   // an id or a handle: that channel
+                if (found.length === 1 && !found[0].name) {
                     view.subs.subscribe({ id: found[0].id, name: "" })
                     view.say("Adding channel…")
                     addPanel.close()

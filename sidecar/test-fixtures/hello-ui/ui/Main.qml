@@ -7,8 +7,6 @@ Rectangle {
     border.color: Plugin.accentColor
     border.width: 1
 
-    // Drag the window by its background. The shell owns the geometry; a plugin
-    // only ever asks (MeloUi.window.<id>.startDrag()).
     MouseArea {
         anchors.fill: parent
         onPressed: MeloUi.window.main.startDrag()
@@ -32,7 +30,6 @@ Rectangle {
 
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
-            // .values.<key>, not .get() — a method call is not a reactive binding
             visible: MeloUi.settings.values.showTitle === true
             width: root.width - 24
             elide: Text.ElideRight
@@ -53,7 +50,6 @@ Rectangle {
             }
             Btn { text: "⏭"; onActivated: MeloUi.player.next() }
             Btn { text: "⚙"; onActivated: MeloUi.app.openPluginSettings() }
-            // hides every window this plugin owns
             Btn { text: "✕"; onActivated: MeloUi.app.exitMiniMode() }
         }
     }

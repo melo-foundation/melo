@@ -1,4 +1,5 @@
 #include "CommandMap.h"
+#include "PluginJsGuard.h"
 
 #include <QCoreApplication>
 #include <QGuiApplication>
@@ -20,6 +21,7 @@ CommandMap::CommandMap(QObject* parent) : QObject(parent) {
 }
 
 void CommandMap::setGesture(const QString& gestureId, const QString& commandId) {
+    if (meloRefuseFromPlugin("CommandMap.setGesture")) return;
     gestureToCommand_.insert(gestureId, commandId);
 }
 
@@ -58,9 +60,6 @@ static bool sequenceHasModifier(const QKeySequence& seq) {
 bool CommandMap::effectivelyTyping() const {
     if (popupTyping_)
         return true;
-    // A live focus object is application-wide (plugin windows included).
-    // Main.qml's setTyping is window-local and must not keep ApplicationShortcut
-    // dead after another window takes focus.
     if (haveFocusObject_)
         return focusTyping_;
     return typing_;
@@ -90,6 +89,7 @@ void CommandMap::handleFocusObjectChanged(QObject* focusObject) {
 }
 
 void CommandMap::setKey(const QString& commandId, const QString& qtSequence) {
+    if (meloRefuseFromPlugin("CommandMap.setKey")) return;
     if (commandId.isEmpty() || qtSequence.isEmpty()) {
         auto it = shortcuts_.find(commandId);
         if (it != shortcuts_.end()) {
@@ -115,6 +115,7 @@ void CommandMap::setKey(const QString& commandId, const QString& qtSequence) {
 }
 
 void CommandMap::clearKeys() {
+    if (meloRefuseFromPlugin("CommandMap.clearKeys")) return;
     qDeleteAll(shortcuts_);
     shortcuts_.clear();
 }

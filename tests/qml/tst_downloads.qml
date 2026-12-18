@@ -2,7 +2,6 @@ import QtQuick
 import QtTest
 import "../../src/qml/components/downloads.js" as D
 
-// One download state, the same words everywhere a track shows.
 TestCase {
     name: "Downloads"
 
@@ -34,11 +33,39 @@ TestCase {
         compare(D.prefix(st, "a"), "", "downloaded is no words")
     }
 
-    // an imported file is in the library's folder, not downloaded from YouTube
     function test_a_local_import_has_no_mark() {
         const st = D.withSnapshot({ active: [], audio: ["local-1"], video: ["local-1"] })
         compare(D.mark(st, "local-1"), "")
         compare(D.prefix(st, "local-1"), "")
+    }
+
+    function test_download_all_skips_imports() {
+        const ts = [{ id: "a", downloaded: false }, { id: "b", downloaded: true },
+                    { id: "local-1", downloaded: false, youtubeId: "a" }, { id: "c" }, null, {}]
+        compare(ts.filter(D.wanted).map((t) => t.id), ["a", "c"])
+    }
+
+    function test_download_all_skips_tracks_no_source_can_store() {
+        const dl = (s) => s === "dl-plugin" || s === "youtube"
+        const streams = (id) => id === "merged" ? ["off-plugin", "youtube"] : id === "alone" ? ["off-plugin"] : []
+        const ts = [{ id: "yt", source: "youtube" }, { id: "plain" },
+                    { id: "dl", source: "dl-plugin" }, { id: "nodl", source: "nodl-plugin" },
+                    { id: "alone", source: "off-plugin" }, { id: "merged", source: "off-plugin" },
+                    { id: "done", source: "dl-plugin", downloaded: true }]
+        compare(ts.filter((t) => D.downloadable(t, dl, streams)).map((t) => t.id), ["yt", "plain", "dl", "merged"])
+    }
+
+    function test_a_check_under_way_is_no_words() {
+        const st = D.empty()
+        let ch = D.withChecking({}, { ids: ["a", "b"], on: true })
+        compare(D.prefix(st, "a", ch), "\u2060")
+        compare(D.prefix(st, "b", ch), "\u2060")
+        compare(D.mark(st, "a"), "", "a check is no download")
+        ch = D.withChecking(ch, { ids: ["a"], on: false })
+        compare(D.prefix(st, "a", ch), "")
+        compare(D.prefix(st, "b", ch), "\u2060")
+        compare(D.withChecking(ch, null), ch)
+        compare(D.prefix(st, "a"), "")
     }
 
     function test_a_snapshot_and_nothing() {
@@ -50,7 +77,6 @@ TestCase {
         compare(D.prefix(st, "nope"), "")
     }
 
-    // the menu offers to delete what is downloaded, and nothing else
     function test_delete_entries_follow_what_is_downloaded() {
         const calls = []
         const del = (kind, id) => calls.push(kind + " " + id)

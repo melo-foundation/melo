@@ -23,8 +23,6 @@ using Microsoft::WRL::ComPtr;
 
 namespace {
 
-// A real failure reaches melo.log; the caller still just sees cancelled().
-// The user dismissing the dialog (ERROR_CANCELLED) is not a failure.
 bool ok(HRESULT hr, const char* step) {
     if (SUCCEEDED(hr)) return true;
     if (hr != HRESULT_FROM_WIN32(ERROR_CANCELLED))
@@ -33,7 +31,6 @@ bool ok(HRESULT hr, const char* step) {
     return false;
 }
 
-// Modal on the window that opened it (PortalParent.h).
 HWND ownerWindow() {
     QWindow* w = portalParentWindow();
     return w ? reinterpret_cast<HWND>(w->winId()) : nullptr;
@@ -49,8 +46,6 @@ QString itemPath(IShellItem* item) {
 
 std::wstring wide(const QString& s) { return s.toStdWString(); }
 
-// COMDLG_FILTERSPEC holds pointers, so the strings live in `store` for the
-// dialog's lifetime.
 void applyFilters(IFileDialog* dlg, const QString& filterName, const QStringList& patterns,
                   std::vector<std::wstring>& store) {
     const QList<PortalFilter> filters = portalFilters(filterName, patterns);
@@ -66,15 +61,13 @@ void applyFilters(IFileDialog* dlg, const QString& filterName, const QStringList
     ok(dlg->SetFileTypeIndex(1), "SetFileTypeIndex");
 }
 
-// COM on the GUI thread. Qt's Windows plugin has usually initialised OLE
-// already (S_FALSE); only a call that succeeded is balanced.
 struct ComApartment {
     HRESULT hr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     ~ComApartment() { if (SUCCEEDED(hr)) CoUninitialize(); }
 };
 
 QStringList runOpen(const QString& title, const QString& filterName,
-                    const QStringList& patterns, bool multiple) {
+                    const QStringList& patterns, bool multiple, bool folder = false) {
     ComApartment com;
     ComPtr<IFileOpenDialog> dlg;
     if (!ok(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
@@ -84,12 +77,12 @@ QStringList runOpen(const QString& title, const QString& filterName,
     ok(dlg->GetOptions(&opts), "GetOptions");
     opts |= FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_PATHMUSTEXIST;
     if (multiple) opts |= FOS_ALLOWMULTISELECT;
+    if (folder) opts |= FOS_PICKFOLDERS;
     ok(dlg->SetOptions(opts), "SetOptions");
     const std::wstring wtitle = wide(title);
     if (!title.isEmpty()) ok(dlg->SetTitle(wtitle.c_str()), "SetTitle");
     std::vector<std::wstring> store;
     applyFilters(dlg.Get(), filterName, patterns, store);
-    // Cancel returns HRESULT_FROM_WIN32(ERROR_CANCELLED); ok() stays quiet on it
     if (!ok(dlg->Show(ownerWindow()), "Show")) return {};
     ComPtr<IShellItemArray> items;
     if (!ok(dlg->GetResults(&items), "GetResults")) return {};
@@ -130,8 +123,6 @@ QString runSave(const QString& title, const QString& suggestedName,
     return itemPath(item.Get());
 }
 
-// Show() runs a nested event loop, so a second request can arrive while a
-// dialog is up; a second modal on the same owner would stack under it.
 bool g_dialogShowing = false;
 
 struct ShowingGuard {
@@ -145,12 +136,10 @@ bool refuseWhileShowing(const QString& tag) {
     return true;
 }
 
-}  // namespace
+}
 
 PortalDialog::PortalDialog(QObject* parent) : QObject(parent) {}
 
-// Deferred like the D-Bus backend's asynchronous reply: the QML handler that
-// asked returns before the result arrives.
 void PortalDialog::openFile(const QString& tag, const QString& title,
                             const QString& filterName, const QStringList& patterns,
                             bool multiple) {
@@ -159,6 +148,17 @@ void PortalDialog::openFile(const QString& tag, const QString& title,
         if (refuseWhileShowing(tag)) { emit cancelled(tag); return; }
         const ShowingGuard showing;
         const QStringList paths = runOpen(title, filterName, patterns, multiple);
+        if (paths.isEmpty()) emit cancelled(tag);
+        else emit picked(tag, paths);
+    });
+}
+
+void PortalDialog::openFolder(const QString& tag, const QString& title) {
+    if (meloRefuseFromPlugin("Portal.openFolder")) return;
+    QTimer::singleShot(0, this, [=] {
+        if (refuseWhileShowing(tag)) { emit cancelled(tag); return; }
+        const ShowingGuard showing;
+        const QStringList paths = runOpen(title, {}, {}, false, true);
         if (paths.isEmpty()) emit cancelled(tag);
         else emit picked(tag, paths);
     });

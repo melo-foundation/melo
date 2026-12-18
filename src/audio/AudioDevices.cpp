@@ -37,7 +37,6 @@ GstDeviceSource::GstDeviceSource(QObject* parent) : DeviceSource(parent) {
         return GST_BUS_DROP;
     }, this, nullptr);
     gst_object_unref(bus);
-    // starting connects to the sound server: off the UI thread
     GstDeviceProvider* p = provider_;
     starter_ = QThread::create([this, p] { started_ = gst_device_provider_start(p); });
     connect(starter_, &QThread::finished, this, [this] {
@@ -67,7 +66,12 @@ GstDeviceSource::~GstDeviceSource() {
     for (GstDevice* d : gst_) gst_object_unref(d);
 }
 
-// The device string the sink is opened with: PulseAudio's sink name, WASAPI's endpoint id.
+bool deviceIsDefault(const GstStructure* props) {
+    gboolean on = FALSE;
+    return props && ((gst_structure_get_boolean(props, "is-default", &on) && on)
+                     || (gst_structure_get_boolean(props, "device.default", &on) && on));
+}
+
 static QString sinkDeviceString(GstDevice* d) {
     QString out;
     if (GstElement* e = gst_device_create_element(d, nullptr)) {
@@ -96,7 +100,9 @@ void GstDeviceSource::refresh() {
         g_free(name);
         QString dev = sinkDeviceString(d);
         if (dev.isEmpty()) dev = display;
-        list.append({api_ + QLatin1Char(':') + dev, display});
+        GstStructure* props = gst_device_get_properties(d);
+        list.append({api_ + QLatin1Char(':') + dev, display, deviceIsDefault(props)});
+        if (props) gst_structure_free(props);
         gst.append(d);
     }
     g_list_free(devs);
@@ -118,9 +124,19 @@ GstElement* GstDeviceSource::createSink(const QString& id) const {
 
 AudioDevices::AudioDevices(DeviceSource* source, Apply apply, QObject* parent)
     : QObject(parent), source_(source), apply_(std::move(apply)) {
-    connect(source_, &DeviceSource::devicesChanged, this, [this] {
+    const auto defaultOf = [this] {
+        for (const OutputDevice& d : source_->devices())
+            if (d.isDefault) return d.id;
+        return QString();
+    };
+    defaultId_ = defaultOf();
+    connect(source_, &DeviceSource::devicesChanged, this, [this, defaultOf] {
+        const QString now = defaultOf();
+        const bool moved = !defaultId_.isEmpty() && !now.isEmpty() && now != defaultId_;
+        if (!now.isEmpty()) defaultId_ = now;
         emit optionsChanged();
         reconcile();
+        if (moved) emit defaultChanged();
     });
 }
 
@@ -165,7 +181,6 @@ void AudioDevices::setMissing(const QString& name) {
     emit missingChanged();
 }
 
-// The chosen device when it is connected and opens, else the system default.
 void AudioDevices::reconcile() {
     if (!source_->ready()) return;
     const OutputDevice* want = nullptr;
@@ -193,6 +208,30 @@ void AudioDevices::reconcile() {
     }
     const bool gone = !chosenId_.isEmpty() && (!want || refused);
     setMissing(gone ? (chosenName_.isEmpty() ? chosenId_ : chosenName_) : QString());
+    nameThePlaying();
+}
+
+void AudioDevices::setStreamDevice(const QString& device) {
+    if (device == streamDevice_) return;
+    streamDevice_ = device;
+    nameThePlaying();
+}
+
+void AudioDevices::nameThePlaying() {
+    if (!source_->ready()) return;
+    const QList<OutputDevice> list = source_->devices();
+    QString name = applied_.isEmpty() ? QStringLiteral("System default") : QString();
+    for (const OutputDevice& d : list)
+        if (applied_.isEmpty() ? d.isDefault : d.id == applied_) name = d.name;
+    if (!streamDevice_.isEmpty()) {
+        const QString id = source_->api() + QLatin1Char(':') + streamDevice_;
+        for (const OutputDevice& d : list)
+            if (d.id == id) name = d.name;
+    }
+    if (name != playingName_) {
+        playingName_ = name;
+        emit playingChanged();
+    }
 }
 
 GstElement* AudioDevices::createPlayingSink() const {

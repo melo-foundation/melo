@@ -3,9 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components/appearance"
 
-// One pick: a layout slot maps to the colour item Look edits, and a pick the
-// layout makes is not fed back to it.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_pickmodel.qml
 Item {
     id: root
     width: 400; height: 200
@@ -19,7 +16,6 @@ Item {
     }
     component Slot: Item { property bool isBox: false }
 
-    // the bar: its ground fills it
     Item {
         id: bar
         width: 400; height: 100

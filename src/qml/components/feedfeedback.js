@@ -1,9 +1,5 @@
 .pragma library
 
-// A feed item's Not interested and Don't recommend channel. The sidecar hands
-// each as { token, undo, notice }; only a signed-in feed carries them. A model
-// row keeps them as one JSON string.
-
 const KINDS = [["notInterested", "Not interested"], ["dontRecommend", "Don't recommend channel"]]
 
 function encode(fb) {
@@ -16,7 +12,6 @@ function decode(v) {
     try { return JSON.parse(v) } catch (e) { return null }
 }
 
-// the actions an item carries, in YouTube's menu order
 function entries(v) {
     const fb = decode(v)
     const out = []
@@ -29,12 +24,10 @@ function entries(v) {
     return out
 }
 
-// the menu rows: a rule above the first, as YouTube sets them apart
 function menuActs(v, send) {
     return entries(v).map((e, i) => ({ label: e.label, rule: i === 0, act: () => send(e) }))
 }
 
-// a notice per key ("" clears it), as a new map so bindings see the change
 function withNotice(map, key, notice, undo) {
     const next = Object.assign({}, map)
     if (notice) next[key] = { notice: notice, undo: undo || "" }

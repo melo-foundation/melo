@@ -9,7 +9,6 @@
 #include <QWindow>
 #include <cstdio>
 
-// MELO_SLOW_FRAMES set: every hold and its length, as "[slow] hold" lines
 inline void meloLogHold(const char* what, const QWindow* w, bool on, qint64 heldMs) {
     static const bool want = qEnvironmentVariableIntValue("MELO_SLOW_FRAMES") > 0;
     if (!want) return;
@@ -19,9 +18,6 @@ inline void meloLogHold(const char* what, const QWindow* w, bool on, qint64 held
                       static_cast<long long>(heldMs));
 }
 
-// Held windows render nothing: every update request is refused, and one frame
-// is asked for on release. PluginWindowHost holds windows through a grip
-// resize the same way.
 class FrameHold : public QObject {
 public:
     using QObject::QObject;
@@ -40,8 +36,6 @@ public:
         meloLogHold("frames of", w, false, qint64(meloLogMs() - since_.take(w)));
         w->removeEventFilter(this);
         disconnect(w, &QObject::destroyed, this, nullptr);
-        // update(), not requestUpdate(): the basic loop swaps only a window it
-        // has marked pending
         if (auto* q = qobject_cast<QQuickWindow*>(w)) q->update();
         else w->requestUpdate();
     }
@@ -58,10 +52,6 @@ private:
     QHash<QObject*, double> since_;
 };
 
-// Every window in the process but one renders nothing while it is on. On the basic
-// render loop another window's frame between the compositor's configure and the
-// resized window's answer makes the compositor stretch the resized window's stale
-// buffer. Application-wide, so windows made later (menus, tips, plugins) are held too.
 class AppHold : public QObject {
 public:
     using QObject::QObject;
@@ -78,7 +68,6 @@ public:
         on_ = false;
         keep_ = nullptr;
         qApp->removeEventFilter(this);
-        // the frames that were refused; update(), as FrameHold says, for the basic loop
         for (QWindow* w : QGuiApplication::topLevelWindows()) {
             if (!w->isVisible()) continue;
             if (auto* q = qobject_cast<QQuickWindow*>(w)) q->update();

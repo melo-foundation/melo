@@ -2,8 +2,6 @@ import QtQuick
 import ".."
 import "attach.js" as Attach
 
-// A rule in a line role (`menuRule`, `divider`): its colour, or, when the role's entry is a
-// stack (a tint's layers), that stack drawn in the rule; the fill is built only then.
 Rectangle {
     id: rule
     property string role: "divider"

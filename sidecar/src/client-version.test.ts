@@ -1,10 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { mkdtempSync } from "fs";
 import { join } from "path";
-import { tmpdir } from "os";
 import { setEnv } from "./env";
 import { webClientVersion, musicClientVersion, noteClientVersion, resetClientVersionForTest,
          refreshMusicClientVersion } from "./client-version";
+import { tempDir } from "./test-temp";
 
 beforeEach(() => resetClientVersionForTest());
 
@@ -38,7 +37,7 @@ describe("YouTube Music's daily read", () => {
   const PAGE = `"INNERTUBE_CLIENT_NAME":"WEB_REMIX","INNERTUBE_CLIENT_VERSION":"1.20261115.14.00"`;
   let dir = "";
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), "melo-cver-"));
+    dir = tempDir("melo-cver-");
     setEnv({ dataDir: dir, musicDir: dir, ytdlpPath: join(dir, "yt-dlp"), osPrefersDark: true, appVersion: "test" });
   });
   afterEach(() => vi.unstubAllGlobals());

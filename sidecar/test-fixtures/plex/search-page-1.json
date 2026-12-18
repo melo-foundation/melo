@@ -1,0 +1,56 @@
+{
+ "MediaContainer": {
+  "size": 1,
+  "totalSize": 2,
+  "offset": 0,
+  "identifier": "com.plexapp.plugins.library",
+  "Metadata": [
+   {
+    "allowSync": true,
+    "librarySectionID": 2,
+    "librarySectionTitle": "Mixes",
+    "parentKey": "/library/metadata/10",
+    "personal": true,
+    "thumb": "/:/resources/DefaultAlbumCover.png",
+    "ratingKey": "11",
+    "key": "/library/metadata/11",
+    "parentRatingKey": "10",
+    "grandparentRatingKey": "9",
+    "guid": "local://11",
+    "parentGuid": "local://10",
+    "grandparentGuid": "mbid://89ad4ac3-39f7-470e-963a-56509c546377",
+    "type": "track",
+    "title": "Fifth",
+    "grandparentKey": "/library/metadata/9",
+    "grandparentTitle": "Various Artists",
+    "parentTitle": "Gamma Mix",
+    "originalTitle": "Gamma Solo",
+    "summary": "",
+    "index": 1,
+    "parentIndex": 1,
+    "parentYear": 2024,
+    "duration": 30000,
+    "addedAt": 1796237141,
+    "Media": [
+     {
+      "id": 5,
+      "duration": 30000,
+      "audioChannels": 2,
+      "audioCodec": "flac",
+      "container": "flac",
+      "Part": [
+       {
+        "id": 5,
+        "key": "/library/parts/5/1796237141/file.flac",
+        "duration": 30000,
+        "file": "/music/Various Artists/Gamma Mix/01 Fifth.flac",
+        "size": 3670966,
+        "container": "flac"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

@@ -1,11 +1,11 @@
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
-import { mkdtempSync, existsSync, readFileSync, writeFileSync, mkdirSync, rmSync } from "fs";
-import { tmpdir } from "os";
+import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync } from "fs";
 import { join } from "path";
 import { setEnv } from "./env";
-import { initLibrary, cacheLargeArt, backfillLargeArt, closeLibrary, cacheAlbumArt } from "./library";
+import { pathToFileURL } from "url";
+import { initLibrary, cacheLargeArt, backfillLargeArt, closeLibrary, cacheAlbumArt, addTrack, addPlaylist, trackById } from "./library";
+import { tempDir } from "./test-temp";
 
-// Now Playing's large picture for a download, kept beside the card's thumbnail
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
 const answer = (byUrl: Record<string, { status: number; body?: Buffer }>) =>
   (async (url: string) => {
@@ -13,13 +13,12 @@ const answer = (byUrl: Record<string, { status: number; body?: Buffer }>) =>
     return { ok: a.status === 200, status: a.status, arrayBuffer: async () => a.body ?? Buffer.alloc(0) };
   }) as unknown as typeof fetch;
 
-// a library.v2.json written now is one from before library.db: the database goes
 const forgetDb = (dir: string) => { closeLibrary(); for (const f of ["library.db", "library.db-wal", "library.db-shm"]) rmSync(join(dir, f), { force: true }); };
 
 describe("large art for downloads", () => {
   let dir = "";
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), "melo-art-"));
+    dir = tempDir("melo-art-");
     setEnv({ dataDir: dir, musicDir: dir, ytdlpPath: "/bin/false", osPrefersDark: false, appVersion: "t" } as any);
     initLibrary(join(dir, "dl"));
   });
@@ -49,11 +48,11 @@ describe("large art for downloads", () => {
       { id: "ccccccccccc", title: "a", downloaded: true, fileName: "ccccccccccc.opus" },
       { id: "ddddddddddd", title: "b", downloaded: false } ], playlists: [] }));
     mkdirSync(join(dir, "dl", "thumbs"), { recursive: true });
-    writeFileSync(join(dir, "dl", "ccccccccccc.opus"), "x");   // before the library checks its downloads
+    writeFileSync(join(dir, "dl", "ccccccccccc.opus"), "x");
     initLibrary(join(dir, "dl"));
     const all = answer({ "https://i.ytimg.com/vi/ccccccccccc/maxresdefault.jpg": { status: 200, body: JPEG },
                          "https://i.ytimg.com/vi/ddddddddddd/maxresdefault.jpg": { status: 200, body: JPEG } });
-    expect(await backfillLargeArt(all)).toBe(1);   // the download, not the library-only track
+    expect(await backfillLargeArt(all)).toBe(1);
     expect(await backfillLargeArt(all)).toBe(0);
   });
 });
@@ -62,7 +61,7 @@ describe("album art", () => {
   let dir = "";
   const urls: string[] = [];
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), "melo-albumart-"));
+    dir = tempDir("melo-albumart-");
     setEnv({ dataDir: dir, musicDir: dir, ytdlpPath: "/bin/false", osPrefersDark: false, appVersion: "t" } as any);
     initLibrary(join(dir, "dl"));
     urls.length = 0;
@@ -80,7 +79,33 @@ describe("album art", () => {
     expect(b).not.toBe(a);
     expect(readFileSync(join(dir, "dl", "albumart", b!)).toString()).toContain("https://x/two.jpg");
     expect(urls).toEqual(["https://x/one.jpg", "https://x/two.jpg"]);
-    // a cover no tag names any more is not kept
     expect(existsSync(join(dir, "dl", "albumart", a!))).toBe(false);
+  });
+
+  it("keeps a cover a track's or a playlist's thumbnail names", async () => {
+    const art = join(dir, "dl", "albumart");
+    mkdirSync(art, { recursive: true });
+    writeFileSync(join(art, "aaaaaaaaaaa.jpg"), "old");
+    const url = pathToFileURL(join(art, "aaaaaaaaaaa.jpg")).href;
+    addTrack({ id: "aaaaaaaaaaa", title: "a", channel: "c", duration: 60, thumbnail: url });
+    addPlaylist("PLx", "P", url, []);
+    await cacheAlbumArt("aaaaaaaaaaa", "https://x/two.jpg");
+    expect(existsSync(join(art, "aaaaaaaaaaa.jpg"))).toBe(true);
+  });
+
+  it("keeps the cover the track names when two fetches cross", async () => {
+    addTrack({ id: "aaaaaaaaaaa", title: "a", channel: "c", duration: 60, thumbnail: "" });
+    let release!: () => void;
+    const held = new Promise<void>((r) => { release = r; });
+    vi.stubGlobal("fetch", async (u: string) => {
+      if (u.endsWith("two.jpg")) await held;
+      return new Response(new Uint8Array(Buffer.from([0xff, 0xd8, 0xff, ...Buffer.from(u)])), { status: 200 });
+    });
+    const second = cacheAlbumArt("aaaaaaaaaaa", "https://x/two.jpg");
+    const first = await cacheAlbumArt("aaaaaaaaaaa", "https://x/one.jpg");
+    trackById("aaaaaaaaaaa")!.metadata = { albumArt: "https://x/one.jpg", albumArtFile: first! };
+    release();
+    await second;
+    expect(existsSync(join(dir, "dl", "albumart", first!))).toBe(true);
   });
 });

@@ -9,6 +9,7 @@
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QDir>
 #include <QTemporaryDir>
 #include <gst/gst.h>
 #include <memory>
@@ -22,9 +23,6 @@
 #include "SidecarService.h"
 #include "SuggestionsModel.h"
 
-// YouTube Music's Up next chips: the real PlaybackCoordinator against a fake
-// sidecar (tests/cpp/data) that answers suggestions, a chip's list and its
-// next page by id. A chip other than All feeds autoplay until a new play.
 class TestQueueChips : public QObject {
     Q_OBJECT
 
@@ -58,8 +56,13 @@ class TestQueueChips : public QObject {
     void play(const QString& id) {
         coord_->playTrackData(QJsonObject{{"id", id}, {"title", id}, {"duration", 100.0}});
     }
-    // the autoplay track plays, as at the end of a track
     void skip() { coord_->next(); }
+    void endOfTrack() {
+        state_.setLoading(false);
+        state_.setPosition(state_.currentTrack().duration);
+        QVERIFY(QMetaObject::invokeMethod(engine_.get(), "trackEnded"));
+    }
+    QString playing() const { return state_.currentTrack().id; }
 
 private slots:
     void initTestCase() {
@@ -71,6 +74,8 @@ private slots:
         qputenv("MELO_FAKE_LOG", log_.toLocal8Bit());
         qputenv("MELO_CONFIG_DIR", dir_.filePath("cfg").toLocal8Bit());
         qputenv("MELO_FAKE_SINK", "1");
+        QVERIFY(QDir().mkdir(dir_.filePath("run"), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("XDG_RUNTIME_DIR", dir_.filePath("run").toLocal8Bit());
         gst_init(nullptr, nullptr);
         engine_ = std::make_unique<AudioEngine>(pcm_);
         sidecar_ = std::make_unique<SidecarService>();
@@ -82,6 +87,65 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(settings_->loaded(), 5000);
     }
     void cleanupTestCase() { coord_.reset(); settings_.reset(); sidecar_.reset(); engine_.reset(); }
+
+    void anEndWithNoAutoplayPlaysTheFirstRow() {
+        play("noauto1");
+        QTRY_COMPARE(suggestions_.at(0).id, QString("noauto1_r2"));
+        QVERIFY(autoplay().isEmpty());
+        endOfTrack();
+        QCOMPARE(playing(), QString("noauto1_r2"));
+    }
+
+    void aSkipWithNoAutoplayPlaysTheFirstRow() {
+        play("noauto2");
+        QTRY_COMPARE(suggestions_.at(0).id, QString("noauto2_r2"));
+        skip();
+        QCOMPARE(playing(), QString("noauto2_r2"));
+    }
+
+    void theAutoplayRowStillComesFirst() {
+        play("seed");
+        QTRY_COMPARE(autoplay(), QString("seed_r1"));
+        endOfTrack();
+        QCOMPARE(playing(), QString("seed_r1"));
+    }
+
+    void anEndWhileTheListLoadsWaitsForIt() {
+        play("noauto3");
+        QTRY_COMPARE(suggestions_.at(0).id, QString("noauto3_r2"));
+        play("slow1");
+        QVERIFY(coord_->suggestionsLoading());
+        endOfTrack();
+        QCOMPARE(playing(), QString("slow1"));
+        QTRY_COMPARE(playing(), QString("slow1_r2"));
+    }
+
+    void theFallbackSkipsTheSameSongAndWhatWasHeard() {
+        play("heard-same1");
+        QTRY_COMPARE(autoplay(), QString("heard-same1_r1"));
+        skip();
+        coord_->playTrackData(QJsonObject{{"id", "same1"}, {"title", "same1"}, {"duration", 100.0}, {"songId", "song-same1"}});
+        QTRY_COMPARE(suggestions_.at(0).id, QString("same1"));
+        endOfTrack();
+        QCOMPARE(playing(), QString("same1_ok"));
+    }
+
+    void aMixedListWithNoAutoplayPlaysItsFirstRowThatPlays() {
+        play("mixed1");
+        QTRY_COMPARE(suggestions_.at(1).id, QString("mixed1_b"));
+        QVERIFY(autoplay().isEmpty());
+        QCOMPARE(requests("source/related").last()["track"].toObject()["id"].toString(), QString("mixed1"));
+        endOfTrack();
+        QCOMPARE(playing(), QString("mixed1_b"));
+        QCOMPARE(state_.currentTrack().source, QString("soundcloud"));
+    }
+
+    void aMixedListsAutoplayStillComesFirst() {
+        play("mixedauto1");
+        QTRY_COMPARE(autoplay(), QString("mixedauto1_a"));
+        endOfTrack();
+        QCOMPARE(playing(), QString("mixedauto1_a"));
+    }
 
     void chipsComeWithTheSuggestions() {
         play("seed");
@@ -98,7 +162,7 @@ private slots:
         QCOMPARE(coord_->suggestionChip(), 1);
         QCOMPARE(coord_->suggestionChipLoading(), 1);
         QVERIFY(coord_->suggestionsLoading());
-        QCOMPARE(suggestions_.count(), 4);   // the old rows stay while it loads
+        QCOMPARE(suggestions_.count(), 4);
         QTRY_COMPARE(autoplay(), QString("RDATiXvseed_1"));
         QCOMPARE(coord_->suggestionChipLoading(), -1);
         const QJsonObject asked = requests("yt/getChipNext").last();
@@ -116,14 +180,12 @@ private slots:
 
         skip();
         QCOMPARE(state_.currentTrack().id, QString("RDATiXvseed_1"));
-        QCOMPARE(autoplay(), QString("RDATiXvseed_2"));   // the chip's list, minus what played
-        // the new track's /next is asked for its info, and its list is not taken
+        QCOMPARE(autoplay(), QString("RDATiXvseed_2"));
         QTRY_COMPARE(requests("yt/getNext").size(), nextAsked + 1);
         QTRY_COMPARE(state_.trackInfo()["published"].toString(), QString("info RDATiXvseed_1"));
         QCOMPARE(autoplay(), QString("RDATiXvseed_2"));
         QCOMPARE(coord_->suggestionChip(), 1);
         QCOMPARE(chipLabels(), (QStringList{"All", "Discover", "Romance"}));
-        // three rows left is short: the list's next page is asked
         QTRY_COMPARE(suggestions_.count(), 6);
         QCOMPARE(requests("yt/nextContinuation").last()["token"].toString(), QString("ytm:RDATiXvseed"));
 
@@ -146,7 +208,6 @@ private slots:
         QCOMPARE(coord_->suggestionChipLoading(), 0);
         QTRY_COMPARE(autoplay(), QString("RDATiXrseed_1_r1"));
         QCOMPARE(coord_->suggestionChipLoading(), -1);
-        // and with it the playing track's own chips
         QCOMPARE(requests("yt/getNext").last()["videoId"].toString(), QString("RDATiXrseed_1"));
         skip();
         QTRY_COMPARE(autoplay(), QString("RDATiXrseed_1_r1_r1"));
@@ -179,12 +240,10 @@ private slots:
         QTRY_COMPARE(autoplay(), QString("nochips1_r1"));
         QVERIFY(coord_->suggestionChips().isEmpty());
         QCOMPARE(coord_->suggestionChip(), -1);
-        coord_->pickSuggestionChip(0);   // nothing to pick
+        coord_->pickSuggestionChip(0);
         QVERIFY(!coord_->suggestionsLoading());
     }
 
-    // QueuePanel's row over the real coordinator: hidden with no chips, the
-    // chosen chip active, the rows kept while a chip's list loads
     void theRowFollowsTheCoordinator() {
         QQmlEngine qml;
         qml.rootContext()->setContextProperty("Player", coord_.get());
@@ -192,7 +251,6 @@ private slots:
         qml.rootContext()->setContextProperty("Queue", &queue_);
         qml.rootContext()->setContextProperty("PlayerState", &state_);
         QQmlComponent c(&qml, QUrl::fromLocalFile(QStringLiteral(MELO_QML_DIR "/components/QueuePanel.qml")));
-        // a window, so the Column lays out; declared before the panel so it outlives it
         QQuickWindow win;
         win.resize(320, 600);
         std::unique_ptr<QObject> panel(c.create());
@@ -206,7 +264,6 @@ private slots:
         QVERIFY(bar);
         const auto chips = [bar] {
             QList<QQuickItem*> out;
-            // the visual tree: a Repeater's delegates are not the bar's QObject children
             std::function<void(QQuickItem*)> walk = [&](QQuickItem* it) {
                 if (it->property("label").isValid() && it->property("loading").isValid()) out << it;
                 for (auto* k : it->childItems()) walk(k);
@@ -237,14 +294,75 @@ private slots:
         QVERIFY(chips()[1]->property("active").toBool());
         QVERIFY(chips()[1]->property("loading").toBool());
         QVERIFY(!chips()[0]->property("active").toBool());
-        QCOMPARE(list->property("count").toInt(), 4);   // no blank while it loads
+        QCOMPARE(list->property("count").toInt(), 4);
         QTRY_COMPARE(autoplay(), QString("RDATiXvseed_1"));
         QVERIFY(!chips()[1]->property("loading").toBool());
         QVERIFY(chips()[1]->property("active").toBool());
     }
 
-    // The popup's queue loads its thumbnails while hidden, so the queue window
-    // opens with them drawn; a panel that does not preload fetches none hidden
+    void rowsOpenTheSharedSongMenu() {
+        QQmlEngine qml;
+        qml.rootContext()->setContextProperty("Player", coord_.get());
+        qml.rootContext()->setContextProperty("Suggestions", &suggestions_);
+        qml.rootContext()->setContextProperty("Queue", &queue_);
+        qml.rootContext()->setContextProperty("PlayerState", &state_);
+        QQmlComponent menuC(&qml);
+        menuC.setData("import QtQuick\nQtObject { property var acts: []\n"
+                      "function open(x, y, a, h) { acts = a.map((e) => e.label) } }", QUrl());
+        std::unique_ptr<QObject> menu(menuC.create());
+        QVERIFY2(menu, qPrintable(menuC.errorString()));
+        QQmlComponent c(&qml, QUrl::fromLocalFile(QStringLiteral(MELO_QML_DIR "/components/QueuePanel.qml")));
+        QQuickWindow win;
+        win.resize(320, 600);
+        std::unique_ptr<QObject> panel(c.create());
+        QVERIFY2(panel, qPrintable(c.errorString()));
+        auto* item = qobject_cast<QQuickItem*>(panel.get());
+        item->setParentItem(win.contentItem());
+        item->setWidth(320);
+        item->setHeight(600);
+        panel->setProperty("contextMenu", QVariant::fromValue(menu.get()));
+        panel->setProperty("trackMenu", QVariant::fromValue(qml.evaluate(
+            "(t) => [{ label: 'song ' + (t.source || 'youtube') + ' ' + t.id + ' ' + t.pageUrl }]")));
+        win.show();
+        QQuickItem* list = nullptr;
+        for (auto* it : panel->findChildren<QQuickItem*>())
+            if (it->objectName().isEmpty() && it->property("model").isValid() && it->property("contentItem").isValid()
+                && it->property("interactive").isValid() && it->inherits("QQuickListView")) list = it;
+        QVERIFY(list);
+        const auto rowAt = [list](int i) {
+            QList<QQuickItem*> rows;
+            for (auto* k : list->property("contentItem").value<QQuickItem*>()->childItems())
+                if (k->isVisible() && k->height() > 0 && k->property("index").isValid()) rows << k;
+            std::sort(rows.begin(), rows.end(), [](QQuickItem* a, QQuickItem* b) { return a->y() < b->y(); });
+            for (auto* r : rows) if (r->property("index").toInt() == i) return r;
+            return static_cast<QQuickItem*>(nullptr);
+        };
+        const auto rightClick = [&win](QQuickItem* row) {
+            const QPointF p = row->mapToScene(QPointF(row->width() / 2, row->height() / 2));
+            QTest::mouseClick(&win, Qt::RightButton, {}, p.toPoint());
+        };
+
+        state_.setPanelMode(0);
+        play("mixed2");
+        QTRY_COMPARE(suggestions_.at(1).id, QString("mixed2_b"));
+        QTRY_VERIFY(rowAt(1));
+        rightClick(rowAt(1));
+        const QStringList acts = menu->property("acts").toStringList();
+        QCOMPARE(acts.first(), QString("Play"));
+        QVERIFY2(acts.contains("song soundcloud mixed2_b https://soundcloud.com/someone/mixed2_b"), qPrintable(acts.join(" | ")));
+        QVERIFY(!acts.contains("Add to next up"));
+
+        coord_->addToQueue(QJsonArray{QJsonObject{{"id", "sc:2457299583"}, {"title", "q"}, {"source", "soundcloud"},
+                                                  {"pageUrl", "https://soundcloud.com/ariiol/media-offline"}}});
+        state_.setPanelMode(1);
+        QTRY_VERIFY(rowAt(1));
+        rightClick(rowAt(1));
+        const QStringList q = menu->property("acts").toStringList();
+        QCOMPARE(q.mid(0, 2), (QStringList{"Play", "Remove from queue"}));
+        QVERIFY2(q.contains("song soundcloud sc:2457299583 https://soundcloud.com/ariiol/media-offline"), qPrintable(q.join(" | ")));
+        state_.setPanelMode(0);
+    }
+
     void aHiddenPanelPreloadsItsThumbnails() {
         for (const bool preload : {false, true}) {
             QQmlEngine qml;
@@ -260,7 +378,7 @@ private slots:
             panel->setProperty("preload", preload);
             QQuickWindow win;
             win.resize(320, 400);
-            QQuickItem hidden(win.contentItem());   // the closed window's, or the popup's when it is down
+            QQuickItem hidden(win.contentItem());
             hidden.setVisible(false);
             auto* item = qobject_cast<QQuickItem*>(panel.get());
             item->setParentItem(&hidden);
@@ -292,7 +410,7 @@ private slots:
             QTRY_COMPARE(thumbs().size(), 4);
             const auto ready = [&] {
                 int n = 0;
-                for (auto* t : thumbs()) n += t->property("status").toInt() == 1;   // Image.Ready
+                for (auto* t : thumbs()) n += t->property("status").toInt() == 1;
                 return n;
             };
             const auto settled = [&] {
@@ -306,7 +424,7 @@ private slots:
                 continue;
             }
             QTRY_COMPARE(ready(), 4);
-            QTRY_VERIFY(settled());   // the fade done too, before anything shows it
+            QTRY_VERIFY(settled());
             for (auto* t : thumbs()) QCOMPARE(t->opacity(), 1.0);
         }
     }
@@ -324,7 +442,7 @@ private slots:
         QVERIFY(m.dropThrough("d"));
         QCOMPARE(m.count(), 0);
         QVERIFY(!m.autoplayTrack().isValid());
-        m.append({mk("e"), mk("f")}, /*promote=*/true);
+        m.append({mk("e"), mk("f")}, true);
         QCOMPARE(m.autoplayTrack().id, QString("e"));
     }
 };

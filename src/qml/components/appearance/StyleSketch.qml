@@ -1,7 +1,5 @@
 import QtQuick
 
-// A style's picture until its bake lands: the part StyleDetail draws, as
-// plain rectangles in the variant's colours and corners. No text, no shader.
 ThemeSketch {
     id: ss
     objectName: "styleSketch"
@@ -16,7 +14,6 @@ ThemeSketch {
         const c = b && Array.isArray(b.colours) ? b.colours : []
         return c.length ? c : [colourOf("accent", "#3d8fd6"), window]
     }
-    // the whole-window sketch stays under the kinds this one does not cover
     readonly property bool own: kind.length > 0
     Rectangle {
         anchors.fill: parent
@@ -25,7 +22,6 @@ ThemeSketch {
             GradientStop { position: 0; color: ss.kind === "background" ? ss.bgColours[0] : "#4a5361" }
             GradientStop { position: 1; color: ss.kind === "background" ? ss.bgColours[ss.bgColours.length - 1] : "#2d323b" }
         }
-        // the bar, the text, the card and panel, the controls
         Rectangle {
             visible: ss.kind === "player" || ss.kind === "layout"
             anchors.verticalCenter: parent.verticalCenter

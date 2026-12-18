@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from "vitest";
-import { readFileSync, mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 vi.mock("./settings", async (orig) => ({
@@ -13,6 +12,7 @@ import { setEnv } from "./env";
 import * as feed from "./feed";
 import * as subs from "./subscriptions";
 import type { FeedItem } from "./feed-item";
+import { tempDir } from "./test-temp";
 
 const OAC = "UCUDVBtnOQi4c7E8jebpjc9Q";
 const ch = (n: number) => "UC" + String(n).padStart(22, "x");
@@ -30,7 +30,7 @@ const tabs: string[] = [];
 let answers: Record<string, { status: number; text: string }> = {};
 
 beforeEach(() => {
-  const dir = mkdtempSync(join(tmpdir(), "melo-feed-"));
+  const dir = tempDir("melo-feed-");
   setEnv({ dataDir: dir, musicDir: dir, ytdlpPath: "", osPrefersDark: false, appVersion: "test" });
   subs.forgetListsForTest();
   feed.forgetFeedStateForTest();
@@ -65,7 +65,6 @@ describe("refresh", () => {
     const r = await feed.refreshChannels([OAC, ch(1)]);
     expect(r).toMatchObject({ asked: 2, failed: 0, filled: 1, outage: false });
     expect(tabs).toEqual([OAC]);
-    // the tab gave the long upload its length
     const id = subs.identityOf("guest", "", "A");
     subs.addChannel(id.key, { id: OAC, name: "Oasis" });
     const v = feed.feedFor(id, subs.rowsFor(id, null), false);
@@ -137,7 +136,6 @@ describe("refresh", () => {
   it("RSS failing for most channels is not an outage while the Videos tab answers", async () => {
     const r = await feed.refreshChannels(Array.from({ length: 20 }, (_, i) => ch(i)));
     expect(r).toMatchObject({ asked: 20, answered: 20, failed: 0, outage: false });
-    // RSS rests, the tab reads on
     asked.length = 0; tabs.length = 0;
     now += feed.CHANNEL_REFRESH_MS;
     await feed.refreshChannels([ch(1)]);
@@ -265,7 +263,6 @@ describe("the merged feed", () => {
     expect(asked).toEqual([ch(3)]);
     const v = feed.feedFor(id, rows, true);
     expect(v.items.map((x) => [x.id, x.origin])).toEqual([["real0000001", "youtube"], ["local000001", "melo"]]);
-    // its own feed is read again only after the threshold
     expect(await feed.refreshYoutubeFeed(id.key)).toBe(false);
     now += feed.YOUTUBE_FEED_REFRESH_MS;
     expect(await feed.refreshYoutubeFeed(id.key)).toBe(true);
@@ -273,7 +270,6 @@ describe("the merged feed", () => {
 });
 
 describe("channel names", () => {
-  // 佐藤乃子 as YouTube and its RSS name her; her row as melo resolved it
   const jp = (id: string, at: string) => entry(id, at).replace("<name>Chan</name>", "<name>佐藤乃子</name>");
 
   it("an upload read by RSS shows its subscription's name, not the RSS author", async () => {

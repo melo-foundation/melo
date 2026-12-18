@@ -10,7 +10,6 @@ AnimationClock* AnimationClock::s_instance = nullptr;
 AnimationClock::AnimationClock(QObject* parent) : QObject(parent) {
     s_instance = this;
     epochMs_ = QDateTime::currentMSecsSinceEpoch() / 1000 * 1000;
-    // a little early, so no tick lands in the same bucket as the last
     timer_.setTimerType(Qt::PreciseTimer);
     timer_.setInterval(int(std::floor(tickMs())));
     connect(&timer_, &QTimer::timeout, this, &AnimationClock::tick);

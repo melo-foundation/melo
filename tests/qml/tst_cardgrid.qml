@@ -2,8 +2,6 @@ import QtQuick
 import QtTest
 import "../../src/qml/components"
 
-// The Library's playlist and album cards: laid out exactly as a Flow of the
-// same cards, but only the rows near the scroller's viewport exist.
 Item {
     id: root
     width: 1100; height: 700
@@ -11,7 +9,6 @@ Item {
     ListModel { id: many }
     ListModel { id: few }
 
-    // the same cards in a Flow: the reference layout
     Flow {
         id: ref
         visible: false
@@ -48,13 +45,11 @@ Item {
             wait(30)
         }
         function view() { for (const c of grid.children) if (c.cellWidth !== undefined) return c; return null }
-        // cards built, counted with itemAtIndex: a pooled card stays a visible child, only culled
         function built() {
             let n = 0
             for (let i = 0; i < view().count; ++i) if (view().itemAtIndex(i)) ++n
             return n
         }
-        // the card for model row i, as the grid has placed it, in grid coordinates
         function cardAt(i) {
             const c = view().itemAtIndex(i)
             return c ? c.mapToItem(grid, 0, 0) : null
@@ -62,7 +57,7 @@ Item {
 
         function test_layout_matches_a_flow_of_the_same_cards() {
             grid.model = few
-            grid.viewHeight = 5000   // every card in view, to compare them all
+            grid.viewHeight = 5000
             for (const w of [1000, 999.5, 820, 809.6, 612, 400.8, 403.2, 190]) {
                 grid.width = w
                 wait(30)
@@ -82,8 +77,6 @@ Item {
             verify(grid.height > 60000, "the full height is still laid out")
         }
 
-        // every card that crosses the viewport exists, is visible and is where
-        // the Flow would put it, wherever the scroller is
         function test_the_viewport_is_always_covered() {
             const cols = grid.cols, rowH = grid.cardHeight + grid.spacing
             for (const top of [0, 150, 2300, 30000.5, grid.height - 600, grid.height - 10, -400]) {
@@ -103,7 +96,6 @@ Item {
             }
         }
 
-        // a new model (a filter resets the albums) under a scrolled page
         function test_a_reset_keeps_the_viewport_covered() {
             grid.viewTop = 30000; wait(30)
             grid.model = null; wait(30)
@@ -115,8 +107,6 @@ Item {
             fuzzyCompare(p.y, r * rowH, 0.01)
         }
 
-        // the viewport or the cards changing size under a scrolled section keep
-        // the rows in view in place, and back at the top no gap is left below them
         function test_resizes_keep_the_cards_in_place() {
             const steps = [
                 () => { grid.viewHeight = 0 }, () => { grid.viewHeight = 600 },
@@ -148,7 +138,6 @@ Item {
             }
         }
 
-        // a page never shown has a 0-tall scroller and tiny cards: build next to nothing
         function test_a_hidden_page_builds_almost_nothing() {
             grid.viewHeight = 0; grid.cardWidth = 2; grid.cardHeight = 3; wait(30)
             const n = built()

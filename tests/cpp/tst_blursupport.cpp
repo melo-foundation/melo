@@ -1,8 +1,6 @@
 #include <QtTest>
 #include "BlurSupport.h"
 
-// Which blur protocol melo speaks, and the region ext is sent, driven by the
-// same registry and capability events a compositor would send.
 class TstBlurSupport : public QObject {
     Q_OBJECT
 private slots:
@@ -13,8 +11,6 @@ private slots:
         QVERIFY(!s.contrast());
     }
 
-    // KWin 6.7: the global is there for good, the capability says whether
-    // the Blur effect is loaded
     void extFollowsTheCapability() {
         BlurSupport s;
         s.extBound = true;
@@ -27,7 +23,6 @@ private slots:
         QCOMPARE(s.path(), BlurSupport::Path::Ext);
     }
 
-    // KWin 6.6: blur exists while its global does
     void kdeFollowsTheGlobal() {
         BlurSupport s;
         s.kdeBlur = true;
@@ -41,20 +36,18 @@ private slots:
         QVERIFY(!s.contrast());
     }
 
-    // a compositor offering both gets ext, and no contrast rides along
     void extWinsOverKde() {
         BlurSupport s;
         s.kdeBlur = true;
         s.kdeContrast = true;
         s.extBound = true;
         QCOMPARE(s.path(), BlurSupport::Path::Ext);
-        QVERIFY(!s.blur());   // no capability yet
+        QVERIFY(!s.blur());
         QVERIFY(!s.contrast());
         s.extBlurCap = true;
         QVERIFY(s.blur());
     }
 
-    // KWin 6.4: contrast was an effect of its own
     void contrastWithoutKdeBlur() {
         BlurSupport s;
         s.kdeContrast = true;
@@ -69,15 +62,12 @@ private slots:
         QVERIFY(a != b);
     }
 
-    // ext: a null region removes the blur, so "whole window" has to be a
-    // real region, and one that still covers the window after any resize
     void wholeWindowIsARealRegionOnExt() {
         const QRegion r = extBlurRegion(QRegion());
         QVERIFY(!r.isEmpty());
         QCOMPARE(r.rectCount(), 1);
         QVERIFY(r.contains(QRect(0, 0, 16384, 16384)));
         const QRect b = r.boundingRect();
-        // what goes on the wire is x, y, width, height as int32
         QVERIFY(qint64(b.x()) + b.width() <= std::numeric_limits<int>::max());
         QVERIFY(qint64(b.y()) + b.height() <= std::numeric_limits<int>::max());
     }
@@ -88,7 +78,6 @@ private slots:
         QCOMPARE(extBlurRegion(shape), shape);
     }
 
-    // X11: the whole window is a zero-length value
     void x11WholeWindowIsEmpty() {
         QVERIFY(x11BlurCardinals(QRegion(), 1.75).isEmpty());
     }
@@ -98,8 +87,6 @@ private slots:
         QCOMPARE(c, (QList<quint32>{20, 40, 200, 100}));
     }
 
-    // 1.75: 3 * 1.75 = 5.25 and 7 * 1.75 = 12.25, so the edges round out to
-    // 5 and 13 and two adjacent rects still share a column
     void x11FractionalEdgesRoundOutward() {
         QRegion r(3, 0, 4, 1);
         const QList<quint32> c = x11BlurCardinals(r, 1.75);

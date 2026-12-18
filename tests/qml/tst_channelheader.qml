@@ -3,9 +3,6 @@ import QtTest
 import "../../src/qml/components"
 import "../../src/qml/components/creatorpage.js" as CP
 
-// The channel header's description: More sits right after the cut line, Less
-// under the opened text, and a line that fits has neither.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_channelheader.qml
 Item {
     id: rootItem
     width: 1400; height: 700
@@ -30,7 +27,6 @@ Item {
             return { box: find(head, "channelAbout"), more: find(head, "descMore") }
         }
 
-        // the banner keeps YouTube's 1546×423 safe area whole (height ≥ width / 6.05) and grows with the width
         function test_banner_keeps_the_safe_area() {
             let last = 0
             for (const w of [600, 1100, 1600, 2120]) {
@@ -43,8 +39,6 @@ Item {
             }
         }
 
-        // the column hangs from the top: a short one and a long one put the name, and the
-        // avatar under it, in the same place
         function test_column_hangs_from_the_top() {
             head.width = 1200
             head.hdr = Object.assign(CP.header(null), { name: "X", meta: "Artist", avatar: "a.jpg", banner: "b.jpg" })
@@ -61,7 +55,6 @@ Item {
             head.about = null
         }
 
-        // no banner: the avatar fills its place; no avatar: the name's first letter
         function test_fallbacks() {
             head.width = 1200
             head.hdr = Object.assign(CP.header(null), { name: "sato noco", avatar: "https://x/a.jpg" })
@@ -75,7 +68,6 @@ Item {
             compare(letter(), "S")
         }
 
-        // the buttons wrap inside a narrow header
         function test_buttons_wrap() {
             head.width = 360
             head.hdr = Object.assign(CP.header(null), { name: "X" })

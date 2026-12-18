@@ -18,8 +18,6 @@
 #include "ThemeFormat.h"
 #include "ThemeStore.h"
 
-// A bar panel's look and a transport key's face given inline are drawn under
-// a palette key of their own: a real ThemeStore over a temp MELO_CONFIG_DIR.
 class TestBarPanels : public QObject {
     Q_OBJECT
 
@@ -28,13 +26,11 @@ class TestBarPanels : public QObject {
     SettingsStore* settings_ = nullptr;
     ThemeStore* store_ = nullptr;
 
-    // an entry's colour as Qt reads it: a string, or an object's `colour`
     static QString hexOf(const QVariant& v) {
         const QString s = v.typeId() == QMetaType::QVariantMap ? v.toMap().value("colour").toString() : v.toString();
         const QColor c(s);
         return c.isValid() ? c.name(QColor::HexArgb) : QStringLiteral("<%1>").arg(s);
     }
-    // a main bar of one panel with this look
     static QVariantMap panelBar(const QJsonValue& look) {
         const QJsonObject panel{{"type", "panel"}, {"look", look},
                                 {"rows", QJsonArray{QJsonObject{{"height", 20}, {"cells", QJsonArray{QJsonObject{{"type", "spacer"}, {"w", 20}}}}}}}};
@@ -50,11 +46,9 @@ class TestBarPanels : public QObject {
         QFile f(path);
         return f.open(QIODevice::ReadOnly) && f.readAll().contains("\"~");
     }
-    // a look of one picture layer
     static QJsonObject pictureLook(const QString& src) {
         return QJsonObject{{"layers", QJsonArray{QJsonObject{{"source", "image"}, {"params", QJsonObject{{"src", src}}}}}}};
     }
-    // panelBar's panel as the store reads it: in the bar's first child
     static QJsonObject firstPanel(const QVariantMap& doc) {
         return QJsonObject::fromVariantMap(doc)["items"].toArray()[0].toObject()["items"].toArray()[0].toObject();
     }
@@ -113,7 +107,6 @@ private slots:
         const QString k = ThemeFormat::inlineKey(look);
         QVERIFY2(store_->palette().contains(k), qPrintable(inlineKeys(store_->palette()).join(',')));
         QCOMPARE(hexOf(store_->palette()[k]), QStringLiteral("#ff204060"));
-        // a bare hex as well
         store_->setLayoutOverride(QStringLiteral("barMain"), panelBar(QJsonValue("#336699")));
         QCOMPARE(hexOf(store_->palette()[ThemeFormat::inlineKey(QJsonValue("#336699"))]), QStringLiteral("#ff336699"));
         QVERIFY(!store_->palette().contains(k));
@@ -148,10 +141,8 @@ private slots:
         QCOMPARE(spy[0][0].toStringList(), QStringList{k});
         QCOMPARE(spy[0][1].toBool(), false);
         QCOMPARE(hexOf(store_->palette()[k]), QStringLiteral("#ff123456"));
-        // a key already drawn is no move
         store_->registerInline(look.toVariantMap());
         QCOMPARE(spy.count(), 1);
-        // the next commit drops it, moving it alone
         spy.clear();
         store_->setLayoutOverride(QStringLiteral("barMain"), panelBar(QJsonValue("accent")));
         QVERIFY(!store_->palette().contains(k));
@@ -159,7 +150,6 @@ private slots:
         QCOMPARE(spy[0][0].toStringList(), QStringList{k});
         QCOMPARE(spy[0][1].toBool(), false);
     }
-    // the picker previews while other settings are written; only a layout moving drops it
     void anInlinePreviewOutlivesAnUnrelatedWrite() {
         store_->setActive(QStringLiteral("modern"));
         const QJsonObject look{{"colour", "#654321"}};
@@ -178,7 +168,7 @@ private slots:
         QVERIFY(store_->palette().contains(ThemeFormat::inlineKey(look)));
         const QString id = store_->saveThemeAs(QStringLiteral("Panels"), {});
         QVERIFY(!id.isEmpty());
-        QVERIFY(store_->palette().contains(ThemeFormat::inlineKey(look)));   // the saved theme's bar keeps it
+        QVERIFY(store_->palette().contains(ThemeFormat::inlineKey(look)));
         const QString laid = store_->saveLayoutDoc(panelBar(look), QStringLiteral("Panel bar"));
         QVERIFY(!laid.isEmpty());
         const QString out = dir_.path() + QStringLiteral("/exported-layout.json");
@@ -191,14 +181,12 @@ private slots:
             QVERIFY2(!fileHasInlineKey(f), qPrintable(f));
         }
         QVERIFY(files >= 3);
-        // a saved palette preset draws from the same palette
         const QString preset = store_->savePreset(QStringLiteral("palette"), QStringLiteral("Mine"));
         QDirIterator again(dir_.path(), {QStringLiteral("*.json")}, QDir::Files, QDirIterator::Subdirectories);
         while (again.hasNext()) { const QString f = again.next(); QVERIFY2(!fileHasInlineKey(f), qPrintable(f)); }
         Q_UNUSED(preset);
         store_->setActive(QStringLiteral("modern"));
     }
-    // a group recolour that takes in a bar's colour writes no `~` override
     void aRecolouredGroupLeavesBarColoursOut() {
         store_->setActive(QStringLiteral("modern"));
         const QJsonObject look{{"colour", "#204060"}};
@@ -211,7 +199,6 @@ private slots:
         QCOMPARE(inlineKeys(over), QStringList{});
         QVERIFY(over.contains(QStringLiteral("accent")));
         QCOMPARE(hexOf(store_->palette()[k]), QStringLiteral("#ff204060"));
-        // one already stored never reaches a saved theme
         QVariantMap stale = over;
         stale[k] = "#ff0000";
         settings_->uiSet(QStringLiteral("paletteOverrides"), stale);
@@ -224,7 +211,6 @@ private slots:
         store_->discardRoles({QStringLiteral("accent")}, false);
         settings_->uiSet(QStringLiteral("paletteOverrides"), QVariantMap{});
     }
-    // an inline face with no hover of its own is drawn a step away from the window
     void aBareInlineFaceHasADerivedHover() {
         store_->setActive(QStringLiteral("modern"));
         store_->setColourMode(QStringLiteral("dark"));
@@ -238,21 +224,17 @@ private slots:
         const bool dark = QColor(hexOf(store_->palette()[QStringLiteral("window")])).lightness() < 128;
         const QColor want = dark ? QColor("#204060").lighter(112) : QColor("#204060").darker(112);
         QCOMPARE(hexOf(store_->palette()[k + QStringLiteral("Hover")]), want.name(QColor::HexArgb));
-        // a hover of its own: none derived
         store_->setLayoutOverride(QStringLiteral("barMain"),
                                   keyBar(QJsonObject{{"type", "play"}, {"disc", true}, {"face", face}, {"faceHover", "accent"}}));
         QVERIFY(!store_->palette().contains(k + QStringLiteral("Hover")));
-        // never stored
         const QVariantMap over = settings_->uiGet(QStringLiteral("paletteOverrides"), QVariantMap{}).toMap();
         QCOMPARE(inlineKeys(over), QStringList{});
-        // a palette face is derived under ~<face>Hover, never over the theme's own
         store_->setLayoutOverride(QStringLiteral("barMain"), keyBar(QJsonObject{{"type", "play"}, {"disc", true}, {"face", "window"}}));
         const QString wh = QStringLiteral("~windowHover");
         QVERIFY2(store_->palette().contains(wh), qPrintable(inlineKeys(store_->palette()).join(',')));
         const QColor win(hexOf(store_->palette()[QStringLiteral("window")]));
         QCOMPARE(hexOf(store_->palette()[wh]), (dark ? win.lighter(112) : win.darker(112)).name(QColor::HexArgb));
         QVERIFY(!store_->palette().contains(QStringLiteral("windowHover")));
-        // a face whose hover the theme draws: none derived
         store_->setLayoutOverride(QStringLiteral("barMain"), keyBar(QJsonObject{{"type", "play"}, {"disc", true}, {"face", "accent"}}));
         QVERIFY(store_->palette().contains(QStringLiteral("accentHover")));
         QVERIFY(!store_->palette().contains(QStringLiteral("~accentHover")));
@@ -284,12 +266,10 @@ private slots:
         const QJsonObject file = readJson(dir_.path() + QStringLiteral("/presets/bar/") + id + QStringLiteral(".json"));
         QCOMPARE(lookSrc(file["doc"].toObject().toVariantMap()), QStringLiteral("pictures/p.png"));
         QCOMPARE(lookSrc(store_->layoutDoc(id)), QUrl::fromLocalFile(pic).toString());
-        // the picture's own copy outlives the one it came from
         elsewhere.remove();
         ThemeStore again(settings_);
         again.addBundledThemes(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes"));
         QCOMPARE(lookSrc(again.layoutDoc(id)), QUrl::fromLocalFile(pic).toString());
-        // saved again, it stays where it is
         store_->setLayoutDoc(id, store_->layoutDoc(id));
         QCOMPARE(lookSrc(store_->layoutDoc(id)), QUrl::fromLocalFile(pic).toString());
         QCOMPARE(QDir(layoutDir(id) + QStringLiteral("/pictures")).entryList(QDir::Files).size(), 1);
@@ -305,7 +285,6 @@ private slots:
         QVERIFY(ThemeAssets::looksLikeArchive(f.readAll()));
         f.close();
         QFile::remove(elsewhere.path() + QStringLiteral("/q.png"));
-        // a fresh config
         QTemporaryDir fresh;
         qputenv("MELO_CONFIG_DIR", fresh.path().toLocal8Bit());
         {
@@ -355,7 +334,6 @@ private slots:
         QCOMPARE(pe.error, QJsonParseError::NoError);
         QCOMPARE(doc.object()["kind"].toString(), QStringLiteral("bar"));
     }
-    // a layout with a picture exports as .melolayout, a plain one as .json
     void aLayoutsSuffixFollowsItsPictures() {
         QTemporaryDir elsewhere;
         writePng(elsewhere.path() + QStringLiteral("/s.png"));
@@ -384,7 +362,6 @@ private slots:
         QCOMPARE(refused(QStringLiteral("empty.json"), QJsonDocument(QJsonObject{{"kind", "layout"}, {"name", "E"},
                                                                                 {"body", QJsonObject{}}}).toJson(), 0), bad);
         QCOMPARE(refused(QStringLiteral("huge.melolayout"), QByteArray("PK"), (qint64(64) << 20) + 1), bad);
-        // from the layout menu: any other kind, and the size cap, are no layout either
         const auto asLayout = [&](const QString& name, const QByteArray& bytes, qint64 size) {
             const QString out = elsewhere.path() + QLatin1Char('/') + name;
             QFile f(out);
@@ -399,7 +376,6 @@ private slots:
                                                                                {"body", QJsonObject{{"a", 1}}}}).toJson(), 0), bad);
         QCOMPARE(asLayout(QStringLiteral("huge.json"), QByteArray("{"), (qint64(64) << 20) + 1), bad);
     }
-    // the picker's previews go when it closes; a committed look's key stays
     void aClosedPickerLeavesNoPreviewKey() {
         store_->setActive(QStringLiteral("modern"));
         const QJsonObject kept{{"colour", "#112233"}}, tried{{"colour", "#445566"}};
@@ -411,7 +387,6 @@ private slots:
         QVERIFY(store_->palette().contains(ThemeFormat::inlineKey(kept)));
     }
     void anArchiveCannotWriteOutsideItsFolder() {
-        // an archive's names are refused before anything is written
         QTemporaryDir elsewhere;
         writePng(elsewhere.path() + QStringLiteral("/r.png"));
         QFile png(elsewhere.path() + QStringLiteral("/r.png"));
@@ -434,7 +409,6 @@ private slots:
         QVERIFY(!QFileInfo::exists(dir_.path() + QStringLiteral("/presets/bar/evil.png")));
         QCOMPARE(layoutFolders(), folders);
     }
-    // a layout, archived or loose, naming a picture outside itself is refused
     void aLayoutNamingAPictureElsewhereIsRefused() {
         QTemporaryDir elsewhere;
         writePng(elsewhere.path() + QStringLiteral("/private.png"));
@@ -464,7 +438,6 @@ private slots:
         }
         QCOMPARE(store_->presets(QStringLiteral("layout")).size(), before);
     }
-    // another kind of preset comes in with such a picture left out
     void aBackgroundPresetDropsAPictureElsewhere() {
         QTemporaryDir elsewhere;
         const QString abs = QUrl::fromLocalFile(elsewhere.path() + QStringLiteral("/bg.png")).toString();
@@ -483,7 +456,6 @@ private slots:
         QCOMPARE(stored["body"].toObject()["background"].toObject()["type"].toString(), QStringLiteral("image"));
         store_->deletePreset(QStringLiteral("background"), id);
     }
-    // melo's own exports come back in
     void aThemeWithPicturesRoundTrips() {
         QTemporaryDir elsewhere;
         writePng(elsewhere.path() + QStringLiteral("/t.png"));
@@ -494,7 +466,6 @@ private slots:
         store_->setSlotLayout(QStringLiteral("barMain"), laid);
         const QString id = store_->saveThemeAs(QStringLiteral("Trip"), {});
         QVERIFY(!id.isEmpty());
-        // a picture gone since is left out, not carried as a path
         const QString gone = store_->saveLayoutDoc(panelBar(pictureLook(QUrl::fromLocalFile(elsewhere.path() + QStringLiteral("/gone.png")).toString())),
                                                    QStringLiteral("Gone"));
         const QString out = elsewhere.path() + QStringLiteral("/trip.melotheme");
@@ -505,7 +476,6 @@ private slots:
         QVERIFY2(!store_->importPreset(lout).isEmpty(), qPrintable(store_->lastError()));
         store_->setActive(QStringLiteral("modern"));
     }
-    // the Styles row's Save as and Export treat a layout as the bar editor does
     void aLayoutStyleSavesAndExportsWithItsPictures() {
         QTemporaryDir elsewhere;
         writePng(elsewhere.path() + QStringLiteral("/u.png"));
@@ -535,7 +505,6 @@ private slots:
         QVERIFY(QFileInfo::exists(layoutDir(back) + QStringLiteral("/pictures/u.png")));
         store_->setActive(QStringLiteral("modern"));
     }
-    // a layout saved in the old row and plate format still reads as itself
     void anOldFormatLayoutIsNotCustom() {
         store_->setActive(QStringLiteral("modern"));
         const QJsonObject body = readJson(QFINDTESTDATA("data/royale-player.json"));
@@ -553,7 +522,6 @@ private slots:
         QCOMPARE(store_->matchingPreset(QStringLiteral("layout")), id);
         store_->setActive(QStringLiteral("modern"));
     }
-    // deleting a layout takes its own pictures and no other layout's
     void deletingALayoutTakesOnlyItsPictures() {
         QTemporaryDir elsewhere;
         writePng(elsewhere.path() + QStringLiteral("/a.png"));
@@ -574,8 +542,6 @@ private slots:
         QCOMPARE(layoutFolders(), want);
         store_->deletePreset(QStringLiteral("layout"), b);
     }
-    // syncInline runs on every settings write: its cost on Hi-Fi's three slots, then a
-    // saved Royale layout in all three with an inline look arranged on the main bar
     void syncInlineCost_data() {
         QTest::addColumn<QString>("bar");
         QTest::newRow("hifi") << QString();
@@ -608,7 +574,6 @@ private slots:
         store_->setActive(QStringLiteral("modern"));
     }
     void onlyPicturesAreCopied() {
-        // a text file, a text file named .png, and a picture over the cap
         QTemporaryDir elsewhere;
         const QString txt = elsewhere.path() + QStringLiteral("/secret.txt"), fake = elsewhere.path() + QStringLiteral("/secret.png");
         const QString big = elsewhere.path() + QStringLiteral("/big.png");
@@ -639,7 +604,6 @@ private slots:
             }
             return out;
         };
-        // a theme import
         const QJsonObject theme{{"version", ThemeFormat::kThemeVersion}, {"name", "Bad layouts"},
                                 {"palette", QJsonObject{{"accent", "#3daee9"}}},
                                 {"settings", QJsonObject{{"barMain", "bad"}}}, {"layouts", QJsonObject{{"bad", layout}}}};
@@ -649,7 +613,6 @@ private slots:
             QVERIFY(out.open(QIODevice::WriteOnly));
             out.write(QJsonDocument(theme).toJson());
         }
-        // a package naming a picture outside itself is refused
         const int before = store_->presets(QStringLiteral("layout")).size();
         const int themes = store_->themes().size();
         QVERIFY(store_->importTheme(file).isEmpty());
@@ -657,7 +620,6 @@ private slots:
         QCOMPARE(store_->themes().size(), themes);
         QCOMPARE(store_->presets(QStringLiteral("layout")).size(), before);
         QCOMPARE(copied(), QStringList{});
-        // a setLayoutDoc
         const QString id = store_->saveLayoutDoc(panelBar(QJsonValue("accent")), QStringLiteral("Plain"));
         store_->setLayoutDoc(id, layout.toVariantMap());
         QCOMPARE(copied(), QStringList{});

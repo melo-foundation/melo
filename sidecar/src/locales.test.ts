@@ -9,7 +9,6 @@ describe("locale validation", () => {
   });
 
   it("rejects codes YouTube returns an empty payload for", () => {
-    // measured against /next: all of these come back with no usable renderers
     for (const c of ["zxx", "und", "mul", "cy", "mi", "haw", "", "nonsense"]) {
       expect(isSupportedLocale(c), c).toBe(false);
     }
@@ -55,6 +54,6 @@ describe("regions (gl)", () => {
   it("rejects non-regions", () => {
     expect(isSupportedRegion("XX")).toBe(false);
     expect(isSupportedRegion("")).toBe(false);
-    expect(isSupportedRegion("jp")).toBe(true);   // case-insensitive
+    expect(isSupportedRegion("jp")).toBe(true);
   });
 });

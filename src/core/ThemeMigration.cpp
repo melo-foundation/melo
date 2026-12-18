@@ -14,13 +14,12 @@ namespace {
 
 using Lookup = std::function<QJsonObject(const QString&)>;
 
-// A retired built-in as Modern's colour preset, transparency preset and Mode
 struct Row { const char* id; const char* colours; const char* transparency; const char* mode; };
 const Row kRows[] = {
     {"system", "system", "solid", "auto"},
     {"dark-default", "dark", "frosted", "dark"},
     {"midnight-blue", "midnight", "frosted", "dark"},
-    {"midnight-stars", "midnight", "frosted", "dark"},   // its own theme; the picks wait for Modern
+    {"midnight-stars", "midnight", "frosted", "dark"},
     {"rose", "rose", "frosted", "dark"},
     {"dark-solid", "dark", "solid", "dark"},
     {"oled-black", "oled-black", "solid", "dark"},
@@ -38,7 +37,6 @@ const Row* rowOf(const QString& id) {
     for (const Row& r : kRows) if (id == QLatin1String(r.id)) return &r;
     return nullptr;
 }
-// the other pick, for Auto
 QString pairOf(const QString& c) {
     if (c == QLatin1String("light")) return QStringLiteral("dark");
     if (c == QLatin1String("midnight")) return QStringLiteral("light-blue");
@@ -54,7 +52,6 @@ QJsonObject findIn(const QList<QJsonObject>& list, const QString& id) {
 }
 QJsonValue J(const QVariant& v) { return QJsonValue::fromVariant(v); }
 
-// numbers by value, so 1 and 1.0 are one value
 bool same(const QJsonValue& a, const QJsonValue& b) {
     if (a.isDouble() && b.isDouble()) return std::abs(a.toDouble() - b.toDouble()) < 1e-12;
     if (a.isObject() && b.isObject()) {
@@ -78,20 +75,15 @@ bool sameMap(const QJsonObject& a, const QJsonObject& b) {
     return true;
 }
 
-// the roles a palette sets, as the QML reads them: the tree resolved
 QJsonObject setRoles(const QJsonObject& palette, const QJsonObject& scopes) {
     return ThemeFormat::resolveTree(ThemeFormat::flattenScopes(palette, scopes), {});
 }
-// a surface the map lacks drew at the master
 void fillMaster(QJsonObject& op, double scale, const QJsonObject& roles) {
     if (scale == 1.0) return;
     for (const QString& r : ThemeFormat::legacySurfaceRoles())
         if (!ThemeFormat::isFloatingRole(r) && !op.contains(r) && roles.contains(r) && !roles.value(r).isNull())
             op[r] = scale;
 }
-// What an older melo drew for `role` from a map lacking it (Theme.qml roleFrom):
-// a role the palette leaves unset follows its parent, else a floating role or a
-// non-surface is 1 and a surface the master.
 double oldOpacity(const QJsonObject& op, const QJsonObject& pal, double scale, const QString& role) {
     const QString base = role.contains(QStringLiteral("::")) ? QStringLiteral("border") : role.section(QLatin1Char('@'), 0, 0);
     if (base != role) {
@@ -105,12 +97,9 @@ double oldOpacity(const QJsonObject& op, const QJsonObject& pal, double scale, c
     }
     return ThemeFormat::isFloatingRole(base) || !ThemeFormat::isLegacySurfaceRole(base) ? 1.0 : scale;
 }
-// a role's opacity as roleFrom draws it from `op`: a surface without one at
-// `scale` before v12, at 1 since
 double drawnOpacity(const QJsonObject& op, const QJsonObject& pal, double scale, const QString& role) {
     return op.contains(role) ? op.value(role).toDouble() : oldOpacity(op, pal, scale, role);
 }
-// an unset page or row is transparent (Theme.qml roleFallback): no opacity shows
 bool drawsNothing(const QJsonObject& pal, const QString& role) {
     const QString base = role.contains(QStringLiteral("::")) ? QStringLiteral("border") : role.section(QLatin1Char('@'), 0, 0);
     if (base != QLatin1String("page") && base != QLatin1String("row")) return false;
@@ -119,25 +108,22 @@ bool drawsNothing(const QJsonObject& pal, const QString& role) {
         if (pal.contains(c)) return false;
     return true;
 }
-// `now` with every role written down where it draws other than it drew from
-// `before` at `scale`: a child follows a filled parent since v12, it was 1
 QJsonObject keptEveryRole(QJsonObject now, const QJsonObject& before, const QJsonObject& oldPal, double scale,
                           const QJsonObject& newPal) {
     QStringList roles = ThemeFormat::legacyRoles() + oldPal.keys() + newPal.keys() + before.keys() + now.keys();
     roles.removeDuplicates();
-    // a role written down can move a child that follows it: until none moves
     for (bool moved = true; moved;) {
         moved = false;
         for (const QString& r : std::as_const(roles)) {
             if (drawsNothing(oldPal, r) && drawsNothing(newPal, r)) continue;
+            if (ThemeFormat::isNewerRole(r) && !ThemeFormat::nodeOf(r).contains(QLatin1Char(':'))
+                && !oldPal.contains(r) && !newPal.contains(r)) continue;
             const double was = drawnOpacity(before, oldPal, scale, r);
             if (std::abs(drawnOpacity(now, newPal, 1.0, r) - was) > 1e-9) { now[r] = was; moved = true; }
         }
     }
     return now;
 }
-// `map` with each role `worn` names and it lacks at what it drew from `before`,
-// then every role as it drew
 QJsonObject filledFrom(const QJsonObject& map, const QJsonObject& worn, const QJsonObject& before, const QJsonObject& pal,
                        double scale, const QJsonObject& newPal) {
     QJsonObject out = map;
@@ -145,7 +131,6 @@ QJsonObject filledFrom(const QJsonObject& map, const QJsonObject& worn, const QJ
         if (!map.contains(it.key())) out[it.key()] = drawnOpacity(before, pal, scale, it.key());
     return keptEveryRole(out, before, pal, scale, newPal);
 }
-// v12 `blur`, else the glassBlur it is read from
 bool blurOf(const QJsonObject& s) {
     if (s.contains(QStringLiteral("blur"))) return s.value(QStringLiteral("blur")).toBool();
     return s.value(QStringLiteral("glassBlur")).toString(QStringLiteral("off")) != QLatin1String("off");
@@ -154,7 +139,6 @@ bool isBlurMode(const QString& m) {
     static const QStringList kModes{"off", "always", "focus", "unfocus", "hover", "away"};
     return kModes.contains(m);
 }
-// a theme with presets, worn in its transparency pick
 QJsonObject inItsTransparency(const QJsonObject& theme, const QVariantMap& ui) {
     const QJsonArray list = ThemePresets::transparencyPresets(theme);
     if (list.isEmpty()) return theme;
@@ -166,8 +150,6 @@ QJsonObject inItsTransparency(const QJsonObject& theme, const QVariantMap& ui) {
     if (p.isEmpty()) p = list.first().toObject();
     return ThemePresets::withTransparency(theme, p);
 }
-// A mode at `master` drew at opacityScale and draws at the ground now: where
-// the two differ, it keeps the old level as its own.
 void keepMaster(QJsonObject& s, double scale, double ground) {
     if (std::abs(scale - ground) < 1e-9) return;
     for (const char* k : {"video", "visualizer"}) {
@@ -177,7 +159,6 @@ void keepMaster(QJsonObject& s, double scale, double ground) {
         s[QLatin1String(k) + QStringLiteral("Opacity")] = scale;
     }
 }
-// the live part keys with the retired transparency keys an older file or ui holds
 QMap<QString, QStringList> withRetired(QMap<QString, QStringList> keysOfPart) {
     QStringList& t = keysOfPart[QStringLiteral("transparency")];
     for (const char* k : {"opacityScale", "glassBlur"})
@@ -189,7 +170,7 @@ QJsonObject tintById(const QJsonArray& list, const QString& id) {
     return {};
 }
 
-}   // namespace
+}
 
 QJsonObject foldTransparency(QJsonObject theme) {
     const QJsonObject given = theme.value(QStringLiteral("settings")).toObject();
@@ -199,7 +180,6 @@ QJsonObject foldTransparency(QJsonObject theme) {
     const bool older = theme.value(QStringLiteral("version")).toInt() < ThemeFormat::kTransparencyVersion;
     if (!scaled && !s.contains(glassKey) && !older) return theme;
     const double k = s.value(scaleKey).toDouble(1);
-    // a map another theme holds is that theme's to fold
     const bool pointed = !s.value(QStringLiteral("opacity")).isObject()
                          && theme.value(QStringLiteral("parts")).toObject().contains(QStringLiteral("surfaces"));
     if (k != 1.0 && !pointed) {
@@ -213,7 +193,6 @@ QJsonObject foldTransparency(QJsonObject theme) {
         op = keptEveryRole(op, was, roles, k, roles);
         if (own || op != was) s[QStringLiteral("opacity")] = op;
     }
-    // a master drew at opacityScale (1 unset) before v12, at the ground since
     if ((scaled || older) && !pointed) {
         const QJsonObject op = s.value(QStringLiteral("opacity")).isObject()
             ? s.value(QStringLiteral("opacity")).toObject() : defaultSettingsJson().value(QStringLiteral("opacity")).toObject();
@@ -232,7 +211,6 @@ QJsonObject foldTransparency(QJsonObject theme) {
 
 QJsonObject upToFormat(const QJsonObject& theme, QStringList* pinned) {
     QJsonObject t = foldTransparency(theme);
-    // a palette another theme holds is that theme's to pin
     if (t.value(QStringLiteral("version")).toInt() < ThemeFormat::kRoleTreeVersion
         && !t.value(QStringLiteral("palette")).toObject().isEmpty()
         && !t.value(QStringLiteral("parts")).toObject().contains(QStringLiteral("palette")))
@@ -254,7 +232,6 @@ QJsonObject inlineRetired(QJsonObject theme, const QList<QJsonObject>& legacy,
         changed = true;
         parts.remove(part);
         if (part == QLatin1String("palette")) {
-            // its own palette wins over a pointer
             if (!theme.value(QStringLiteral("palette")).toObject().isEmpty()) continue;
             theme[QStringLiteral("palette")] = from.value(QStringLiteral("palette"));
             for (const char* k : {"tints", "shift", "scopes"}) {
@@ -266,7 +243,7 @@ QJsonObject inlineRetired(QJsonObject theme, const QList<QJsonObject>& legacy,
         const QStringList keys = keysOfPart.value(part);
         bool hasOwn = false;
         for (const QString& k : keys) hasOwn = hasOwn || own.contains(k);
-        if (hasOwn) continue;   // its own part wins over a pointer
+        if (hasOwn) continue;
         const QJsonObject fs = from.value(QStringLiteral("settings")).toObject();
         for (const QString& k : keys) if (fs.contains(k)) s[k] = fs.value(k);
     }
@@ -274,7 +251,6 @@ QJsonObject inlineRetired(QJsonObject theme, const QList<QJsonObject>& legacy,
     theme[QStringLiteral("settings")] = s;
     if (parts.isEmpty()) theme.remove(QStringLiteral("parts"));
     else theme[QStringLiteral("parts")] = parts;
-    // written now, so it says what it is
     theme = upToFormat(theme);
     theme[QStringLiteral("version")] = ThemeFormat::kThemeVersion;
     return theme;
@@ -285,12 +261,11 @@ MigrationResult migrateToPresets(const QVariantMap& ui, const QList<QJsonObject>
                                  const QMap<QString, QStringList>& livePartKeys) {
     const QMap<QString, QStringList> keysOfPart = withRetired(livePartKeys);
     MigrationResult r;
-    // the built-ins as the store reads them
     QList<QJsonObject> bundled;
     for (const QJsonObject& t : shipped) bundled << foldTransparency(t);
     if (ui.value(QStringLiteral("themeModel")).toInt() >= kThemeModel) return r;
     const QJsonObject modern = findIn(bundled, QStringLiteral("modern"));
-    if (modern.isEmpty()) return r;   // nothing to wear yet
+    if (modern.isEmpty()) return r;
 
     QVariantMap set;
     QStringList unset;
@@ -306,13 +281,11 @@ MigrationResult migrateToPresets(const QVariantMap& ui, const QList<QJsonObject>
     const QJsonObject defs = defaultSettingsJson();
     const auto orDefault = [&defs](const QJsonObject& s, const QString& k) { return s.contains(k) ? s.value(k) : defs.value(k); };
 
-    // user themes with their retired pointers made their own
     QList<QJsonObject> users = userThemes;
     for (QJsonObject& u : users) {
         const QJsonObject n = inlineRetired(u, legacy, keysOfPart);
         if (n != u) { r.newThemes << n; u = n; }
     }
-    // what an id named before, and what it names now
     const Lookup before = [&](const QString& id) {
         QJsonObject t = findIn(legacy, id);
         if (t.isEmpty()) t = findIn(bundled, id);
@@ -328,10 +301,7 @@ MigrationResult migrateToPresets(const QVariantMap& ui, const QList<QJsonObject>
         if (it.key() != QLatin1String("behaviour") && it.key() != QLatin1String("size")) lookKeys += it.value();
     const QStringList transparencyKeys = keysOfPart.value(QStringLiteral("transparency"));
 
-    // the worn theme: none is Modern's own default, one that is gone wore System
     QString id = ui.value(QStringLiteral("activeThemeId")).toString();
-    // an id that is gone, or none over an older melo's look keys, wore System;
-    // a fresh install (no look keys) is Modern's own default already
     bool looked = false;
     for (const QString& k : lookKeys) looked = looked || ui.contains(k);
     if ((id.isEmpty() && looked) || (!id.isEmpty() && before(id).isEmpty())) id = QStringLiteral("system");
@@ -340,12 +310,10 @@ MigrationResult migrateToPresets(const QVariantMap& ui, const QList<QJsonObject>
     QJsonObject theme = id.isEmpty() ? modern : before(id);
     if (!row) theme = inItsTransparency(theme, ui);
 
-    // the look as it drew: defaults <- the theme <- ui
     const QJsonObject own = ThemeFormat::resolvedSettings(theme, keysOfPart, before);
     QJsonObject was = defs;
     for (auto it = own.begin(); it != own.end(); ++it) was[it.key()] = it.value();
     for (const QString& k : lookKeys) if (ui.contains(k)) was[k] = J(ui.value(k));
-    // the roles a theme's palette sets under the user's palette edits
     const auto rolesOf = [&](const QJsonObject& t, const Lookup& lookup) {
         const QString from = t.value(QStringLiteral("parts")).toObject().value(QStringLiteral("palette")).toString();
         const QJsonObject src = t.value(QStringLiteral("palette")).toObject().isEmpty() && !from.isEmpty() ? lookup(from) : t;
@@ -364,12 +332,9 @@ MigrationResult migrateToPresets(const QVariantMap& ui, const QList<QJsonObject>
     QJsonObject map = oldMap;
     fillMaster(map, oldScale, roles);
     map = keptEveryRole(map, oldMap, roles, oldScale, roles);
-    // ui.opacity replaced the theme's whole map, and the store now merges it per
-    // role: written whole over the map it merges into, read through `pal`
     const auto filled = [&](const QJsonObject& worn, const QJsonObject& pal) {
         return filledFrom(map, worn, oldMap, roles, oldScale, pal);
     };
-    // every branch below draws `map`, so its window is the ground a master reads
     if (ui.contains(QStringLiteral("opacityScale")) || own.contains(QStringLiteral("opacityScale"))
         || theme.value(QStringLiteral("version")).toInt() < ThemeFormat::kTransparencyVersion)
         keepMaster(was, was.value(QStringLiteral("opacityScale")).toDouble(1), map.value(QStringLiteral("window")).toDouble(1));
@@ -380,7 +345,6 @@ MigrationResult migrateToPresets(const QVariantMap& ui, const QList<QJsonObject>
     QString mode = ui.contains(glassKey) ? ui.value(glassKey).toString() : own.value(glassKey).toString();
     if (!isBlurMode(mode)) mode = blurWas ? QStringLiteral("focus") : QStringLiteral("off");
 
-    // Midnight Stars' file: the one migrated before, else a free id
     const QJsonObject starsDoc = findIn(legacy, QStringLiteral("midnight-stars"));
     QString starsId = kStarsId;
     for (int i = 2;; ++i) {
@@ -391,9 +355,8 @@ MigrationResult migrateToPresets(const QVariantMap& ui, const QList<QJsonObject>
         starsId = kStarsId + QLatin1Char('-') + QString::number(i);
     }
 
-    // what is worn now
     QString newId = id;
-    QJsonObject is;   // its settings, pointers followed
+    QJsonObject is;
     QVariantMap picks;
     QString colourMode;
     if (stars) {
@@ -414,7 +377,6 @@ MigrationResult migrateToPresets(const QVariantMap& ui, const QList<QJsonObject>
     } else if (row) {
         const QString colours = QLatin1String(row->colours);
         const QString kind = QLatin1String(row->mode) == QLatin1String("light") ? QStringLiteral("light") : QStringLiteral("dark");
-        // the map as a preset under an Amount: the row's first, one agreeing on blur over one that does not
         const QJsonArray list = ThemePresets::transparencyPresets(modern);
         QStringList order{QLatin1String(row->transparency)};
         for (const QJsonValue& v : list) {
@@ -435,9 +397,6 @@ MigrationResult migrateToPresets(const QVariantMap& ui, const QList<QJsonObject>
                 a = (1 - map.value(QStringLiteral("window")).toDouble(1)) / (1 - level);
                 if (a < 0 || a > 2) continue;
             }
-            // the old Solid: its six content surfaces at 0.65 (opacityJson(0.65)), which today's
-            // Solid draws whole, with the roles filled from them; any other 0.65 is an edit.
-            // A whole role the preset does not name draws as its parent
             const QJsonObject drawn = ThemePresets::drawnTransparency(QJsonObject{{"opacity", po}}, a, true).opacity;
             QJsonObject mine = filled(po, modernRoles);
             static const QStringList content{"player", "card", "button", "hover", "selected", "scrollbar"};
@@ -460,14 +419,12 @@ MigrationResult migrateToPresets(const QVariantMap& ui, const QList<QJsonObject>
         is = worn.value(QStringLiteral("settings")).toObject();
         colourMode = QLatin1String(row->mode);
         picks = {{kind, colours}, {kind == QLatin1String("light") ? "dark" : "light", pairOf(colours)}, {"transparency", pick}};
-        // a map no Amount reaches is the preset's Custom edit
         if (custom)
             put(QStringLiteral("opacity"), filled(ThemePresets::findPreset(list, pick).value(QStringLiteral("opacity")).toObject(), modernRoles).toVariantMap());
         else drop(QStringLiteral("opacity"));
         if (std::abs(amount - 1) > 1e-12 || ui.contains(QStringLiteral("transparencyAmount")))
             put(QStringLiteral("transparencyAmount"), amount);
 
-        // ui.tints is a whole list: Modern's, with the edits made to the old one's
         if (ui.contains(QStringLiteral("tints"))) {
             const QJsonArray mine = J(ui.value(QStringLiteral("tints"))).toArray();
             const QJsonArray base = theme.value(QStringLiteral("tints")).toArray();
@@ -495,40 +452,34 @@ MigrationResult migrateToPresets(const QVariantMap& ui, const QList<QJsonObject>
     }
     const bool moves = newId != id || stars;
 
-    // the map, where it is not the theme's as drawn
     if (!row || stars) {
         const QJsonObject theirs = orDefault(is, QStringLiteral("opacity")).toObject();
         const QJsonObject mine = filled(theirs, roles);
         if (moves && sameMap(mine, theirs)) drop(QStringLiteral("opacity"));
         else if (ui.contains(QStringLiteral("opacity")) || !sameMap(mine, theirs)) put(QStringLiteral("opacity"), mine.toVariantMap());
     }
-    // the rest of the transparency: an edit where it differs from what is worn; menuBlur as a bool
     if (was.contains(QStringLiteral("menuBlur")))
         was[QStringLiteral("menuBlur")] = ThemeFormat::menuBlurValue(was.value(QStringLiteral("menuBlur")));
     for (const QString& k : transparencyKeys) {
         if (k == QLatin1String("opacityScale") || k == glassKey || k == blurKey) continue;
         if (!same(was.value(k), orDefault(is, k))) put(k, was.value(k).toVariant());
         else if (moves) drop(k);
-        else if (ui.contains(k)) put(k, was.value(k).toVariant());   // a master kept as its level
+        else if (ui.contains(k)) put(k, was.value(k).toVariant());
     }
     if (!ui.contains(blurKey)) {
         QJsonObject drawn = is;
         if (!drawn.contains(blurKey) && !drawn.contains(glassKey)) drawn[glassKey] = defs.value(glassKey);
         if (blurWas != blurOf(drawn)) put(blurKey, blurWas);
     }
-    // the mode it blurred in; a preset without blur draws none whatever it says
     if (!ui.contains(QStringLiteral("blurMode")) && (row || mode != QLatin1String("off")))
         put(QStringLiteral("blurMode"), mode == QLatin1String("off") ? QStringLiteral("focus") : mode);
 
-    // every other look key: the new theme's own; a value the user set over the old
-    // theme's own stays as their edit
     if (moves) {
         for (const QString& k : lookKeys) {
             if (transparencyKeys.contains(k) || k == QLatin1String("opacity")) continue;
             if (ui.contains(k) && same(J(ui.value(k)), orDefault(own, k))) drop(k);
         }
     }
-    // the fade as it draws, the user's from here on
     if (row)
         for (const QString& k : keysOfPart.value(QStringLiteral("behaviour")))
             if (!ui.contains(k) && defs.contains(k)) put(k, defs.value(k).toVariant());
@@ -543,7 +494,6 @@ MigrationResult migrateToPresets(const QVariantMap& ui, const QList<QJsonObject>
         put(QStringLiteral("themePresets"), all);
     }
 
-    // favourites and the recently worn: a retired id is Modern, once
     const bool starsKept = stars || !findIn(users, starsId).isEmpty();
     for (const char* key : {"themeFavourites", "themeRecents", "themePins"}) {
         const QString k = QLatin1String(key);
@@ -566,4 +516,4 @@ MigrationResult migrateToPresets(const QVariantMap& ui, const QList<QJsonObject>
     return r;
 }
 
-}   // namespace ThemeMigration
+}

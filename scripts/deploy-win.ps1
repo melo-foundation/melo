@@ -82,31 +82,21 @@ Write-Host "GStreamer plugins: $($plugins.Count) of $(@(Get-ChildItem "$GstRoot\
 Copy-Item "$GstRoot\lib\gio\modules\*.dll" "$App\gio-modules"
 Copy-Item "$GstRoot\libexec\gstreamer-1.0\gst-plugin-scanner.exe" $App
 
-# Node + sidecar; jsdom reads data files beside its package, so it ships unbundled.
-# node.exe is nodejs.org's own build, its SHA-256 from their signed SHASUMS256.txt
-$NodeVersion = '22.24.0'
-$NodeZipSha256 = '4263b6f719b291ceec663d4416100e745429f3981e76eb97d362409e635e3366'
-$nodeName = "node-v$NodeVersion-win-x64"
-$nodeZip = "$Build\$nodeName.zip"
-if (-not (Test-Path $nodeZip)) {
-  Invoke-WebRequest -OutFile "$nodeZip.part" "https://nodejs.org/dist/v$NodeVersion/$nodeName.zip"
-  Move-Item -Force "$nodeZip.part" $nodeZip
-}
-if ((Get-FileHash -Algorithm SHA256 $nodeZip).Hash -ne $NodeZipSha256) {
-  Remove-Item -Force $nodeZip
-  throw "$nodeName.zip does not match its pinned SHA-256"
-}
-$nodeDir = "$Build\node-official"
-if (Test-Path $nodeDir) { Remove-Item -Recurse -Force $nodeDir }
-Expand-Archive -Path $nodeZip -DestinationPath $nodeDir
-$node = "$nodeDir\$nodeName\node.exe"
+# Node + sidecar; jsdom reads data files beside its package, so it ships unbundled
+$node = (Get-Command node).Source
 Copy-Item $node "$App\node.exe"
 Copy-Item "$Build\melo-plugin-box.exe" $App
+# Japanese readings: MeCab's helper; its dictionary goes beside the sidecar (cmake/MeCab.cmake)
+Copy-Item "$Build\melo-mecab.exe" $App
 $nodeLicense = Join-Path (Split-Path $node) "LICENSE"
 if (-not (Test-Path $nodeLicense)) { throw "no LICENSE beside $node" }
 Copy-Item $nodeLicense "$App\node-LICENSE"
 New-Item -ItemType Directory "$App\sidecar" | Out-Null
-Copy-Item "$Root\sidecar\dist\melo-sidecar.mjs", "$Root\sidecar\dist\melo-plugin-host.mjs", "$Root\sidecar\dist\melo-potoken.mjs" "$App\sidecar"
+Copy-Item "$Root\sidecar\dist\melo-sidecar.mjs", "$Root\sidecar\dist\melo-plugin-host.mjs", "$Root\sidecar\dist\melo-plugin-definition.mjs", "$Root\sidecar\dist\melo-plugin-markup.mjs", "$Root\sidecar\dist\melo-potoken.mjs", "$Root\sidecar\dist\melo-readings.cjs", "$Root\sidecar\dist\melo-kit.mjs" "$App\sidecar"
+# the plugins melo ships; the sidecar loads them beside itself
+Copy-Item -Recurse "$Root\sidecar\dist\plugins" "$App\sidecar\plugins"
+New-Item -ItemType Directory "$App\sidecar\readings\ja" -Force | Out-Null
+Copy-Item "$Build\readings\ja\sys.dic", "$Build\readings\ja\matrix.bin", "$Build\readings\ja\char.bin", "$Build\readings\ja\unk.dic", "$Build\readings\ja\dicrc" "$App\sidecar\readings\ja"
 # the OpenSSL config main.cpp names: empty, so no provider or engine loads
 Set-Content -NoNewline -Encoding ascii "$App\sidecar\openssl.cnf" ""
 # copied from the lockfile install: no registry resolve, no install scripts
@@ -165,8 +155,10 @@ if ($missing.Count) { throw "dist is missing DLLs:`n  $($missing.Keys -join "`n 
 
 $top = @(Get-ChildItem $Out -Force | ForEach-Object Name | Sort-Object)
 if (($top -join ',') -ne 'app,melo.exe') { throw "dist\ must hold only melo.exe and app\, found: $($top -join ', ')" }
-foreach ($f in 'melo.dll', 'node.exe', 'ffmpeg.exe', 'fpcalc.exe', 'gst-plugin-scanner.exe', 'vcruntime140.dll',
-               'sidecar\melo-sidecar.mjs', 'sidecar\openssl.cnf', 'melo-qml\Main.qml',
+foreach ($f in 'melo.dll', 'node.exe', 'ffmpeg.exe', 'fpcalc.exe', 'melo-mecab.exe', 'gst-plugin-scanner.exe', 'vcruntime140.dll',
+               'sidecar\melo-sidecar.mjs', 'sidecar\melo-readings.cjs', 'sidecar\melo-plugin-definition.mjs', 'sidecar\melo-plugin-markup.mjs', 'sidecar\melo-kit.mjs', 'sidecar\readings\ja\sys.dic',
+               'sidecar\plugins\soundcloud\manifest.json',
+               'sidecar\openssl.cnf', 'melo-qml\Main.qml', 'LICENSES\mecab-ipadic.txt', 'LICENSES\mecab-BSD.txt',
                'gst-plugins\gstwasapi2.dll', 'gst-plugins\gstvideoparsersbad.dll', 'node-LICENSE', 'LICENSE', 'THIRD-PARTY.md') {
   if (-not (Test-Path "$App\$f")) { throw "dist\app is missing $f" }
 }

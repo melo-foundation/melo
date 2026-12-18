@@ -3,22 +3,20 @@ import ".."
 import "attach.js" as Attach
 import "downloads.js" as Dl
 
-// One song or video on the channel page, as Library's list rows are: cover,
-// title over "artists · album", plays and length at the row's end; compact,
-// Library's one-line row. A number leads when the shelf is ranked.
 Surface {
     id: row
     property int num: 0
-    property int seed: num             // varies the skeleton bars row by row, as Home's index does
+    property int seed: num
     property string title: ""
-    property var artists: []            // [{ name, id }]
-    property string byline: ""          // when there are no artists to list
+    property var artists: []
+    property string byline: ""
     property string album: ""
     property string plays: ""
     property int duration: 0
     property bool explicit_: false
     property string thumbnail: ""
-    property bool square: true          // kept for callers; the cover is Library's
+    property string artSource: ""
+    property bool square: true
     property bool placeholder: false
     property bool current: false
     property bool compact: false
@@ -28,16 +26,13 @@ Surface {
     signal menu(real sceneX, real sceneY)
     signal queue()
     signal openArtist(var ref)
+    signal pressed_(bool down)
 
     readonly property bool hovered: ma.containsMouse || qma.containsMouse
-    // the video a click plays: its SponsorBlock ranges are asked ahead
     property string videoId: ""
-    // YouTube Music album art (googleusercontent / ggpht, sized by its URL) is square; a video frame is 16:9
     readonly property bool squareArt: /^https:\/\/(lh\d|yt\d)\.(googleusercontent|ggpht)\.com\//.test(thumbnail) && /=w\d+-h\d+/.test(thumbnail)
-    // plays only once the row has room for them beside the title; the length always
     readonly property bool roomForPlays: width >= Theme.sp(compact ? 520 : 600)
     readonly property string artistLine: artists.length ? artists.map((a) => a.name).join(", ") : byline
-    // a running download's mark first, as on every track
     readonly property string meta: Downloads.prefix(videoId) + [artistLine, album].filter((s) => s.length).join(" · ")
 
     height: Theme.sp(compact ? 26 : GridUi.rowH(width)) + Theme.rowLead
@@ -55,7 +50,6 @@ Surface {
         Attach.sync(row, faced, "RowFace.qml", "rowFace")
         if (meta.charAt(0) === "\u2060") syncPulse()
     }
-    // a download under way: the loading pulse behind the meta line, built only then
     function syncPulse() { Dl.pulse(row, meta) }
     onMetaChanged: syncPulse()
 
@@ -75,7 +69,7 @@ Surface {
         anchors.rightMargin: Theme.rowInset("right", row.compact ? 8 : 0)
         spacing: row.compact ? 8 : 10
 
-        InkText {   // the rank, known from the place in the shelf
+        InkText {
             visible: row.num > 0
             width: Math.max(Theme.sp(20), implicitWidth)
             anchors.verticalCenter: parent.verticalCenter
@@ -87,7 +81,6 @@ Surface {
         Item {
             id: art
             visible: !row.compact
-            // the slot is Library's 16:9 cover; album art sits in it square, so titles line up
             width: GridUi.rowThumbW(row.width)
             height: Math.round(width * 9 / 16)
             anchors.verticalCenter: parent.verticalCenter
@@ -105,7 +98,7 @@ Surface {
                     property bool everShown: false
                     onVisibleChanged: if (visible) everShown = true
                     Component.onCompleted: if (visible) everShown = true
-                    source: row.placeholder || !(visible || everShown) ? "" : GridUi.art(row.thumbnail, visible, parent); retainWhileLoading: GridUi.retain; smooth: !GridUi.cellPictures
+                    source: row.placeholder || !(visible || everShown) ? "" : GridUi.art(row.thumbnail, visible, parent, row.artSource); retainWhileLoading: GridUi.retain; smooth: !GridUi.cellPictures
                     fillMode: Image.PreserveAspectCrop; asynchronous: true
                     sourceSize: GridUi.cellPictures ? GridUi.decodeSize(width, height, Screen.devicePixelRatio, GridUi.rowPx) : Qt.size(GridUi.rowPx, 0)
                     opacity: status === Image.Ready || GridUi.held(status, implicitWidth) ? 1 : 0
@@ -113,7 +106,6 @@ Surface {
                 }
             }
         }
-        // list: title over artists · album
         Column {
             visible: !row.compact
             width: Math.max(0, line.width - (row.num > 0 ? Math.max(Theme.sp(20), 0) + line.spacing : 0)
@@ -161,7 +153,6 @@ Surface {
                 }
             }
         }
-        // compact: Home's one-line pair, title then meta right after it
         CompactPair {
             id: cPair
             visible: row.compact
@@ -175,7 +166,6 @@ Surface {
             hoverSource: ma
             loading: row.placeholder
             seed: row.seed
-            // hovered, the artists' names over the meta, each opening its channel
             ArtistLine {
                 id: cLinks
                 x: cPair.metaItem.x
@@ -191,7 +181,6 @@ Surface {
             }
             Binding { target: cPair.metaItem; property: "visible"; value: !cLinks.showing }
         }
-        // plays and length, as one group at the row's end
         Row {
             id: rowRight
             anchors.verticalCenter: parent.verticalCenter
@@ -207,7 +196,7 @@ Surface {
                 color: Theme.textSoft
                 font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
             }
-            Item {   // the length, and the queue button over it while hovered
+            Item {
                 width: Math.max(Theme.sp(40), durText.textW)
                 height: Theme.ctl(22)
                 anchors.verticalCenter: parent.verticalCenter
@@ -240,7 +229,6 @@ Surface {
         }
     }
 
-    // the explicit mark, as YouTube Music draws it
     component Badge: Surface {
         id: eBox
         objectName: "explicitBadge"
@@ -261,11 +249,11 @@ Surface {
         anchors.fill: parent
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.RightButton
-        // an artist's name opens its channel; the rest of the row plays
         readonly property var links: row.compact ? cLinks : metaLinks
         cursorShape: links.hot >= 0 ? Qt.PointingHandCursor : Qt.ArrowCursor
         onContainsMouseChanged: if (containsMouse && row.videoId.length) SponsorBlock.hover(row.videoId)
         onPressed: if (row.videoId.length) SponsorBlock.press(row.videoId)
+        onPressedChanged: row.pressed_(pressed)
         onPositionChanged: (m) => links.track(ma, m.x, m.y)
         onClicked: (m) => {
             if (row.placeholder) return

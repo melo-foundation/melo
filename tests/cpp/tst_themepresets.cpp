@@ -3,8 +3,6 @@
 #include <QJsonObject>
 #include "ThemePresets.h"
 
-// Wearing a preset: JSON Pointer edits, a colour preset's tints and refs,
-// a transparency preset's settings keys, advanced entries and their `when`.
 class TestThemePresets : public QObject {
     Q_OBJECT
 
@@ -34,7 +32,7 @@ private slots:
         QCOMPARE(doc["a"].toObject()["b"].toArray(), (QJsonArray{0, 1, 2, 3}));
 
         QVERIFY(ThemePresets::pointerSet(doc, "/a/b/1", 10));
-        QVERIFY(ThemePresets::pointerSet(doc, "/n/m", "deep"));   // creates /n
+        QVERIFY(ThemePresets::pointerSet(doc, "/n/m", "deep"));
         QCOMPARE(doc["n"].toObject()["m"].toString(), QString("deep"));
 
         QVERIFY(ThemePresets::pointerSet(doc, "/k~1ey/x~0y", true));
@@ -84,10 +82,9 @@ private slots:
         QCOMPARE(tints[0].toObject()["shift"].toObject(), shift);
         QCOMPARE(tints[1].toObject()["colour"].toString(), QString("#eeeeee"));
         QVERIFY(!tints[1].toObject().contains("shift"));
-        QCOMPARE(out["shift"], theme["shift"]);   // All colours stays
+        QCOMPARE(out["shift"], theme["shift"]);
     }
 
-    // a preset's tints are a merge patch by id: null takes one away, a named one is added
     void coloursTakeAwayAndAddTints() {
         const QJsonObject theme{{"tints", QJsonArray{QJsonObject{{"id", "ground"}, {"name", "Ground"}, {"colour", "system:window"}},
                                                     QJsonObject{{"id", "desktop-base"}, {"name", "Desktop base"}, {"colour", "system:base"}}}}};
@@ -100,7 +97,6 @@ private slots:
         QCOMPARE(tints[1].toObject(), (QJsonObject{{"id", "extra"}, {"name", "Brass"}, {"colour", "#c9761a"}}));
     }
 
-    // Save over a preset that takes a tint away: the theme loses it, the others add it back
     void wornAsOwnGivesTakenTintsBack() {
         const QJsonObject base{{"id", "desktop-base"}, {"name", "Desktop base"}, {"colour", "system:base"}};
         QJsonObject theme{
@@ -118,11 +114,9 @@ private slots:
                  (QJsonObject{{"name", "Desktop base"}, {"colour", "system:base"}}));
         QCOMPARE(presets[2].toObject()["tints"].toObject()["desktop-base"].toObject(),
                  (QJsonObject{{"name", "Desktop base"}, {"colour", "system:base"}}));
-        // System worn over the saved theme has its tint again, the chrome following it
         const QJsonObject sys = ThemePresets::withColours(own, presets[0].toObject());
         QCOMPARE(sys["tints"].toArray().size(), 2);
         QCOMPARE(sys["palette"].toObject()["chrome"].toObject()["tint"].toObject()["id"].toString(), QString("desktop-base"));
-        // and Save over System then takes it from Dark again
         const QJsonObject back = ThemePresets::wornAsOwn(own, QJsonObject{{"colours", "system"}});
         QCOMPARE(back["tints"].toArray().size(), 2);
         QVERIFY(back["presets"].toObject()["colours"].toArray()[1].toObject()["tints"].toObject()["desktop-base"].isNull());
@@ -131,7 +125,6 @@ private slots:
     static QString desk(const QString& v) { return v.startsWith("systemaccent") ? QStringLiteral("#3daee9") : QStringLiteral("#ff202020"); }
     static QJsonObject zero(const QString& id) { return {{"id", id}, {"l", 0}, {"c", 1}, {"h", 0}}; }
 
-    // a stored list from before: slots on melo's desktop tints at no offset hold the desktop colour
     void storedDesktopTintsBecomeSlotColours() {
         const QJsonObject worn{
             {"tints", QJsonArray{QJsonObject{{"id", "ground"}, {"name", "Ground"}, {"colour", "system:window"}}}},
@@ -152,22 +145,18 @@ private slots:
         const ThemePresets::Stored out = ThemePresets::desktopColoursOnSlots(stored, over, worn, {}, desk);
         QStringList ids;
         for (const QJsonValue& v : out.tints) ids << v.toObject()["id"].toString();
-        // shifted, followed at an offset, or named by you: kept
         QCOMPARE(ids, (QStringList{"ground", "desktop-elevated", "desktop-border", "mine"}));
         QCOMPARE(out.overrides["menu"].toString(), QString("system:base"));
         QCOMPARE(out.overrides["panel"].toString(), QString("system:overlay"));
         QCOMPARE(out.overrides["toast"], over["toast"]);
         QCOMPARE(out.overrides["tooltip"], over["tooltip"]);
-        // the slot that followed the shifted tint still does
         QCOMPARE(out.overrides["card"].toObject()["tint"].toObject()["id"].toString(), QString("desktop-elevated"));
         QVERIFY(!out.overrides.contains("chrome"));
-        // once is all
         const ThemePresets::Stored again = ThemePresets::desktopColoursOnSlots(out.tints, out.overrides, worn, {}, desk);
         QCOMPARE(again.tints, out.tints);
         QCOMPARE(again.overrides, out.overrides);
     }
 
-    // a stored desktop accent the preset now gives fixed, at the same fallback, is that colour
     void storedDesktopAccentTakesTheFixedOne() {
         const QJsonObject dark{{"tints", QJsonObject{{"desktop", "#cc3333"}, {"t1", "#cc3333"}}}};
         const QJsonObject worn{{"tints", QJsonArray{QJsonObject{{"id", "desktop"}, {"name", "Accent"}, {"colour", "#cc3333"}}}}};
@@ -182,7 +171,6 @@ private slots:
                  QString("systemaccent:#cc3333"));
     }
 
-    // a preset saved before: a ref onto a desktop tint the theme lacks sets the desktop colour
     void savedPresetSetsDesktopColours() {
         const QJsonObject theme{
             {"tints", QJsonArray{QJsonObject{{"id", "ground"}, {"name", "Ground"}, {"colour", "system:window"}}}},
@@ -256,7 +244,6 @@ private slots:
         QCOMPARE(cardLayers.size(), 2);
         QCOMPARE(cardLayers[1].toObject()["kind"].toString(), QString("x"));
 
-        // a list of transparency ids: any one of them holds
         const QJsonArray listed{QJsonObject{{"when", QJsonObject{{"transparency", QJsonArray{"frosted", "clear"}},
                                                                   {"mode", "light"}}},
                                             {"set", QJsonObject{{"fontWeight", 600}}}}};
@@ -265,7 +252,6 @@ private slots:
         QCOMPARE(ThemePresets::withAdvanced(theme, listed, "solid", "light")["settings"].toObject()["fontWeight"].toInt(), 400);
     }
 
-    // the opacity map merges role by role, as a pointer or an older settings key
     void advancedMapMerges() {
         QJsonObject theme = themeWith({});
         QJsonObject st = theme["settings"].toObject();
@@ -274,14 +260,12 @@ private slots:
         const QJsonArray entries{QJsonObject{{"set", QJsonObject{{"opacity", QJsonObject{{"card", 0.9}}}}}}};
         const QJsonObject op = ThemePresets::withAdvanced(theme, entries, "solid", "dark")["settings"].toObject()["opacity"].toObject();
         QCOMPARE(op, (QJsonObject{{"window", 0.35}, {"card", 0.9}}));
-        // the theme has no map of its own: merged over the base given
         const QJsonObject base{{"opacity", QJsonObject{{"window", 1}, {"card", 1}}}};
         const QJsonObject d = ThemePresets::withAdvanced(themeWith({}), entries, "solid", "dark", base)["settings"].toObject()["opacity"].toObject();
         QCOMPARE(d, (QJsonObject{{"window", 1}, {"card", 0.9}}));
         const QJsonArray ptr{QJsonObject{{"set", QJsonObject{{"/settings/opacity", QJsonObject{{"card", 0.9}}}}}}};
         QCOMPARE(ThemePresets::withAdvanced(theme, ptr, "solid", "dark")["settings"].toObject()["opacity"].toObject(),
                  (QJsonObject{{"window", 0.35}, {"card", 0.9}}));
-        // any other map is replaced
         const QJsonArray ins{QJsonObject{{"set", QJsonObject{{"/settings/insets", QJsonObject{{"page", 4}}}}}}};
         QJsonObject withInsets = theme;
         st["insets"] = QJsonObject{{"menu", 5}};
@@ -290,7 +274,6 @@ private slots:
                  (QJsonObject{{"page", 4}}));
     }
 
-    // menuBlur is a bool; an older "on" reads as true, "off" as false
     void menuBlurIsABool() {
         QCOMPARE(ThemeFormat::menuBlurValue(QJsonValue("on")), QJsonValue(true));
         QCOMPARE(ThemeFormat::menuBlurValue(QJsonValue("off")), QJsonValue(false));
@@ -301,7 +284,6 @@ private slots:
         QCOMPARE(ThemePresets::transparencyPresets(theme)[0].toObject()["menuBlur"], QJsonValue(true));
     }
 
-    // every pointer starts at the theme; an older one reads as today's
     void pointersStartAtTheTheme() {
         QCOMPARE(ThemePresets::refPointer("/hover"), QStringLiteral("/palette/hover"));
         QCOMPARE(ThemePresets::refPointer("/palette/hover"), QStringLiteral("/palette/hover"));
@@ -317,7 +299,6 @@ private slots:
         QCOMPARE(ThemePresets::currentAdvanced(now), now);
     }
 
-    // with Transparency effects off no transparency holds, and effects: false does
     void effectsInWhen() {
         const QJsonObject clear{{"transparency", "clear"}}, off{{"effects", false}}, on{{"effects", true}};
         QVERIFY(ThemePresets::holds(clear, "clear", "dark", true));
@@ -332,7 +313,6 @@ private slots:
         QCOMPARE(ThemePresets::withAdvanced(theme, entries, "frosted", "dark", {}, true)["settings"].toObject()["fontWeight"].toInt(), 400);
     }
 
-    // wear merges a map entry as the store does: over the base when the theme has no map
     void wearMergesOverBase() {
         QJsonObject theme = themeWith({});
         theme["presets"] = QJsonObject{{"colours", QJsonArray{QJsonObject{
@@ -394,7 +374,7 @@ private slots:
         QVERIFY(qAbs(d.opacity["card"].toDouble() - 0.325) < 1e-9);
         QCOMPARE(d.opacity["menu"].toDouble(), 0.65);
         QCOMPARE(d.opacity["dialog"].toDouble(), 0.7);
-        QCOMPARE(d.opacity["scale"].toInt(), 3);   // not a surface role
+        QCOMPARE(d.opacity["scale"].toInt(), 3);
         QVERIFY(qAbs(d.ground - 0.5) < 1e-9);
         QVERIFY(d.blur);
         QVERIFY(d.menuBlur);
@@ -407,18 +387,16 @@ private slots:
         QCOMPARE(d.ground, 1.0);
         QVERIFY(!d.blur);
         QVERIFY(d.menuBlur);
-        // no window key reads as a ground of 1
         const QJsonObject noWindow{{"card", 0.4}};
         QCOMPARE(ThemePresets::drawnTransparency(QJsonObject{{"opacity", noWindow}}, 0.3, true).opacity, noWindow);
     }
 
-    // a role in one scope scales as the role does; effects off puts a scoped menu at 1
     void scopedKeysScaleWithTheirRole() {
         const QJsonObject s{{"opacity", QJsonObject{{"window", 0.5}, {"card", 0.4}, {"card@home", 0.4}, {"menu@player", 0.3}}}};
         const auto d = ThemePresets::drawnTransparency(s, 0.5, true);
         QCOMPARE(d.opacity["card@home"].toDouble(), d.opacity["card"].toDouble());
         QVERIFY(d.opacity["card@home"].toDouble() != 0.4);
-        QCOMPARE(d.opacity["menu@player"].toDouble(), 0.3);   // floating: left alone
+        QCOMPARE(d.opacity["menu@player"].toDouble(), 0.3);
         QCOMPARE(ThemePresets::drawnTransparency(s, 1, false).opacity["menu@player"].toDouble(), 1.0);
     }
 
@@ -429,9 +407,8 @@ private slots:
         QCOMPARE(d.opacity["card"].toDouble(), 0.7);
         QCOMPARE(d.opacity["menu"].toDouble(), 0.3);
         const auto big = ThemePresets::drawnTransparency(s, 2, true);
-        QCOMPARE(big.opacity["window"].toDouble(), 0.0);   // clamped 0 ... 1
+        QCOMPARE(big.opacity["window"].toDouble(), 0.0);
         QCOMPARE(big.opacity["card"].toDouble(), 0.0);
-        // effects off draws as amount 0: every non-floating surface at 1
         const auto off = ThemePresets::drawnTransparency(s, 1, false);
         QCOMPARE(off.opacity["window"].toDouble(), 1.0);
         QCOMPARE(off.opacity["card"].toDouble(), 1.0);
@@ -451,7 +428,6 @@ private slots:
         QVERIFY(!d.menuBlur);
     }
 
-    // Amount 1 leaves every map as authored, a ground below the clamp included
     void amountOneIsIdentity() {
         const QJsonObject thin{{"opacity", QJsonObject{{"window", 0.01}, {"card", 0.005}, {"menu", 0.4}}}};
         const QJsonObject none{{"opacity", QJsonObject{{"window", 0.0}, {"card", 0.3}, {"menu", 0.4}}}};
@@ -469,7 +445,6 @@ private slots:
         QCOMPARE(d.ground, 0.05);
         QCOMPARE(d.opacity["window"].toDouble(), 0.05);
         QVERIFY(qAbs(d.opacity["card"].toDouble() - 0.2275 / 0.35 * 0.05) < 1e-9);
-        // ratios above the ground stop at 1
         const QJsonObject s{{"opacity", QJsonObject{{"window", 0.5}, {"card", 0.9}}}};
         QCOMPARE(ThemePresets::drawnTransparency(s, 0, true).opacity["card"].toDouble(), 1.0);
     }

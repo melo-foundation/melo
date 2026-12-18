@@ -26,13 +26,9 @@
 PcmQueue* VisualizerItem::s_pcm = nullptr;
 std::atomic<int> VisualizerItem::s_engines{0};
 
-// projectM and its picture. The shared one has a GL context of its own, sharing
-// with every window's, so the visualizer keeps its picture as it moves between
-// melo, the mini popup and its own window; a projectM in a window's context starts
-// again from black in each.
 struct VisEngine {
-    std::unique_ptr<QOffscreenSurface> surface;   // the GUI thread's to create
-    std::unique_ptr<QOpenGLContext> ctx;          // none: the window's own context
+    std::unique_ptr<QOffscreenSurface> surface;
+    std::unique_ptr<QOpenGLContext> ctx;
     std::unique_ptr<ProjectMWrapper> pm;
     std::unique_ptr<QOpenGLFramebufferObject> fbo;
     bool unshared = false;
@@ -54,8 +50,6 @@ struct VisEngine {
         }
         if (was && wasOn) was->makeCurrent(wasOn);
     }
-    // this engine's context current; false, with the window's still current, when it
-    // has none that shares with the window's
     bool enter(QOpenGLContext* win) {
         if (unshared || !surface) return false;
         if (!ctx) {
@@ -76,8 +70,6 @@ struct VisEngine {
 };
 
 namespace {
-// Preset dir: env override -> beside the executable (packaged Windows/portable
-// layout) -> dev vendor dir (compiled in) -> installed share dir.
 std::string resolvePresetDir() {
     if (const char* env = std::getenv("MELO_PRESETDIR")) return env;
     const QString local = meloAppDir() + "/presets";
@@ -89,7 +81,6 @@ std::string resolvePresetDir() {
 }
 constexpr const char* kDataDir = "/usr/share/projectM";
 
-// Draws the engine's picture into the item's FBO, in whichever window holds the item.
 class PMRenderer : public QQuickFramebufferObject::Renderer {
 public:
     explicit PMRenderer(const VisualizerItem* item) : item_(item), shared_(item->engine_) {}
@@ -100,8 +91,6 @@ public:
     }
 
     QOpenGLFramebufferObject* createFramebufferObject(const QSize& size) override {
-        // Window transitions can momentarily hand us zero/negative sizes;
-        // a degenerate FBO (and projectM resize) crashes. Clamp to 1x1.
         fbSize_ = QSize(qMax(1, size.width()), qMax(1, size.height()));
         return new QOpenGLFramebufferObject(fbSize_);
     }
@@ -118,7 +107,6 @@ public:
                 fbSize_.width(), fbSize_.height(), resolvePresetDir(), kDataDir);
             ++VisualizerItem::s_engines;
             std::fprintf(stderr, "[vis] projectM ready, playlist=%d\n", e.pm->playlistSize());
-            // one built for another window takes the preset and the settings on screen
             const int at = item_->currentIndex_.load();
             if (at >= 0 && item_->presetIdxRequested_.load() < 0) item_->presetIdxRequested_.store(at);
             item_->settingsDirty_.store(true);
@@ -141,8 +129,6 @@ public:
         const int reqIdx = item_->presetIdxRequested_.exchange(-1);
         if (reqIdx >= 0) pm->playPresetAt(reqIdx);
         if (!item_->presetNamesSent_.exchange(true)) {
-            // playlist is render-thread-owned; push display names to the item
-            // once for the config panel's preset search
             QStringList names;
             for (const auto& p : pm->presetPaths())
                 names << QFileInfo(QString::fromStdString(p)).completeBaseName();
@@ -165,17 +151,14 @@ public:
                                       Qt::QueuedConnection, Q_ARG(int, switched));
         }
 
-        // Rebind the engine's framebuffer: projectM's setup and preset loads leave
-        // framebuffer 0 bound, and a frame drawn there never reaches the picture.
         e.fbo->bind();
         f->glDisable(GL_BLEND);
         f->glDisable(GL_SCISSOR_TEST);
         f->glClearColor(0.f, 0.f, 0.f, 1.f);
         f->glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-        pm->renderFrame();   // patched projectM: outputs to the caller-bound FBO
+        pm->renderFrame();
 
-        // back to the window's context, which reads the picture once it is drawn
         GLsync drawn = nullptr;
         if (own) {
             drawn = QOpenGLContext::currentContext()->extraFunctions()->glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
@@ -187,26 +170,19 @@ public:
             x->glWaitSync(drawn, 0, GL_TIMEOUT_IGNORED);
             x->glDeleteSync(drawn);
         }
-        // framebuffers are not shared between contexts: this one is the window's
         if (!readFbo_) { x->glGenFramebuffers(1, &readFbo_); readCtx_ = win; }
         x->glBindFramebuffer(GL_READ_FRAMEBUFFER, readFbo_);
         x->glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, e.fbo->texture(), 0);
         x->glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebufferObject()->handle());
         x->glDisable(GL_SCISSOR_TEST);
-        // the media filter draws the copy through its shader; without one, a plain blit
         if (filter_.empty() || !drawFiltered(e.fbo->texture()))
             x->glBlitFramebuffer(0, 0, fbSize_.width(), fbSize_.height(), 0, 0, fbSize_.width(), fbSize_.height(),
                                  GL_COLOR_BUFFER_BIT, GL_NEAREST);
         x->glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
         framebufferObject()->bind();
 
-        // projectM trashes GL state; restore it for the Quick scenegraph.
         QQuickOpenGLUtils::resetOpenGLState();
-        // continuous animation — but only while the item is on screen AND
-        // something is playing (see pumpOn_/playing_ in the header;
-        // itemChange() rekicks on re-show, setPlaying() on resume)
         if (item_->pumpOn_.load() && item_->playing_.load()) update();
-        // MELO_GEOM_DEBUG: what reached this projectM each 2 s; peak 0 is silence
         if (trace_) {
             ++frames_;
             if (!statClock_.isValid()) statClock_.start();
@@ -226,8 +202,6 @@ public:
     }
 
 private:
-    // One full-size pass of the media filter from projectM's texture into the item's FBO
-    // (bound for drawing). False when the program would not build: the blit stands in.
     bool drawFiltered(GLuint texture) {
         QOpenGLContext* ctx = QOpenGLContext::currentContext();
         if (!ctx || programFailed_) return false;
@@ -273,12 +247,12 @@ private:
     std::unique_ptr<QOpenGLShaderProgram> program_;
     std::unique_ptr<QOpenGLVertexArrayObject> vao_;
     bool programFailed_ = false;
-    GLuint noiseTex_ = 0;                 // the filter's blue-noise tile, on noiseCtx_
+    GLuint noiseTex_ = 0;
     QOpenGLContext* noiseCtx_ = nullptr;
 
     const VisualizerItem* item_;
     std::shared_ptr<VisEngine> shared_;
-    std::unique_ptr<VisEngine> local_;   // this window's own, when nothing shares
+    std::unique_ptr<VisEngine> local_;
     GLuint readFbo_ = 0;
     QOpenGLContext* readCtx_ = nullptr;
     QSize fbSize_;
@@ -289,18 +263,18 @@ private:
     float peak_ = 0;
     QElapsedTimer statClock_;
 };
-} // namespace
+}
 
 VisualizerItem::VisualizerItem() : engine_(std::make_shared<VisEngine>(true)) {
-    setMirrorVertically(true);   // GL FBO vs QML y-axis
+    setMirrorVertically(true);
 }
 
 VisualizerItem::~VisualizerItem() = default;
 
 void VisualizerItem::itemChange(ItemChange change, const ItemChangeData& value) {
-    if (change == ItemVisibleHasChanged) {   // EFFECTIVE visibility
+    if (change == ItemVisibleHasChanged) {
         pumpOn_.store(value.boolValue);
-        if (value.boolValue) update();       // restart the render loop
+        if (value.boolValue) update();
     }
     QQuickFramebufferObject::itemChange(change, value);
 }

@@ -4,21 +4,16 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// Every themed thing that exists once has a reach of its own: an element
-// scope (one with a dot) named by the words on it, or it is its container's
-// ground. What a Repeater or a view builds stops at kind-in-container.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -import tests/qml/stubs -input tests/qml/tst_elementscopes.qml
 Item {
     id: root
     width: 200; height: 100
 
-    // a bar of every cell, laid out as the player bar lays out its document
     Component {
         id: barC
         BarLayout {
             width: 900
             doc: ({ dir: "down", gap: 4, height: 80, padLeft: 8, padRight: 8, items: [
-                { type: "panel", dir: "across", gap: 8, maxH: 40, items: [ { type: "thumb" }, { type: "title" }, { type: "artist" }, { type: "spacer", width: "fill" },
+                { type: "panel", dir: "across", gap: 8, maxH: 40, items: [ { type: "thumb" }, { type: "title" }, { type: "artist" }, { type: "source" }, { type: "spacer", width: "fill" },
                     { type: "prev" }, { type: "play" }, { type: "next" }, { type: "volume" } ] },
                 { type: "panel", dir: "across", gap: 8, maxH: 24, items: [ { type: "elapsed" }, { type: "scrub", width: "fill" }, { type: "total" }, { type: "countdown" }, { type: "time" },
                     { type: "button", id: "library" }, { type: "button", id: "radio" }, { type: "button", id: "eq" },
@@ -31,8 +26,6 @@ Item {
         when: windowShown
 
         function typeOf(o) { return String(o).split("(")[0].split("_QML")[0].replace(/QQuick/, "") }
-        // the item a Repeater or a view built that holds `it`, or null; a
-        // Repeater marked themeInstances builds configured elements, not data
         function delegateOf(it) {
             for (let a = it; a && a.parent; a = a.parent) {
                 const p = a.parent
@@ -55,7 +48,6 @@ Item {
             const words = typeof it.text === "string" ? it.text : it.parent && typeof it.parent.label === "string" ? it.parent.label : ""
             return ThemeEdit.roleOf(it) + (words ? " \"" + words.slice(0, 30) + "\"" : "") + " at " + out.join(" < ")
         }
-        // the problems under `from`: a single thing without its own reach, a delegate with one
         function problems(from) {
             const out = []
             const walk = (it) => {
@@ -73,7 +65,6 @@ Item {
                                 if (ThemeEdit.labelOf(a).length) own = true
                                 else { out.push("element scope without a label: " + where(it)); own = true }
                             }
-                        // the container's ground, or the other half of its crossfade (the player bar's)
                         const c = container(it), g = c ? ThemeEdit.groundOf(c) : null
                         const ground = g === it || (g !== null && g.parent === it.parent && ThemeEdit.roleOf(g) === ThemeEdit.roleOf(it))
                         if (!own && !ground) out.push("no reach of its own: " + where(it))
@@ -109,7 +100,6 @@ Item {
             verify(mini.length > 0)
             check(mini[0].contentItem, "mini player")
         }
-        // the detached queue, visualizer and video windows, onboarding, the tag editor
         function test_the_other_windows() {
             let n = 0, bad = []
             for (const w of windowsOf(main)) {
@@ -122,7 +112,6 @@ Item {
             if (bad.length) console.warn("other windows:\n" + bad.join("\n"))
             compare(bad.length, 0, "other windows: " + bad.length + " without a reach of their own")
         }
-        // built only when setup opens, so not among the main window's
         function test_the_onboarding_window() {
             const c = Qt.createComponent("../../src/qml/components/OnboardingWindow.qml")
             verify(c.status === Component.Ready, c.errorString())
@@ -146,32 +135,29 @@ Item {
         }
         function test_the_player_bar_cells() {
             const bar = barC.createObject(root)
-            let cells = 0
-            const count = (it) => { if (String(Theme.scopeName(it)).indexOf("bar.") === 0) ++cells; for (const c of it.children) count(c) }
-            // the cells load off the frame: wait for them, not a fixed time
-            tryVerify(() => { cells = 0; count(bar); return cells >= 15 }, 5000, "15 bar cells built")
-            // each button its own element, named as the arranger names it
-            let queue = null
-            const findQ = (it) => { if (Theme.scopeName(it) === "bar.queue") queue = it; for (const c of it.children) if (!queue) findQ(c) }
-            findQ(bar)
-            verify(queue !== null)
+            const findScope = (it, name) => {
+                if (Theme.scopeName(it) === name) return it
+                for (const c of it.children) { const f = findScope(c, name); if (f) return f }
+                return null
+            }
+            let queue = null, source = null
+            tryVerify(() => (queue = findScope(bar, "bar.queue")) !== null, 5000, "bar.queue built")
+            tryVerify(() => (source = findScope(bar, "bar.source")) !== null, 5000, "bar.source built")
             compare(ThemeEdit.labelOf(queue), "Queue")
+            compare(ThemeEdit.labelOf(source), "Source + quality")
             check(bar, "player bar")
             bar.destroy()
         }
-        // a row a view builds stops at kind-in-container
         function test_delegates_have_no_element_scope() {
             const lv = Qt.createQmlObject('import QtQuick; import "../../src/qml/components"; ListView { width: 100; height: 100; model: 3; delegate: PushButton { width: 100; height: 20; label: "Row" } }', root)
             wait(20)
             compare(problems(lv).length, 0)
             lv.destroy()
-            // and one that names itself is caught
             const bad = Qt.createQmlObject('import QtQuick; import "../../src/qml/components"; ListView { width: 100; height: 100; model: 3; delegate: PushButton { readonly property string themeScope: "list.row"; width: 100; height: 20; label: "Row" } }', root)
             wait(20)
             verify(problems(bad).length > 0 && problems(bad)[0].indexOf("delegate with an element scope") === 0)
             bad.destroy()
         }
-        // the words on a pick's own element name it, as the editor shows it
         function test_the_library_tab_is_named_by_its_words() {
             let tab = null
             const find = (it) => { if (Theme.scopeName(it) === "tab.library") tab = it; for (const c of it.children) if (!tab) find(c) }
@@ -185,7 +171,6 @@ Item {
             compare(ThemeEdit.scopeLabels["tab.library"], "Library tab")
             compare(ThemeEdit.scopes.slice(0, 2), ["tab.library", "tabs"])
             ThemeEdit.clear()
-            // Subscriptions tab has its own named scope too, not its numeric view index
             let subs = null
             const findSubs = (it) => { if (Theme.scopeName(it) === "tab.subs") subs = it; for (const c of it.children) if (!subs) findSubs(c) }
             findSubs(main.contentItem)

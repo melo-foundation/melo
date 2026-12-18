@@ -7,8 +7,6 @@ import "glyphgroups.js" as G
 import "editorwin.js" as W
 import "pick.js" as PickJs
 
-// The pick's colours: where it sits, how far an edit reaches, and its parts at
-// that reach; nothing picked is the whole theme's own rows.
 Flickable {
     id: lp
     property var ed: null
@@ -18,24 +16,19 @@ Flickable {
     clip: true
     boundsBehavior: Flickable.StopAtBounds
 
-    // the states this kind has, from the tree: Rest first, then each state and the states on it ("active:hover")
     readonly property var kindStates: Reach.statesOf(typeof ThemeBackend !== "undefined" ? ThemeBackend.nodeParents : ({}), lp.ed.baseNode)
     function crumbList() { return ThemeEdit.role.length ? Reach.crumbs(lp.ed.node, lp.ed.chain, ThemeEdit.scopeLabels) : [] }
     function stateLabel(s) { return Reach.stateWords(s) }
 
-    // the part rows, by what is picked (Reach.partRows); Everything shows the classes
     readonly property var partRows: {
         if (!ThemeEdit.role.length) return []
         if (lp.ed.reach.everything)
             return [{ l: "Face", node: "Surface", part: "face" }, { l: "Edge", node: "Line", part: "edge" },
                     { l: "Text", node: "Ink", part: "ink" }]
-        // an edge row only where the surface draws one
-        // or where the role takes one its component draws only once it is set
         const s = ThemeEdit.surfaceItem
         const edged = (s !== null && s.borderWidth > 0) || E.EDGED.indexOf(ThemeEdit.surfaceRole) >= 0
         return Reach.partRows(ThemeEdit.part, edged, lp.ed.node)
     }
-    // a row's reach: Everything writes the class, at the scope, as is
     function rowReach(row) { return lp.ed.reach.everything ? ({ label: lp.ed.reach.label, scope: lp.ed.reach.scope, everything: false }) : lp.ed.reach }
     function tintName(id) {
         if (!id) return ""
@@ -43,20 +36,16 @@ Flickable {
         for (let i = 0; i < ts.length; ++i) if (ts[i].id === id) return String(ts[i].name)
         return id
     }
-    // what a part shows at the reach: {colour, grey, tint, from, set}
     function valueOf(row) {
         const dep = ThemeBackend.revision
         return Reach.value(ThemeBackend, row.node, lp.rowReach(row), row.part, lp.ed.chain)
     }
-    // the component's own edge, when no node names one
     function componentEdge() {
         const s = ThemeEdit.surfaceItem
         if (!s || !s.borderRole || !s.borderRole.length) return ""
         return Theme.roleColour(Theme.edgeOf(s.role, s, s.borderRole)).toString()
     }
 
-    // ---- writes ----
-    // places inside a reach with their own entry: ask if there are any, write with the choice
     function checkInside(row, write) {
         const r = lp.rowReach(row), own = Reach.ownInside(ThemeBackend, row.node, r, row.part, lp.ed.chain)
         if (own.length === 0) { write(false); return }
@@ -72,7 +61,6 @@ Flickable {
         const o = ({}); o[key] = value
         lp.checkInside(row, (cover) => { Reach.setOffsets(ThemeBackend, row.node, lp.rowReach(row), row.part, slot, o, lp.ed.chain, cover); lp.ed.afterWrite() })
     }
-    // the first slot of a part that follows a tint, or -1
     function tintedSlot(v) {
         const sl = v.slots || []
         for (let i = 0; i < sl.length; ++i) if (sl[i].ref !== undefined) return i
@@ -106,16 +94,12 @@ Flickable {
         const v = out === null ? ({ from: "" }) : Reach.value(ThemeBackend, row.node, ({ scope: out, everything: false }), row.part, lp.ed.chain)
         return v.from ? Reach.fromLabel(v.from, lp.ed.names) : row.part === "edge" ? "component" : "default"
     }
-    // The picker opens on the entry as it draws (its layers, fills, contrast),
-    // previews live, and writes what it returns: a colour keeps the part's tint,
-    // anything more is the part's new entry.
     function editColour(row, v) {
         const r = lp.rowReach(row), sel = Reach.selectorFor(row.node, r, row.part)
         const part = row.part === "edge" ? "edge" : ""
         const start = v.refs !== undefined && v.refs !== null ? v.refs
                     : v.entry !== undefined && v.entry !== null ? v.entry
                     : v.colour.length ? v.colour : row.part === "edge" ? lp.componentEdge() : "#808080"
-        // places inside with their own colour: the picker asks, and previews the answer
         const own = Reach.ownInside(ThemeBackend, row.node, r, row.part, lp.ed.chain)
         const pk = lp.ed.picker
         lp.ed.picker.open(start, ({
@@ -124,15 +108,12 @@ Flickable {
                                               value: Reach.ownLabel(own, ThemeEdit.scopeLabels),
                                               options: ["Change all", "Only the rest"], index: 1 }),
             preview: (c) => ThemeBackend.previewNode(sel, r.scope, part, -1, c, lp.ed.chain, own.length > 0 && pk.ownIndex === 0),
-            // The picker always returns the whole entry (including any tint ref, desktop colour,
-            // or explicit Own string when detached from a tint), matching previewNode(..., -1, c).
             commit: (c, i) => {
                 const cover = own.length > 0 && i === 0
                 ThemeBackend.setNode(sel, r.scope, part, c, lp.ed.chain, cover)
                 lp.ed.afterWrite()
             } }))
     }
-    // the roles a row reaches, outlined in every window while it is hovered
     function outlineRow(row, on) {
         if (!on) { ThemeEdit.outlineRoles = []; return }
         if (row.part === "edge") {
@@ -141,7 +122,6 @@ Flickable {
         } else ThemeEdit.outlineRoles = [ThemeEdit.part === "ink" && row.part !== "ink" ? ThemeEdit.surfaceRole : ThemeEdit.role]
         ThemeEdit.outlineScope = lp.ed.reach.scope
     }
-    // ---- an edge's width: a field of its entry at the reach ----
     readonly property var edgeRow: lp.partRows.find(r => r.part === "edge") || null
     readonly property var edgeValue: lp.edgeRow ? lp.valueOf(lp.edgeRow) : ({})
     readonly property var edgeWidth: {
@@ -156,26 +136,22 @@ Flickable {
         ThemeBackend.setNode(Reach.selectorFor(row.node, r, "edge"), r.scope, "edge", Reach.edgeWithWidth(base, w))
         lp.ed.afterWrite()
     }
-    // ---- a shadow: the surface's, at the reach ----
     readonly property string shadowNode: !ThemeEdit.role.length || lp.ed.reach.everything || ThemeEdit.part === "ink" ? ""
         : lp.ed.node
     readonly property bool shadowed: lp.shadowNode.length > 0 && E.SHADOWED.indexOf(Reach.baseNode(lp.shadowNode)) >= 0
     readonly property var shadowValue: lp.shadowed ? Reach.value(ThemeBackend, lp.shadowNode, lp.ed.reach, "shadow", lp.ed.chain) : ({})
     function writeShadow(e) {
         const r = lp.ed.reach, sel = Reach.selectorFor(lp.shadowNode, r, "shadow")
-        // Reset drops the edit at this reach: the theme's own shadow comes back
         if (e === undefined) ThemeBackend.discardRoles([String(lp.shadowValue.key)], false)
         else ThemeBackend.setNode(sel, r.scope, "shadow", e)
         lp.ed.afterWrite()
     }
 
-    // ---- an ink's effect: a field of its entry at the reach ----
     readonly property var inkRow: lp.partRows.find(r => r.part === "ink") || null
     readonly property var inkValue: lp.inkRow ? lp.valueOf(lp.inkRow) : ({})
     function entryOf(v) { return v.refs !== undefined && v.refs !== null ? v.refs : v.entry !== undefined ? v.entry : null }
     readonly property var inkEffect: {
         const e = lp.entryOf(lp.inkValue)
-        // every field filled: an entry may set only its kind
         if (e !== null && typeof e === "object" && e.effect && typeof e.effect === "object") return Theme.effectOf(e)
         return lp.inkRow ? (Theme.inkRole(ThemeEdit.role).effect || ({ kind: "off" })) : ({ kind: "off" })
     }
@@ -193,16 +169,13 @@ Flickable {
         ep.openFor(ThemeEdit.role, (e) => { ThemeBackend.setNode(sel, r.scope, "", withEff(e)); lp.ed.afterWrite() },
                    (e) => ThemeBackend.previewNode(sel, r.scope, "", -1, withEff(e), lp.ed.chain),
                    (entry, cb, live) => lp.ed.picker.open(entry, ({ commit: cb, preview: live, adaptive: true, tints: true })))
-        // the effect at this reach, not the role's own
         ep.original = Object.assign({}, lp.inkEffect)
         ep.eff = Object.assign({}, lp.inkEffect)
     }
-    // ---- words' own opacity: their ink's alpha at the reach ----
     readonly property real inkAlpha: {
         const c = lp.inkValue.colour
         return c && c.length ? Qt.color(c).a : 1
     }
-    // a tinted ink keeps its tint: its alpha over the tint's goes in the ref; else the colour's alpha
     function setInkAlpha(v) {
         const row = lp.inkRow
         if (!row) return
@@ -223,7 +196,6 @@ Flickable {
             })
         }
     }
-    // ---- the picked element's colours: a row picks that role there ----
     readonly property var colourRows: !lp.ed.reach.everything && ThemeEdit.part !== "ink" && E.byId(lp.ed.elementId) ? E.byId(lp.ed.elementId).roles || [] : []
     function pickColour(row) {
         const el = ThemeEdit.item ? PickJs.elementItem(ThemeEdit.item) : null
@@ -231,16 +203,13 @@ Flickable {
         ThemeEdit.pickRole(row.r, el, ThemeEdit.window, row.part)
         if (!el) ThemeEdit.element = id
     }
-    // a row's colour: its edge's for an edge row (none set, none drawn), else the role's own
     function swatchOf(row) {
         const dep = ThemeBackend.revision, r = row.r
         if (row.part === "edge") { const k = Theme.edgeKey(r, null); return k.length ? Theme.roleColour(k) : "transparent" }
         return Theme.tree.type[r] === "ink" ? Theme.inkColour(r) : Theme.roleColour(r)
     }
-    // a Find choice's row: scrolled to and marked
     Connections { target: ThemeEdit; function onRevealGenChanged() { if (lp.visible) ThemeEdit.flash(W.reveal(lp, ThemeEdit.reveal)) } }
 
-    // a container crumb: that container's own ground becomes the pick
     function pickContainer(depth) { ThemeEdit.pickContainerAt(depth) }
 
     Column {
@@ -261,7 +230,6 @@ Flickable {
                     label: k, act: () => { if (lp.ed.openSample) lp.ed.openSample(k) } })))
             }
         }
-        // where the picked thing sits; a container crumb picks that container
         ARow {
             objectName: "rowWhere"
             label: "Where"
@@ -278,7 +246,7 @@ Flickable {
                     InkText {
                         required property var modelData
                         required property int index
-                        text: modelData + (index === 0 ? "" : " ›")
+                        text: modelData + (index === 0 ? "" : " " + Theme.mark("forward"))
                         ink: index === 0 ? "text" : crumbMa.containsMouse ? "highlight" : "textDim"
                         font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
                         MouseArea {
@@ -302,7 +270,7 @@ Flickable {
                 id: reachBtn
                 objectName: "editorReach"
                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                width: Theme.ctl(24); height: Theme.sp(22); pad: 0; label: Theme.mark("caret"); fontSize: 10
+                width: Theme.ctl(24); height: Theme.sp(22); pad: 0; label: Theme.mark("caret"); glyph: Theme.markOwn("caret") ? "" : "down"; fontSize: 10
                 onClicked: lp.ed.openAt(reachBtn, lp.ed.reaches.map((r, i) => ({ label: r.label, check: i === ThemeEdit.reachIndex,
                                                                                 rule: r.everything && (i === 0 || !lp.ed.reaches[i - 1].everything),
                                                                                 act: () => ThemeEdit.reachIndex = i })))
@@ -317,12 +285,11 @@ Flickable {
             PushButton {
                 id: stateBtn
                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                width: Theme.ctl(24); height: Theme.sp(22); pad: 0; label: Theme.mark("caret"); fontSize: 10
+                width: Theme.ctl(24); height: Theme.sp(22); pad: 0; label: Theme.mark("caret"); glyph: Theme.markOwn("caret") ? "" : "down"; fontSize: 10
                 onClicked: lp.ed.openAt(stateBtn, lp.kindStates.map(s => ({ label: lp.stateLabel(s), check: s === ThemeEdit.stateName,
                                                                        act: () => ThemeEdit.stateName = s })))
             }
         }
-        // a stack's look and a key's inks, from the bar's arranger
         ArrangerLookRows { width: body.width; arranger: lp.ed ? lp.ed.arranger : null }
         Rule { role: "divider"; width: parent.width; height: Theme.hairline; visible: lp.partRows.length > 0 }
 
@@ -339,7 +306,6 @@ Flickable {
                 readonly property var ref: tinted >= 0 ? v.slots[tinted].ref : ({})
                 readonly property string fromText: v.from.length ? Reach.fromLabel(v.from, lp.ed.names)
                                                  : modelData.part === "edge" ? "component" : "default"
-                // the ink's contrast over the face it sits on
                 readonly property string ratio: {
                     if (modelData.part !== "ink" || !shown.length || !ThemeEdit.surfaceItem) return ""
                     const r = Reach.contrast(Qt.color(shown), ThemeEdit.surfaceItem.color)
@@ -352,7 +318,6 @@ Flickable {
                     value: !pr.v.colour.length ? ""
                            : (pr.tinted >= 0 ? lp.tintName(pr.ref.id) : pr.v.colour)
                              + (pr.ratio.length ? " · " + pr.ratio : "")
-                    // an ink below 4.5:1 over its face reads in danger
                     valueInk: pr.ratio.length && parseFloat(pr.ratio) < 4.5 ? "danger" : "textDim"
                     controlWidth: Theme.sp(190)
                     onHoveredChanged: lp.outlineRow(pr.modelData, hovered)
@@ -397,7 +362,7 @@ Flickable {
             PushButton {
                 objectName: "editorEffect"
                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                width: Theme.ctl(24); height: Theme.sp(22); pad: 0; label: Theme.mark("caret"); fontSize: 10
+                width: Theme.ctl(24); height: Theme.sp(22); pad: 0; label: Theme.mark("caret"); glyph: Theme.markOwn("caret") ? "" : "down"; fontSize: 10
                 onClicked: lp.editEffect()
             }
         }
@@ -446,11 +411,8 @@ Flickable {
             visible: ThemeEdit.role.length > 0 && ThemeEdit.surfaceRole.length > 0 && opRow.opKey.length > 0
             readonly property string opRole: ThemeEdit.surfaceRole
             readonly property string opScope: lp.ed.reach.scope
-            // what the slider writes: the role, or the role in the reach's scope
             readonly property string opKey: Reach.opacityKey(opRow.opRole, ThemeEdit.part, lp.ed.reach)
-            // the authored value, before Amount and Transparency effects: what the slider writes
             readonly property var authored: (ThemeBackend.authoredSettings, ThemeBackend.authoredSetting("opacity") || ({}))
-            // at the reach: its scope's or the nearest out, else the role's
             readonly property real op: {
                 const a = opRow.authored, chain = lp.ed.chain
                 for (let i = opRow.opScope.length ? chain.indexOf(opRow.opScope) : -1; i >= 0 && i < chain.length; ++i) {
@@ -476,7 +438,6 @@ Flickable {
             }
         }
 
-        // the picked element's colours
         Rule { role: "divider"; width: parent.width; height: Theme.hairline; visible: lp.colourRows.length > 0 }
         ARow {
             objectName: "colourRows"
@@ -507,7 +468,6 @@ Flickable {
             }
         }
 
-        // the window ground's bottom layer: the background and its own knobs
         Repeater {
             model: !lp.ed.reach.everything && ThemeEdit.role === "window" ? E.BACKGROUND_ROWS : []
             KeyRow {
@@ -519,9 +479,7 @@ Flickable {
                 hostWindow: lp.ed
             }
         }
-        // the element's own settings rows; its layout is Layout's
         Repeater {
-            // words: only their type
             model: !lp.ed.reach.everything && E.byId(lp.ed.elementId)
                    ? E.byId(lp.ed.elementId).keys.filter(k => k.kind !== "layout" && (ThemeEdit.part !== "ink" || k.k === "typeRamp" || k.k === "textCase")) : []
             KeyRow {
@@ -557,7 +515,6 @@ Flickable {
             hostWindow: lp.ed
             picker: lp.ed.picker
         }
-        // a picked glyph: its own rows under its colours; the Glyphs panel holds the whole set
         Rule { role: "divider"; width: parent.width; height: Theme.hairline; visible: glyphLink.visible }
         ARow {
             id: glyphLink
@@ -582,7 +539,6 @@ Flickable {
             tag: "editor-glyph-import-look"
         }
 
-        // the scope's tints, when Everything is chosen
         Rule { role: "divider"; width: parent.width; height: Theme.hairline; visible: lp.ed.reach.everything }
         TintRows {
             width: body.width

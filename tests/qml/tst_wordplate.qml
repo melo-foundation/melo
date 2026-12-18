@@ -4,10 +4,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// wordHover "invert": a word's plate comes up under the pointer with the word in the ground's colour,
-// and when the plate goes (hover leaves, theme changes, plate retargets/destroys, or danger/override
-// toggles) the word keeps its own ink binding and never gets stuck at the ground's colour.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner -import tests/qml/stubs -input tests/qml/tst_wordplate.qml
 Item {
     id: root
     width: 400; height: 200
@@ -64,7 +60,6 @@ Item {
                 plate.on = false; wait(10)
                 compare(word.color.toString(), own, "the plate gone, pass " + i)
             }
-            // and it still follows its ink
             word.ink = "textDim"; wait(10)
             compare(word.color.toString(), word.resolved.toString())
         }
@@ -83,7 +78,6 @@ Item {
             tab.hover = true; wait(10)
             compare(txt.color.toString(), "#161616", "inverted while hovered")
 
-            // Switch to a non-invert button theme while still hovered
             Theme.p.window = "#1c1c1c"
             Theme.p.textDim = "#70965d"
             Theme.p.textDimOnButton = "#70965d"
@@ -135,7 +129,6 @@ Item {
             mouseMove(linkBtn, linkBtn.width / 2, linkBtn.height / 2); wait(10)
             compare(lbl.color.toString(), "#161616", "inverted under hover")
 
-            // Toggle danger on while hovered, leave hover, then toggle danger off
             linkBtn.danger = true; wait(10)
             compare(lbl.color.toString(), "#161616", "danger link still inverts under hover")
             mouseMove(root, 1, 1); wait(10)
@@ -212,7 +205,6 @@ Item {
             for (const c of overlayCtl.children) if (c.objectName === "overlayControlsPlate") ctlPlate = c
             verify(modePlate !== null && ctlPlate !== null)
 
-            // Plate theme with bare toggles and bare transport glyphs: both plates show
             Theme.ts.npText = "plate"
             Theme.ts.toggles = "bracket"
             Theme.ts.transportButtons = "bare"
@@ -220,14 +212,12 @@ Item {
             verify(modePlate.visible, "mode toggle shows backing plate for bare toggles")
             verify(ctlPlate.visible, "overlay controls show backing plate for bare transport")
 
-            // Framed toggles/buttons carry their own faces, so plates stay off
             Theme.ts.toggles = "segment"
             Theme.ts.transportButtons = "button"
             Theme.tsChanged(); wait(20)
             verify(!modePlate.visible, "segment toggle has its own track, no extra plate")
             verify(!ctlPlate.visible, "framed transport buttons have their own faces, no extra plate")
 
-            // Non-plate themes show neither plate even for bare controls
             Theme.ts.npText = "plain"
             Theme.ts.toggles = "bracket"
             Theme.ts.transportButtons = "bare"

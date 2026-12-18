@@ -1,9 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, rmSync, writeFileSync } from "fs";
+import { rmSync, writeFileSync } from "fs";
 import { join } from "path";
-import { tmpdir } from "os";
 
-// What tagging writes goes through the database store: each write sends its rows as a delta and survives a reopen.
 vi.mock("./file-tags", async (orig) => ({
   ...(await orig<typeof import("./file-tags")>()),
   writeFileTags: vi.fn(async (file: string) => { const out = file.replace(/\.webm$/, ".opus"); writeFileSync(out, "t"); return out; }),
@@ -12,8 +10,8 @@ vi.mock("./file-tags", async (orig) => ({
 
 import { setEnv } from "./env";
 import * as lib from "./library";
-import { enrichTrack } from "./tagging";
 import type { LibraryDelta } from "./library";
+import { tempDir } from "./test-temp";
 
 let dir = "";
 let got: LibraryDelta[] = [];
@@ -25,7 +23,7 @@ const names = { original: { artist: "きくお", cleanTitle: "愛して", album:
                 app: { artist: "KIKUO", cleanTitle: "Love me", album: "Kikuo Miku 3" } };
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "melo-libtag-"));
+  dir = tempDir("melo-libtag-");
   setEnv({ dataDir: dir, musicDir: dir, ytdlpPath: "", osPrefersDark: false, appVersion: "test" });
   lib.onLibraryDelta((d) => got.push(JSON.parse(JSON.stringify(d))));
   open();
@@ -63,7 +61,9 @@ describe("tagging writes in the database store", () => {
       lib.updateTrackMetadata(id, { artist: "きくお", cleanTitle: "愛して", album: "きくおミク3", source: "ytmusic", names });
     lib.flushDelta();
     got = [];
-    expect(lib.applyNameScript("app")).toBe(2);
+    lib.__setNamesSettingsForTest(() => ({ list: ["app", "original", "latin"], appLang: "en" }));
+    expect(lib.applyNames()).toBe(2);
+    lib.__setNamesSettingsForTest(null);
     lib.flushDelta();
     expect(got).toHaveLength(1);
     expect(got[0].tracks.upsert.map((t) => t.metadata?.artist)).toEqual(["KIKUO", "KIKUO"]);
@@ -91,39 +91,18 @@ describe("tagging writes in the database store", () => {
   });
 });
 
-describe("auto-tag over stored tags", () => {
-  const realFetch = globalThis.fetch;
-  const S = { lastfmApiKey: "", tagYoutubeMusic: false, tagLastfm: false, tagMusicBrainz: false, tagDeezer: true };
-  afterEach(() => { globalThis.fetch = realFetch; vi.restoreAllMocks(); });
-  beforeEach(() => {
-    vi.spyOn(console, "log").mockImplementation(() => {});
-    lib.addTrack({ id: "ccccccccccc", title: "Nirvana - Smells Like Teen Spirit", channel: "My Music Harbourage", duration: 301, thumbnail: "" });
-  });
-
-  it("a Save during a pending lookup survives its answer", async () => {
-    let answer!: () => void;
-    const answered = new Promise<void>((r) => { answer = r; });
-    globalThis.fetch = (async (u: any) => {
-      if (!String(u).includes("deezer.com/search")) return new Response("img", { status: 200 });
-      await answered;
-      return new Response(JSON.stringify({ data: [{ title: "Smells Like Teen Spirit", artist: { name: "Nirvana" }, duration: 301,
-                                                     album: { title: "Nevermind", cover_xl: "https://x/n.jpg" } }] }), { status: 200 });
-    }) as any;
-    const run = enrichTrack(row("ccccccccccc"), "api", S);
-    await new Promise((r) => setTimeout(r, 50));
-    lib.updateTrackMetadata("ccccccccccc", { source: "manual", cleanTitle: "Teen Spirit", artist: "Nirvana" });
-    answer();
-    await run;
-    expect(row("ccccccccccc").metadata).toEqual({ source: "manual", cleanTitle: "Teen Spirit", artist: "Nirvana" });
-  });
-
-  it("a miss after a hit keeps album, year and art", async () => {
-    globalThis.fetch = (async () => new Response(JSON.stringify({ data: [] }), { status: 200 })) as any;
-    lib.updateTrackMetadata("ccccccccccc", { artist: "Nirvana", cleanTitle: "Smells Like Teen Spirit", album: "Nevermind", year: 1991,
-                                             albumArt: "https://x/nevermind.jpg", albumArtFile: "ccccccccccc.jpg",
-                                             source: "musicbrainz", confidence: 0.95, tagInput: "an older chain" });
-    expect(await enrichTrack(row("ccccccccccc"), "api", S)).toBe(false);
-    expect(row("ccccccccccc").metadata).toMatchObject({ album: "Nevermind", year: 1991, albumArtFile: "ccccccccccc.jpg",
-                                                        source: "musicbrainz", tagInput: expect.not.stringMatching("an older chain") });
+describe("a tag write is a patch", () => {
+  it("keeps the fields it does not name, and drops one it names as null", () => {
+    lib.updateTrackMetadata("aaaaaaaaaaa", { artist: "Band", cleanTitle: "Song", album: "LP", year: 2001, albumArtFile: "a.jpg",
+                                             trackNumber: 3, source: "musicbrainz" });
+    lib.updateTrackMetadata("aaaaaaaaaaa", { cleanTitle: "Song (Edit)" });
+    expect(row("aaaaaaaaaaa").metadata).toEqual({ artist: "Band", cleanTitle: "Song (Edit)", album: "LP", year: 2001,
+                                                  albumArtFile: "a.jpg", trackNumber: 3, source: "musicbrainz" });
+    lib.updateTrackMetadata("aaaaaaaaaaa", { year: null });
+    open();
+    expect(row("aaaaaaaaaaa").metadata).not.toHaveProperty("year");
+    expect(row("aaaaaaaaaaa").metadata?.album).toBe("LP");
+    lib.updateTrackMetadata("aaaaaaaaaaa", null);
+    expect(row("aaaaaaaaaaa").metadata).toBeUndefined();
   });
 });

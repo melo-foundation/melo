@@ -8,16 +8,8 @@
 #include <QFileInfo>
 #include <QStringList>
 
-// Qt names a QML cache file after the source's path, and an AppImage mounts at
-// a new /tmp/.mount_* each run, which would recompile all of melo's QML on each
-// start (2.3 s). So the QML is copied once per build to a fixed path; copied,
-// because a mount goes away with its melo while another may still load from it.
-
-// touched on each use; a copy untouched for 30 days is removed
 inline constexpr char kStableQmlStamp[] = ".used";
 
-// The build, from each file's path, size and time: an AppImage's files carry
-// its build time, so two builds of one version still differ.
 inline QString stableQmlKey(const QString& src) {
     QStringList lines;
     const QDir base(src);
@@ -48,14 +40,10 @@ inline void pruneStableQml(const QString& root, const QString& keep) {
     }
 }
 
-// The copy of src under root for this build, made if missing; src itself when
-// the copy cannot be made.
 inline QString stableQmlDir(const QString& src, const QString& root) {
     const QString key = stableQmlKey(src);
     const QString dest = root + '/' + key;
     if (!QFileInfo::exists(dest + "/Main.qml")) {
-        // built beside and renamed into place, so a second melo starting now
-        // never loads a half-copied tree
         const QString tmp = dest + ".part-" + QString::number(QCoreApplication::applicationPid());
         QDir(tmp).removeRecursively();
         bool ok = QDir().mkpath(tmp);
@@ -68,7 +56,7 @@ inline QString stableQmlDir(const QString& src, const QString& root) {
         }
         if (!ok || !QDir().rename(tmp, dest)) {
             QDir(tmp).removeRecursively();
-            if (!QFileInfo::exists(dest + "/Main.qml")) return src;   // lost a race: dest is the winner's
+            if (!QFileInfo::exists(dest + "/Main.qml")) return src;
         }
     }
     touchStableQml(dest);

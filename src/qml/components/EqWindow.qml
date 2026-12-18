@@ -2,24 +2,15 @@ import QtQuick
 import ".."
 import "appearance"
 
-// Equalizer window: EQ toggle, preset select and Reset, then a Catmull-Rom curve
-// through 10 draggable band nodes (drag sets dB, double-click resets a band).
-// State is ui.eqConfig {bands[10], enabled, preset}; user edits apply live and
-// persist. Plugins share the engine through MeloUi.eq, so this also refreshes
-// from Player.eqBands() on Player.eqChanged, without persisting. The preamp is
-// plugin-only; applyEqConfig leaves it alone.
 Window {
     id: win
-    PickHost { }   // the appearance editor picks in this window
-    Component.onCompleted: contentItem.objectName = "scope:eq"   // Theme.scopeName
-    // A rounded corner is at most half its rectangle's height, so the title bar
-    // draws less than the window radius when it is short; the ground and the
-    // border above it follow what it draws, or the bar pokes past their curve
+    PickHost { }
+    Component.onCompleted: {
+        contentItem.objectName = "scope:eq"
+        if (typeof WindowCtl !== "undefined") WindowCtl.setNoEdgeTiling(win, true)
+    }
     readonly property real topCornerRadius: framed && !Theme.borderTitle ? Theme.windowRadius
         : Math.min(Theme.windowRadius, Theme.titleBarH / 2)
-    // What the window's shape eats into each edge (WindowShapeItem.intrusion): the
-    // title bar's ends and the body under it, so a cut deeper than the frame does not
-    // take the words and controls drawn there.
     property real shapeCutTitleL: 0
     readonly property real cutTitleL: shaped ? Math.max(frL, shapeCutTitleL) : frL
     property real shapeCutTitleR: 0
@@ -28,17 +19,13 @@ Window {
     readonly property real cutBodyL: shaped ? Math.max(frL, shapeCutBodyL) : frL
     property real shapeCutBodyR: 0
     readonly property real cutBodyR: shaped ? Math.max(frR, shapeCutBodyR) : frR
-    // a surface fills a shaped window and the shape cuts it; what sits on it
-    // starts inside the deeper of the frame and the cut
     readonly property bool shaped: shapeLoader.item && shapeLoader.item.active && shapeLoader.item.hasShape
-    // the shape's own cuts; the frame joins by binding, as a handler writing a cut is a binding loop
     function readCuts() {
         if (!shaped) return
         const sh = shapeLoader.item
         const titleH = Theme.titleBarH
         shapeCutTitleL = sh.intrusion("left", 0, titleH)
         shapeCutTitleR = sh.intrusion("right", 0, titleH)
-        // above the bottom corners: a rounded corner is the shape's to clip, not a side to clear
         const bodyEnd = Math.max(titleH, height - Theme.windowRadiusBottom)
         shapeCutBodyL = sh.intrusion("left", titleH, bodyEnd)
         shapeCutBodyR = sh.intrusion("right", titleH, bodyEnd)
@@ -51,8 +38,6 @@ Window {
     readonly property real frR: frameOff ? 0 : Theme.borderRight
     readonly property real frB: frameOff ? 0 : Theme.borderBottom
     readonly property bool framed: frL > 0 || frT > 0 || frR > 0 || frB > 0
-    // a frame with no title in it draws all its bands at the top, deeper than a thin top side
-    // (10 px of bands over a 4 px top, say): what it frames starts below them
     readonly property real frTop: frameOff || Theme.borderTitle ? frT : Theme.frameTopUntitled(frT)
     readonly property real titleGap: Theme.borderTitle ? frT : 0
     readonly property real titleCap: framed && !Theme.borderTitle ? Math.max(0, Theme.windowRadius - Math.max(frL, frT)) : Theme.windowRadius
@@ -64,7 +49,7 @@ Window {
     visible: false
     color: "transparent"
     title: "melo equalizer"
-    flags: Qt.Dialog | Qt.FramelessWindowHint   // a child window: above its parent, no taskbar entry
+    flags: Qt.Dialog | Qt.FramelessWindowHint
 
     property var bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     property bool eqEnabled: true
@@ -97,8 +82,6 @@ Window {
             eqEnabled = eq.enabled === true
             preset = eq.preset || "custom"
         }
-        // ...then let the engine correct it: a plugin may have moved the curve
-        // while this window was closed, and the engine is the live truth.
         refreshFromEngine()
         applyGlass()
         visible = true
@@ -112,7 +95,6 @@ Window {
         WindowCtl.setBlurBehind(win, on)
     }
 
-    // persist + apply to the engine
     function commit() {
         Settings.uiSet("eqConfig", { bands: bands, enabled: eqEnabled, preset: preset })
         Player.applyEqConfig({ bands: bands, enabled: eqEnabled })
@@ -120,33 +102,23 @@ Window {
     }
     function setBand(i, db) {
         const b = bands.slice()
-        b[i] = Math.round(db * 2) / 2   // 0.5 dB steps
+        b[i] = Math.round(db * 2) / 2
         bands = b
         preset = "custom"
-        if (eqEnabled) Player.setEqBand(i, b[i])   // live while dragging
+        if (eqEnabled) Player.setEqBand(i, b[i])
         canvas.repaint()
     }
 
-    // Plugins also write the engine through MeloUi.eq, so pull the curve back whenever
-    // the engine's copy moves. Never persists: eqConfig is the user's preset and only
-    // their own edits (commit) may rewrite it.
     function refreshFromEngine() {
-        // With the EQ off the engine holds flat while this window greys out the user's
-        // curve; pulling would erase it. A plugin's changes while off are heard but not
-        // shown.
-        if (!eqEnabled || dragIdx >= 0) return   // mid-drag: the pointer wins
+        if (!eqEnabled || dragIdx >= 0) return
         const live = Player.eqBands()
         if (!live || live.length !== 10) return
-        // Compare against what the engine CAN hold. A hand-edited or
-        // legacy-imported eqConfig may carry a band outside -24..+12, which
-        // reads back clamped; a raw diff would call that "someone else moved
-        // it" and silently rename the user's saved preset to Custom.
         let differs = false
         for (let i = 0; i < 10; i++)
             if (live[i] !== Math.max(-24, Math.min(12, bands[i]))) { differs = true; break }
-        if (!differs) return   // our own commit echoing back; keep the preset name
+        if (!differs) return
         bands = live.slice()
-        preset = "custom"      // someone else moved it: it is no longer that preset
+        preset = "custom"
         canvas.repaint()
     }
 
@@ -159,11 +131,10 @@ Window {
         anchors.fill: parent
         role: "window"
         radius: Theme.windowRadius
-        // the top corners as the title bar draws them: no more than half its height
         topLeftRadius: win.topCornerRadius; topRightRadius: win.topCornerRadius
         bottomLeftRadius: Theme.windowRadiusBottom; bottomRightRadius: Theme.windowRadiusBottom
     }
-    Surface {   // the page below the title bar, as the main window's below its header
+    Surface {
         readonly property string themeScope: "eq.page"
         readonly property string themeLabel: "Page"
         anchors.fill: parent
@@ -177,7 +148,7 @@ Window {
         bottomRightRadius: Math.max(0, Theme.windowRadiusBottom - Math.max(win.frR, win.frB))
         visible: Theme.hasPage
     }
-    Loader {   // the window's shape (WindowMask)
+    Loader {
         id: shapeLoader
         parent: win.contentItem
         anchors.fill: parent
@@ -187,12 +158,11 @@ Window {
         onLoaded: {
             item.shapeApplied.connect(win.readCuts)
             item.spec = Qt.binding(() => Theme.panelShapeFor(win.topCornerRadius, Theme.windowRadiusBottom))
-            // a maximised window is the screen's shape
             item.active = Qt.binding(() => item.spec !== null && win.visibility !== Window.Maximized
                                            && win.visibility !== Window.FullScreen)
         }
     }
-    WindowBorder {   // the window frame and border; with the title in it, round the title too
+    WindowBorder {
         anchors.fill: parent
         borderLeft: win.frL; borderTop: win.frT; borderRight: win.frR; borderBottom: win.frB
         titleHeight: Theme.borderTitle && !win.frameOff ? titleBar.height : 0
@@ -205,7 +175,6 @@ Window {
         visible: win.framed || (!win.frameOff && Theme.frameDepth > 0)
         z: 1000
     }
-    // the title band outlined in its words' colour; its rule is the heading's, at the bar's foot
     TitleOutline {
         anchors.fill: parent
         z: 1000
@@ -214,7 +183,7 @@ Window {
         bandH: Theme.titleBarH; ruleH: Theme.gridRule
     }
 
-    Surface {   // title bar
+    Surface {
         id: titleBar
         readonly property string themeScope: "eq.titleBar"
         readonly property bool titleBand: true
@@ -234,7 +203,6 @@ Window {
             anchors.fill: parent
             scopeName: "eq.heading"; label: "Window heading"
             centreOffset: (Theme.inset("title", "top") - Theme.inset("title", "bottom")) / 2
-            // on the window's text axis when the theme sets one, its first ink there, as the page title's
             leftMargin: (Theme.textAxis > 0 ? Theme.textAxis - inkLead : Theme.inset("title", "left")) + win.cutTitleL - (Theme.borderTitle ? 0 : win.frL)
             room: eqClose.x - leftMargin
             ruleBelow: true
@@ -243,19 +211,16 @@ Window {
         CloseKey {
             id: eqClose
             themeScope: "eq.close"
-            // under headerGrid a cell butting the frame
             anchors.rightMargin: (Theme.headerGrid ? 0 : Theme.inset("title", "right")) + win.cutTitleR - (Theme.borderTitle ? 0 : win.frR)
             onClicked: win.visible = false
         }
     }
 
-    // preset row: [x] EQ | preset select | Reset
     Item {
         id: presetRow
         anchors.top: titleBar.bottom
         anchors.left: parent.left
         anchors.right: parent.right
-        // the tool-window inset, as the picker's and the shelf's body
         anchors.leftMargin: Theme.inset("tool", "left") + win.cutBodyL
         anchors.rightMargin: Theme.inset("tool", "right") + win.cutBodyR
         anchors.topMargin: Theme.inset("tool", "top") + win.titleGap
@@ -266,7 +231,7 @@ Window {
             readonly property string themeLabel: "EQ on"
             spacing: Theme.gap(10)
             anchors.verticalCenter: parent.verticalCenter
-            Surface {   // EQ enable checkbox
+            Surface {
                 width: Theme.ctl(16); height: Theme.ctl(16); radius: Theme.radii.small
                 anchors.verticalCenter: parent.verticalCenter
                 role: win.eqEnabled ? "accent" : "button"
@@ -288,7 +253,7 @@ Window {
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             spacing: Theme.gap(6)
-            SelectHead {   // preset select
+            SelectHead {
                 id: presetMa
                 readonly property string themeScope: "eq.preset"
                 readonly property string themeLabel: "Preset"
@@ -305,7 +270,7 @@ Window {
                     eqMenu.openAt(win, p.x, p.y, opts, presetMa)
                 }
             }
-            PushButton {   // reset
+            PushButton {
                 readonly property string themeScope: "eq.reset"
                 readonly property string themeLabel: "Reset"
                 label: "Reset"
@@ -316,11 +281,6 @@ Window {
         }
     }
 
-    // ---------- the curve canvas ----------
-    // Grid and labels are flat. The curve, its fill and the nodes use the graph key
-    // like a glyph: painted white on a layer-only canvas whose coverage the key's fill
-    // reads; a plain colour paints the canvas directly. The tooltip is a Surface on
-    // the same key.
     Item {
         id: canvas
         anchors.top: presetRow.bottom
@@ -374,7 +334,6 @@ Window {
             if (cover.item) cover.item.requestPaint()
         }
 
-        // everything the accent draws, in one colour: the mask is this in white
         function drawCurve(ctx, col, w, h) {
             ctx.clearRect(0, 0, w, h)
             const zeroY = dbToY(0)
@@ -383,20 +342,17 @@ Window {
                          [w - padR, dbToY(win.bands[9] || 0)]]
             const curve = catmullRom(all, 20)
             ctx.fillStyle = col; ctx.strokeStyle = col
-            // fill under the curve
             ctx.globalAlpha = 0.12
             ctx.beginPath()
             ctx.moveTo(curve[0][0], zeroY)
             for (const p of curve) ctx.lineTo(p[0], p[1])
             ctx.lineTo(curve[curve.length-1][0], zeroY)
             ctx.closePath(); ctx.fill()
-            // the curve
             ctx.globalAlpha = 1
             ctx.beginPath()
             ctx.moveTo(curve[0][0], curve[0][1])
             for (let i = 1; i < curve.length; i++) ctx.lineTo(curve[i][0], curve[i][1])
             ctx.lineWidth = 2; ctx.stroke()
-            // the nodes
             for (let i = 0; i < cps.length; i++) {
                 const hot = win.hoverIdx === i || win.dragIdx === i
                 const rad = hot ? 7 : 5
@@ -418,7 +374,6 @@ Window {
                 const ctx = getContext("2d")
                 ctx.clearRect(0, 0, width, height)
                 ctx.strokeStyle = String(Theme.border)
-                // the zero line is the same hairline, twice as wide
                 for (const db of [-12, -6, 0, 6, 12]) {
                     const y = canvas.dbToY(db)
                     ctx.lineWidth = db === 0 ? 2 : 1
@@ -466,7 +421,6 @@ Window {
                 onHeightChanged: requestPaint()
                 onPaint: canvas.drawCurve(getContext("2d"), String(Theme.graph), width, height)
             }
-            // the twin: built whole so the layer exists before the fill binds
             Loader {
                 id: cover
                 anchors.fill: parent
@@ -512,7 +466,7 @@ Window {
             }
         }
 
-        Surface {   // the tooltip over the hot node
+        Surface {
             readonly property string themeScope: "eq.value"
             readonly property string themeLabel: "Band value"
             readonly property int i: win.dragIdx >= 0 ? win.dragIdx : win.hoverIdx
@@ -542,7 +496,7 @@ Window {
                 for (let i = 0; i < 10; i++) {
                     const dx = mx - canvas.freqToX(win.freqValues[i])
                     const dy = my - canvas.dbToY(win.bands[i] || 0)
-                    if (dx * dx + dy * dy <= 144) return i   // 12px hit radius
+                    if (dx * dx + dy * dy <= 144) return i
                 }
                 return -1
             }
@@ -575,6 +529,5 @@ Window {
         function onThemeChanged() { canvas.repaint(); if (win.visible) win.applyGlass() }
     }
 
-    // only while this window has the keys: Qt counts every window of a transient family active
     Shortcut { sequence: "Escape"; enabled: win.contentItem.focus; onActivated: win.visible = false }
 }

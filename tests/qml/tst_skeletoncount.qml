@@ -2,9 +2,6 @@ import QtQuick
 import QtTest
 import "../../src/qml/views"
 
-// A load seeds whole rows that fill the grid the view lays out.
-// 396x484 is the page inside the 400x650 default window, where the grid lays
-// out two columns.
 Item {
     id: rootItem
     width: 396; height: 484

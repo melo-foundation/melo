@@ -5,13 +5,9 @@ import "appearance"
 import "onboarding.js" as Onboarding
 import "appearance/presetrows.js" as Rows
 
-// First run's theme rows: the built-ins as tiles, then Mode, the colour
-// swatches and Transparency, picked through ThemeBackend as Appearance picks
-// them. Mode shows only on a theme with both kinds.
 Column {
     id: look
     property var backend: typeof ThemeBackend !== "undefined" ? ThemeBackend : null
-    // the Transparency list opens in it (a DropMenu)
     property var menu: null
     property real labelW: Theme.ctl(96)
     property real rowH: Theme.ctl(30)
@@ -29,9 +25,6 @@ Column {
     FontMetrics { id: labelFm; font { pixelSize: Theme.fs(12); family: Theme.fontFamily } }
     FontMetrics { id: valueFm; font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
     readonly property real swatchRowH: Math.max(rowH, Math.ceil(labelFm.height + Theme.gap(2) + valueFm.height))
-    // every row shown: the window keeps this height, so a theme with fewer rows
-    // leaves the room below them
-    // past what fits beside the label the swatches wrap into even lines, as in Settings
     readonly property real cellW: Theme.ctl(32) + Theme.gap(4)
     readonly property int room: Math.max(1, Math.floor((width - labelW - Theme.gap(8) + Theme.gap(4)) / cellW))
     function columnsFor(n) { return n > room ? Math.ceil(n / Math.ceil(n / room)) : 0 }
@@ -72,7 +65,6 @@ Column {
         height: look.rowH
         Label { anchors.verticalCenter: parent.verticalCenter; text: "Theme" }
     }
-    // in a fixed order: a pick marks its tile and moves none
     Item {
         id: tileRow
         width: look.width
@@ -146,7 +138,6 @@ Column {
             }
         }
     }
-    // segments, or a list past four presets; Custom under the name keeps the worn one marked
     Item {
         id: glassRow
         objectName: "presetRow:transparency"

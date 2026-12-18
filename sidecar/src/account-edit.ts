@@ -1,12 +1,3 @@
-// Edits to the signed-in account's playlists, on the main identity's YouTube.js
-// session. The account's last read list says what each playlist takes:
-// History nothing, a saved one only unsaving, Liked videos / Liked music a
-// like or its removal, Watch later and the account's own adding and removing.
-//
-// Only create goes through YouTube.js's PlaylistManager: in 18.3 its delete,
-// setName and removeFromLibrary send malformed requests, and addVideos drops
-// the answer's status. The rest go through session.actions with the bodies
-// YouTube's own clients send.
 import { VIDEO_ID, type Rating } from "./innertube";
 import { cachedAccountPlaylists, patchAccountPlaylists, type AccountPlaylist } from "./account-playlists";
 
@@ -16,12 +7,11 @@ export interface EditRequest {
   action: EditAction;
   playlistId?: string;
   videoId?: string;
-  setVideoId?: string;   // the row's own id in the playlist: removes that row, not every copy
+  setVideoId?: string;
   title?: string;
-  videoIds?: string[];   // create: the videos it starts with
+  videoIds?: string[];
 }
 
-/** The parts of a YouTube.js Innertube the edits use. */
 export interface PlaylistSession {
   playlist: {
     create(title: string, videoIds: string[], privacy?: "PUBLIC" | "PRIVATE" | "UNLISTED"): Promise<{ success: boolean; status_code: number; playlist_id?: string }>;
@@ -30,10 +20,11 @@ export interface PlaylistSession {
 }
 
 export interface EditDeps {
-  key: string;                                   // the identity, for its list
+  key: string;
   signedIn: () => Promise<boolean>;
   session: () => Promise<PlaylistSession>;
   rate: (videoId: string, rating: Rating) => Promise<void>;
+  liked: (videoId: string, rating: Rating) => void;
 }
 
 const LIKED = new Set(["LL", "LM"]);
@@ -41,7 +32,6 @@ const WATCH_LATER = "WL";
 
 function refuse(why: string): never { throw new Error(`refused: ${why}`); }
 
-/** What a playlist takes, by the account's list: none, rating, track edits, or all owner edits. */
 export function editsFor(id: string, entry: AccountPlaylist | undefined): Set<EditAction> {
   if (LIKED.has(id)) return new Set(["add", "remove"]);
   if (id === WATCH_LATER) return new Set(["add", "remove"]);
@@ -50,7 +40,6 @@ export function editsFor(id: string, entry: AccountPlaylist | undefined): Set<Ed
   return new Set(["add", "remove", "rename", "delete"]);
 }
 
-// an answer YouTube did not carry out is the call's error
 function checked(what: string, r: any): void {
   if (r?.success === false) throw new Error(`${what} ${r.status_code ?? "failed"}`);
   const st = r?.data?.status;
@@ -59,10 +48,8 @@ function checked(what: string, r: any): void {
 
 const recount = (p: AccountPlaylist, d: number): AccountPlaylist => p.count >= 0 ? { ...p, count: Math.max(0, p.count + d) } : p;
 const SPECIAL_HEAD = new Set(["WL", "LL", "FEhistory"]);
-// videos per create or edit_playlist call; an upload goes in steps of 50
 const ADD_CHUNK = 50;
 
-/** One edit; resolves once YouTube has taken it, else throws saying why. */
 export async function editAccountPlaylist(req: EditRequest, deps: EditDeps): Promise<{ ok: true; playlistId?: string; added?: number }> {
   if (!(await deps.signedIn().catch(() => false))) throw new Error("401: not signed in");
   const id = String(req.playlistId ?? "");
@@ -76,7 +63,6 @@ export async function editAccountPlaylist(req: EditRequest, deps: EditDeps): Pro
     if (!r?.playlist_id) throw new Error(`create ${r?.status_code ?? "failed"}`);
     const made: AccountPlaylist = { playlistId: r.playlist_id, title, thumbnail: ids[0] ? `https://i.ytimg.com/vi/${ids[0]}/hqdefault.jpg` : "",
                                     count: Math.min(ids.length, ADD_CHUNK), subtitle: "" };
-    // where YouTube lists it: after Watch later, Liked videos and History
     patchAccountPlaylists(deps.key, (list) => {
       let at = 0;
       while (at < list.length && SPECIAL_HEAD.has(list[at].playlistId)) at++;
@@ -101,7 +87,9 @@ export async function editAccountPlaylist(req: EditRequest, deps: EditDeps): Pro
     if (!VIDEO_ID.test(vid)) refuse("not a video id");
     const d = req.action === "add" ? 1 : -1;
     if (LIKED.has(id)) {
-      await deps.rate(vid, req.action === "add" ? "LIKE" : "INDIFFERENT");
+      const rating = req.action === "add" ? "LIKE" : "INDIFFERENT";
+      await deps.rate(vid, rating);
+      deps.liked(vid, rating);
     } else {
       const yt = await deps.session();
       const sv = String(req.setVideoId ?? "");

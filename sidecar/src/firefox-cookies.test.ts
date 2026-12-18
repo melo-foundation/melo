@@ -1,13 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { mkdtempSync, mkdirSync, utimesSync } from "fs";
-import { tmpdir } from "os";
+import { mkdirSync, utimesSync } from "fs";
 import { join } from "path";
 import { DatabaseSync } from "node:sqlite";
-import { readFirefoxYoutubeCookies, newestFirefoxCookieDb } from "./firefox-cookies";
+import { isYoutubeHost, newestFirefoxCookieDb, readFirefoxCookies, setCopyHookForTest } from "./firefox-cookies";
+import { tempDir } from "./test-temp";
 
 const now = Math.floor(Date.now() / 1000);
 
-// moz_cookies as Firefox 142+ writes it (schema 16: expiry in milliseconds)
 function makeDb(path: string, rows: [string, string, string, string, number][], version = 16): void {
   const db = new DatabaseSync(path);
   db.exec(`CREATE TABLE moz_cookies (id INTEGER PRIMARY KEY, originAttributes TEXT NOT NULL DEFAULT '',
@@ -17,9 +16,16 @@ function makeDb(path: string, rows: [string, string, string, string, number][], 
   db.close();
 }
 
+function makeDbRow(path: string, name: string, expiry: number): void {
+  const db = new DatabaseSync(path);
+  db.prepare("INSERT INTO moz_cookies (originAttributes, name, value, host, path, expiry, isSecure) VALUES ('', ?, 'v', '.youtube.com', '/', ?, 1)")
+    .run(name, expiry * 1000);
+  db.close();
+}
+
 describe("reading Firefox's YouTube cookies", () => {
   it("keeps youtube.com's own identity, not a container's or an embed's copy", () => {
-    const dir = mkdtempSync(join(tmpdir(), "melo-ff-"));
+    const dir = tempDir("melo-ff-");
     const db = join(dir, "cookies.sqlite");
     makeDb(db, [
       ["", "VISITOR_INFO1_LIVE", "mine", ".youtube.com", now + 86400],
@@ -29,18 +35,39 @@ describe("reading Firefox's YouTube cookies", () => {
       ["", "NID", "google", ".google.com", now + 86400],
       ["", "YSC", "music", "music.youtube.com", now + 86400],
     ]);
-    const got = readFirefoxYoutubeCookies(db, now);
+    const got = readFirefoxCookies(db, isYoutubeHost, now);
     expect(got.map((c) => `${c.name}=${c.value}`).sort()).toEqual(["VISITOR_INFO1_LIVE=mine", "YSC=music"]);
-    expect(got[0].expiry).toBeLessThan(now * 10);   // seconds, not milliseconds
+    expect(got[0].expiry).toBeLessThan(now * 10);
+  });
+  it("keeps the hosts it is asked for", () => {
+    const dir = tempDir("melo-ff-");
+    const db = join(dir, "cookies.sqlite");
+    makeDb(db, [["", "SID", "g", ".google.com", now + 86400], ["", "YSC", "y", ".youtube.com", now + 86400],
+                ["", "X", "n", ".notyoutube.com", now + 86400]]);
+    expect(readFirefoxCookies(db, (h) => h === ".google.com", now).map((c) => c.name)).toEqual(["SID"]);
+    expect(readFirefoxCookies(db, isYoutubeHost, now).map((c) => c.name)).toEqual(["YSC"]);
+  });
+  it("copies again when the file changed during the copy", () => {
+    const dir = tempDir("melo-ff-");
+    const db = join(dir, "cookies.sqlite");
+    makeDb(db, [["", "YSC", "y", ".youtube.com", now + 86400]]);
+    let copies = 0;
+    setCopyHookForTest(() => {
+      if (++copies === 1) makeDbRow(db, "SAPISID", now + 86400);
+    });
+    try {
+      expect(readFirefoxCookies(db, isYoutubeHost, now).map((c) => c.name).sort()).toEqual(["SAPISID", "YSC"]);
+      expect(copies).toBe(2);
+    } finally { setCopyHookForTest(null); }
   });
   it("reads a schema older than 16, whose expiry is in seconds", () => {
-    const dir = mkdtempSync(join(tmpdir(), "melo-ff-"));
+    const dir = tempDir("melo-ff-");
     const db = join(dir, "cookies.sqlite");
     makeDb(db, [["", "PREF", "f6=1", ".youtube.com", now + 86400]], 15);
-    expect(readFirefoxYoutubeCookies(db, now).map((c) => c.name)).toEqual(["PREF"]);
+    expect(readFirefoxCookies(db, isYoutubeHost, now).map((c) => c.name)).toEqual(["PREF"]);
   });
   it("picks the most recently written profile, as yt-dlp does", () => {
-    const root = mkdtempSync(join(tmpdir(), "melo-ff-"));
+    const root = tempDir("melo-ff-");
     for (const [p, age] of [["old.default", 9000], ["new.default-release", 10]] as const) {
       mkdirSync(join(root, p));
       makeDb(join(root, p, "cookies.sqlite"), []);

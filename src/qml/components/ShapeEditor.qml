@@ -2,13 +2,9 @@ import QtQuick
 import QtQuick.Shapes
 import ".."
 
-// The window shape, edited as drawn, with the four slice numbers as guides to
-// drag: what lies outside them keeps its size on resize, the middle stretches.
 Item {
     id: ed
-    // { path | image, box, slice, scale, fit } — see WindowShapeItem.h
     property var spec: ({})
-    // the edited spec, for the caller to store
     signal changed(var next)
 
     readonly property bool isImage: "image" in spec
@@ -43,7 +39,6 @@ Item {
         width: parent.width
         spacing: Theme.gap(8)
 
-        // ---- the shape, at the size of its own box ----
         Surface {
             id: frame
             width: parent.width
@@ -60,7 +55,7 @@ Item {
             readonly property real drawX: (width - drawW) / 2
             readonly property real drawY: (height - drawH) / 2
 
-            Image {   // an image shape is its own picture
+            Image {
                 id: img
                 x: frame.drawX; y: frame.drawY
                 width: frame.drawW; height: frame.drawH
@@ -68,7 +63,7 @@ Item {
                 fillMode: Image.Stretch
                 source: ed.isImage ? Theme.picture(String(ed.spec.image || ""), 1) : ""
             }
-            Shape {   // ...and a path shape is drawn
+            Shape {
                 x: frame.drawX; y: frame.drawY
                 width: frame.drawW; height: frame.drawH
                 visible: !ed.isImage
@@ -81,8 +76,6 @@ Item {
                     PathSvg { path: ed.isImage ? "" : String(ed.spec.path || "") }
                 }
             }
-            // What stretches, shaded: the middle band between the guides, on
-            // each axis. Everything outside them keeps its size.
             Rectangle {
                 x: frame.drawX + ed.slice[0] * frame.k
                 width: Math.max(0, frame.drawW - (ed.slice[0] + ed.slice[2]) * frame.k)
@@ -95,7 +88,6 @@ Item {
                 x: frame.drawX; width: frame.drawW
                 color: Theme.text; opacity: 0.12
             }
-            // ---- the fixed edges, as guides ----
             Repeater {
                 model: [{ i: 0, vertical: true }, { i: 2, vertical: true },
                         { i: 1, vertical: false }, { i: 3, vertical: false }]
@@ -104,7 +96,6 @@ Item {
                     required property var modelData
                     readonly property bool vertical: modelData.vertical
                     readonly property int side: modelData.i
-                    // left and top measure from the start, right and bottom from the end
                     readonly property bool fromEnd: side === 2 || side === 3
                     readonly property real at: {
                         const px = ed.slice[side] * frame.k
@@ -123,7 +114,7 @@ Item {
                         color: guide.lit ? Theme.accent : Theme.text
                         opacity: guide.lit ? 1 : 0.55
                     }
-                    Rectangle {   // the handle, at the guide's foot
+                    Rectangle {
                         anchors.horizontalCenter: guide.vertical ? parent.horizontalCenter : undefined
                         anchors.verticalCenter: guide.vertical ? undefined : parent.verticalCenter
                         x: guide.vertical ? (parent.width - width) / 2 : (guide.side === 3 ? parent.width - width : 0)
@@ -132,7 +123,7 @@ Item {
                         radius: width / 2
                         color: guide.lit ? Theme.accent : Theme.text
                     }
-                    InkText {   // ...and what it is set to, while it is moved
+                    InkText {
                         visible: guide.lit
                         x: guide.vertical ? parent.width + Theme.gap(2) : 0
                         y: guide.vertical ? 0 : parent.height + Theme.gap(2)
@@ -161,7 +152,6 @@ Item {
             }
         }
 
-        // ---- what the shape is made of ----
         Row {
             width: parent.width
             spacing: Theme.gap(6)
@@ -172,7 +162,7 @@ Item {
                                       : pathIn.forceActiveFocus()
             }
         }
-        InputField {   // the path itself, for a shape written by hand
+        InputField {
             textInput: pathIn
             restRole: "button"; focusRole: "button"
             width: parent.width

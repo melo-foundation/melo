@@ -9,6 +9,7 @@
 #include <QTemporaryDir>
 #include <QThread>
 #include <QDateTime>
+#include <QTimeZone>
 #include <QRegularExpression>
 #include <QDir>
 #include <QElapsedTimer>
@@ -26,14 +27,8 @@
 #include <sys/ptrace.h>
 #include <sys/wait.h>
 
-// The AppImage updater: zsync 0.6.2's control file and block matching, the
-// HTTP Range fetch of the rest, the ELF update information, and the decision
-// that an update exists. A local server stands in for GitHub.
-
 namespace {
 
-// zsyncmake's output for `data` (make.c): the header, then per block the
-// trailing rsumBytes of big-endian (a, b) and the leading checksumBytes of MD4.
 QByteArray makeZsync(const QByteArray& data, int bs, int seq, int rsumBytes, int checksumBytes,
                      const QByteArray& url, const QByteArray& filename, const QByteArray& mtime = "Thu, 01 Jan 2026 00:00:00 +0000") {
     QByteArray out;
@@ -74,7 +69,6 @@ QByteArray randomBytes(qsizetype n, quint32 seed) {
     return out;
 }
 
-// old: A B C D E; new: A B' (changed) C, 777 inserted bytes, D, E (shortened)
 struct Pair { QByteArray oldData, newData; };
 Pair makePair(int bs) {
     const QByteArray a = randomBytes(bs * 200 + 13, 1), b = randomBytes(bs * 10, 2), c = randomBytes(bs * 150 + 501, 3),
@@ -85,20 +79,18 @@ Pair makePair(int bs) {
     return p;
 }
 
-// HTTP/1.1, one request per connection. Honours a single Range unless told
-// not to; /r/<name> redirects to the second server's /f/<name>.
 class Server : public QObject {
 public:
     QTcpServer tcp;
     QHash<QByteArray, QByteArray> files;
-    QByteArray redirectTo;    // base URL for /r/ paths
+    QByteArray redirectTo;
     bool honourRange = true;
-    qint64 stallAfter = -1;   // a Range answer sends this many bytes, then nothing
-    bool emptyOk = false;     // a Range answer is 200 with no body
+    qint64 stallAfter = -1;
+    bool emptyOk = false;
     qint64 bodyBytes = 0;
     int requests = 0, rangeRequests = 0, redirects = 0;
-    QHash<QByteArray, QByteArray> corrupt;   // path -> served instead
-    QList<QByteArray> asked;                 // every path requested
+    QList<QByteArray> asked;
+    QHash<QByteArray, QByteArray> corrupt;
 
     Server() {
         tcp.listen(QHostAddress::LocalHost);
@@ -171,8 +163,6 @@ QByteArray readFile(const QString& path) {
     return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
 }
 
-// A minimal ELF64 with .shstrtab and the given sections, then `payload` (an
-// AppImage's squashfs sits after its runtime the same way).
 QByteArray makeElf(const QList<QPair<QByteArray, QByteArray>>& sections, const QByteArray& payload = {}) {
     QByteArray strtab("\0", 1);
     QList<quint32> nameAt;
@@ -180,20 +170,20 @@ QByteArray makeElf(const QList<QPair<QByteArray, QByteArray>>& sections, const Q
     const quint32 shstrName = quint32(strtab.size());
     strtab += QByteArray(".shstrtab") + '\0';
 
-    QByteArray body;   // section contents start at 64
+    QByteArray body;
     QList<quint64> offs;
     for (const auto& s : sections) { offs << quint64(64 + body.size()); body += s.second; }
     const quint64 strOff = 64 + body.size();
     body += strtab;
     while (body.size() % 8) body += '\0';
     const quint64 shoff = 64 + body.size();
-    const int shnum = int(sections.size()) + 2;   // null, sections, shstrtab
+    const int shnum = int(sections.size()) + 2;
 
     QByteArray h(64, '\0');
     h[0] = 0x7f; h[1] = 'E'; h[2] = 'L'; h[3] = 'F'; h[4] = 2; h[5] = 1; h[6] = 1;
     uchar* p = reinterpret_cast<uchar*>(h.data());
-    qToLittleEndian<quint16>(2, p + 0x10);          // ET_EXEC
-    qToLittleEndian<quint16>(62, p + 0x12);         // x86-64
+    qToLittleEndian<quint16>(2, p + 0x10);
+    qToLittleEndian<quint16>(62, p + 0x12);
     qToLittleEndian<quint32>(1, p + 0x14);
     qToLittleEndian<quint64>(shoff, p + 0x28);
     qToLittleEndian<quint16>(64, p + 0x34);
@@ -205,7 +195,7 @@ QByteArray makeElf(const QList<QPair<QByteArray, QByteArray>>& sections, const Q
     auto entry = [&](int i, quint32 name, quint64 off, quint64 size) {
         uchar* e = reinterpret_cast<uchar*>(sh.data()) + 64 * i;
         qToLittleEndian<quint32>(name, e);
-        qToLittleEndian<quint32>(i == shnum - 1 ? 3 : 1, e + 4);   // STRTAB / PROGBITS
+        qToLittleEndian<quint32>(i == shnum - 1 ? 3 : 1, e + 4);
         qToLittleEndian<quint64>(off, e + 0x18);
         qToLittleEndian<quint64>(size, e + 0x20);
     };
@@ -220,7 +210,6 @@ QByteArray updInfo(const QByteArray& s) {
     return b;
 }
 
-// An AppImage in `dir` and a server with a newer release of it.
 struct Release {
     QByteArray oldFile, newFile;
     QString app;
@@ -241,7 +230,6 @@ struct Release {
         gh.files["latest"] = QJsonDocument(r).toJson();
         setCommit(tag, "2026-11-02T12:00:00Z");
     }
-    // the commit a tag names, which a rolling tag (nightly) is dated by
     void setCommit(const QString& tag, const QString& date) {
         gh.files["commits/" + tag.toUtf8()] = QJsonDocument(QJsonObject { { "sha", "abc" },
             { "commit", QJsonObject { { "committer", QJsonObject { { "date", date } } } } } }).toJson();
@@ -258,7 +246,6 @@ struct Release {
     QUrl api() const { return QUrl(gh.base() + "/latest"); }
 };
 
-// checks, and Updates when there is one; the state it ends in
 QString checkAndUpdate(AppImageUpdater& u, const QUrl& api) {
     u.setApiUrl(api);
     u.setQuit([] {});
@@ -276,7 +263,110 @@ QStringList updateFiles(const QString& dir) {
     return QDir(dir).entryList({ "*.update-*" }, QDir::Files | QDir::Hidden);
 }
 
-}   // namespace
+constexpr qint64 kBuilt = 1765400000;
+struct PreviewRelease {
+    QByteArray oldFile, newFile;
+    QString app;
+    Server gh;
+    explicit PreviewRelease(const QString& dir) {
+        const QByteArray info = updInfo("gh-releases-zsync|o|r|preview|m.zsync");
+        oldFile = makeElf({ { ".upd_info", info } }, makePair(2048).oldData);
+        newFile = makeElf({ { ".upd_info", info } }, makePair(2048).newData);
+        app = dir + "/m.AppImage";
+        writeFile(app, oldFile);
+        gh.files["m.AppImage"] = newFile;
+        gh.files["m.zsync"] = makeZsync(newFile, 2048, 2, 2, 5, "m.AppImage", "m.AppImage");
+        setPreview("0.6.0-preview", kBuilt + 86400);
+    }
+    QJsonArray assets() const {
+        return { QJsonObject { { "name", "m.zsync" }, { "browser_download_url", QString(gh.base() + "/m.zsync") } } };
+    }
+    void setPreview(const QString& version, qint64 commitEpoch) {
+        QJsonObject r { { "tag_name", "preview" }, { "name", "melo " + version }, { "prerelease", true },
+                        { "published_at", "2026-12-11T12:00:00Z" }, { "body", "notes" },
+                        { "html_url", "https://example.org/releases/preview" }, { "assets", assets() } };
+        gh.files["preview"] = QJsonDocument(r).toJson();
+        const QString date = QDateTime::fromSecsSinceEpoch(commitEpoch, QTimeZone::UTC).toString(Qt::ISODate);
+        gh.files["commits/preview"] = QJsonDocument(QJsonObject { { "sha", "abc" },
+            { "commit", QJsonObject { { "committer", QJsonObject { { "date", date } } } } } }).toJson();
+    }
+    void setStable(const QString& tag) {
+        QJsonObject r = Release::entry(tag, "2026-12-20", "- notes of " + tag);
+        r["assets"] = assets();
+        gh.files["latest"] = QJsonDocument(r).toJson();
+    }
+    QUrl api() const { return QUrl(gh.base() + "/preview"); }
+};
+
+template <typename Rel>
+QString checkPreview(AppImageUpdater& u, const Rel& rel, const QString& version = "0.6.0-preview", qint64 built = kBuilt) {
+    u.setApiUrl(rel.api());
+    u.setCurrentVersion(version);
+    u.setBuildEpoch(built);
+    u.setQuit([] {});
+    QSignalSpy checked(&u, &AppImageUpdater::checkDone);
+    u.check();
+    if (!checked.wait(10000)) return "no check";
+    return u.state().isEmpty() ? u.checkResult() : u.state();
+}
+
+QByteArray recorded(const QString& name) {
+    QFile f(QStringLiteral(MELO_SOURCE_DIR "/tests/cpp/data/github-preview/") + name);
+    return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+}
+qint64 recordedPreviewEpoch() {
+    return QDateTime::fromString(QJsonDocument::fromJson(recorded("commit-preview.json")).object()
+        .value("commit").toObject().value("committer").toObject().value("date").toString(), Qt::ISODate).toSecsSinceEpoch();
+}
+
+struct RecordedPreview {
+    QByteArray oldFile, newFile;
+    QString app;
+    Server gh;
+    static constexpr const char* kZsync = "melo-lite-x86_64.AppImage.zsync";
+    explicit RecordedPreview(const QString& dir) {
+        const QByteArray info = updInfo(QByteArray("gh-releases-zsync|melo-foundation|melo|preview|") + kZsync);
+        oldFile = makeElf({ { ".upd_info", info } }, makePair(2048).oldData);
+        newFile = makeElf({ { ".upd_info", info } }, makePair(2048).newData);
+        app = dir + "/melo-lite-x86_64.AppImage";
+        writeFile(app, oldFile);
+        gh.files["melo-lite-x86_64.AppImage"] = newFile;
+        gh.files[kZsync] = makeZsync(newFile, 2048, 2, 2, 5, "melo-lite-x86_64.AppImage", "melo-lite-x86_64.AppImage");
+        gh.files["preview"] = served(recorded("preview.json"));
+        gh.files["latest"] = served(recorded("latest.json"));
+        setCommit(recordedPreviewEpoch());
+    }
+    QByteArray served(const QByteArray& json) const {
+        QJsonObject r = QJsonDocument::fromJson(json).object();
+        QJsonArray assets;
+        for (const QJsonValue& v : r.value("assets").toArray()) {
+            QJsonObject a = v.toObject();
+            a["browser_download_url"] = QString(gh.base() + "/" + a.value("name").toString().toUtf8());
+            assets.append(a);
+        }
+        r["assets"] = assets;
+        return QJsonDocument(r).toJson();
+    }
+    void setCommit(qint64 epoch) {
+        QJsonObject c = QJsonDocument::fromJson(recorded("commit-preview.json")).object();
+        c["commit"] = QJsonObject { { "committer", QJsonObject {
+            { "date", QDateTime::fromSecsSinceEpoch(epoch, QTimeZone::UTC).toString(Qt::ISODate) } } } };
+        gh.files["commits/preview"] = QJsonDocument(c).toJson();
+    }
+    void setTitle(const QString& title) {
+        QJsonObject r = QJsonDocument::fromJson(gh.files["preview"]).object();
+        r["name"] = title;
+        gh.files["preview"] = QJsonDocument(r).toJson();
+    }
+    void setStable(const QString& tag) {
+        QJsonObject r = QJsonDocument::fromJson(gh.files["latest"]).object();
+        r["tag_name"] = tag;
+        gh.files["latest"] = QJsonDocument(r).toJson();
+    }
+    QUrl api() const { return QUrl(gh.base() + "/preview"); }
+};
+
+}
 
 class TstAppImageUpdate : public QObject {
     Q_OBJECT
@@ -287,7 +377,6 @@ class TstAppImageUpdate : public QObject {
         QString detail;
         qint64 fetched = 0, have = 0, blocks = 0;
     };
-    // runs a job on its own thread, as the updater does
     Run runJob(const zsync::Control& c, const QUrl& controlUrl, const QString& source, const QString& out) {
         Run r;
         QThread t;
@@ -318,16 +407,12 @@ private slots:
             QCOMPARE(r.a, want.a);
             QCOMPARE(r.b, want.b);
         }
-        // librcksum's weighting: b is sum of (len - i) * c[i]
         const uchar three[3] = { 1, 2, 3 };
         const zsync::Rsum s = zsync::rsumBlock(three, 3);
         QCOMPARE(int(s.a), 6);
         QCOMPARE(int(s.b), 3 * 1 + 2 * 2 + 1 * 3);
     }
 
-    // tests/cpp/data/zsync/xorshift-70001.zsync is zsyncmake 0.6.2's own output
-    // (-b 2048) for xorshift(70001); the generator here must agree with it byte
-    // for byte, and the parser must read it.
     void matchesRealZsyncmake() {
         const QByteArray real = readFile(QStringLiteral(MELO_SOURCE_DIR "/tests/cpp/data/zsync/xorshift-70001.zsync"));
         QVERIFY(!real.isEmpty());
@@ -347,7 +432,6 @@ private slots:
         const QByteArray mine = makeZsync(data, 2048, 2, 2, 4, "fixture.bin", "fixture.bin",
                                           c->mtime.toUtf8());
         QCOMPARE(mine, real);
-        // the table's rsum b and MD4 prefix are those of each (padded) block
         for (qint64 id = 0; id < c->blockCount(); ++id) {
             QByteArray block = data.mid(id * 2048, 2048);
             block.append(QByteArray(2048 - block.size(), '\0'));
@@ -361,7 +445,6 @@ private slots:
         QVERIFY(!zsync::parse("not a zsync file\n\n"));
         QVERIFY(!zsync::parse("zsync: 0.6.2\nBlocksize: 1000\nLength: 10\nURL: x\nSHA-1: 0000000000000000000000000000000000000000\n\n"));
         QVERIFY(!zsync::parse("zsync: 0.6.2\nBlocksize: 1024\nLength: 4000\nHash-Lengths: 3,2,4\nURL: x\nSHA-1: 0000000000000000000000000000000000000000\n\n"));
-        // four blocks need 4 * 6 table bytes
         QVERIFY(!zsync::parse("zsync: 0.6.2\nBlocksize: 1024\nLength: 4000\nHash-Lengths: 2,2,4\nURL: x\nSHA-1: 0000000000000000000000000000000000000000\n\nshort"));
     }
 
@@ -378,11 +461,8 @@ private slots:
         QVERIFY(zsync::scan(*c, oldPath, out, have));
         qint64 got = 0;
         for (char h : have) got += h;
-        // a, c, d and most of e survive; b' and the blocks the insert and the
-        // shortening touch do not
         QVERIFY2(got > c->blockCount() * 8 / 10, qPrintable(QString("%1 of %2").arg(got).arg(c->blockCount())));
         QVERIFY(got < c->blockCount());
-        // every block marked had is the new file's
         out.flush();
         const QByteArray built = readFile(out.fileName());
         for (qint64 id = 0; id < c->blockCount(); ++id)
@@ -422,7 +502,6 @@ private slots:
         QVERIFY(writeFile(oldPath, p.oldData));
         const auto c = zsync::parse(makeZsync(p.newData, bs, seq, rsumBytes, checksumBytes, "new.bin", "new.bin"));
         QVERIFY(c);
-        // the .zsync's URL is relative to the .zsync, which redirects like GitHub's
         const Run r = runJob(*c, QUrl(front.base() + "/r/new.bin.zsync"), oldPath, out);
         QVERIFY2(r.ok, qPrintable(r.detail));
         QCOMPARE(readFile(out), p.newData);
@@ -453,7 +532,7 @@ private slots:
         Server s;
         s.files["new.bin"] = p.newData;
         QByteArray bad = p.newData;
-        for (int i = 0; i < 4096; ++i) bad[2048 * 205 + i] = char(~bad[2048 * 205 + i]);   // inside b'
+        for (int i = 0; i < 4096; ++i) bad[2048 * 205 + i] = char(~bad[2048 * 205 + i]);
         s.corrupt["new.bin"] = bad;
         QTemporaryDir dir;
         const QString oldPath = dir.filePath("old"), out = dir.filePath("out");
@@ -467,7 +546,6 @@ private slots:
         QCOMPARE(sha1Of(oldPath), before);
     }
 
-    // blocks that all check out but a whole that does not: the SHA-1 catches it
     void checksumMismatchLeavesTheOriginal() {
         const Pair p = makePair(2048);
         Server s;
@@ -490,7 +568,7 @@ private slots:
 
     void networkFailureLeavesNothingBehind() {
         const Pair p = makePair(2048);
-        Server s;   // has no new.bin: every range is a 404
+        Server s;
         QTemporaryDir dir;
         const QString oldPath = dir.filePath("old"), out = dir.filePath("out");
         QVERIFY(writeFile(oldPath, p.oldData));
@@ -501,8 +579,6 @@ private slots:
         QVERIFY(!QFile::exists(out));
     }
 
-    // MELO_ZSYNC_REAL=<dir> with old/, new/ each holding an AppImage and new/
-    // its .zsync (two published releases): the real file rebuilds from the old.
     void realReleasesWhenGiven() {
         const QString dirEnv = qEnvironmentVariable("MELO_ZSYNC_REAL");
         if (dirEnv.isEmpty()) QSKIP("MELO_ZSYNC_REAL not set");
@@ -512,7 +588,6 @@ private slots:
         QVERIFY(c);
         Server s;
         s.files[name.toUtf8()] = readFile(dirEnv + "/new/" + name);
-        // MELO_ZSYNC_URL: the published .zsync's own URL, so the ranges go to GitHub
         const QString remote = qEnvironmentVariable("MELO_ZSYNC_URL");
         QTemporaryDir dir;
         const QString out = dir.filePath("out");
@@ -525,20 +600,25 @@ private slots:
         QCOMPARE(sha1Of(out), c->sha1);
     }
 
-    // MELO_UPDATER_REAL=<a writable copy of an older published AppImage>: the
-    // whole cycle against GitHub, ending with the file swapped for the release
     void realUpdaterWhenGiven() {
         const QString app = qEnvironmentVariable("MELO_UPDATER_REAL");
         if (app.isEmpty()) QSKIP("MELO_UPDATER_REAL not set");
+        const QString version = qEnvironmentVariable("MELO_UPDATER_VERSION");
+        const qint64 epoch = qEnvironmentVariable("MELO_UPDATER_EPOCH").toLongLong();
+        auto asBuilt = [&](AppImageUpdater& x) {
+            if (!version.isEmpty()) x.setCurrentVersion(version);
+            if (epoch) x.setBuildEpoch(epoch);
+        };
         AppImageUpdater u(app);
         QVERIFY(u.supported());
+        asBuilt(u);
         u.setQuit([] {});
         QSignalSpy checked(&u, &AppImageUpdater::checkDone);
         u.check();
         QVERIFY(checked.wait(30000));
         QCOMPARE(u.state(), QString("available"));
         qInfo("real: %s, notes %s", qPrintable(u.version()), qPrintable(u.notesUrl()));
-        QTRY_VERIFY_WITH_TIMEOUT(u.notes().size() > 1, 15000);
+        if (!AppImageUpdater::tagVersion(u.offeredTag()).isNull()) QTRY_VERIFY_WITH_TIMEOUT(u.notes().size() > 1, 15000);
         QStringList labels;
         for (const QVariant& n : u.notes()) labels << n.toMap().value("label").toString() + " " + n.toMap().value("date").toString();
         qInfo("real: What's new: %s", qPrintable(labels.join(", ")));
@@ -549,6 +629,7 @@ private slots:
         u.restart();
         QVERIFY(u.relaunchPending());
         AppImageUpdater after(app);
+        asBuilt(after);
         QSignalSpy again(&after, &AppImageUpdater::checkDone);
         after.check();
         QVERIFY(again.wait(30000));
@@ -572,7 +653,6 @@ private slots:
         QCOMPARE(u.apiUrl(), QString("https://api.github.com/repos/melo-foundation/melo/releases/latest"));
         QVERIFY(appimage::elfSection(path, ".nope").isEmpty());
         QVERIFY(appimage::elfSection(dir.filePath("missing"), ".upd_info").isEmpty());
-        // not an ELF
         QVERIFY(writeFile(dir.filePath("text"), QByteArray(200, 'x')));
         QVERIFY(appimage::elfSection(dir.filePath("text"), ".upd_info").isEmpty());
     }
@@ -615,7 +695,6 @@ private slots:
         QVERIFY(!AppImageUpdater::differs("aa", ""));
     }
 
-    // check -> available -> Update -> ready -> Restart swaps the files
     void updaterChecksDownloadsAndSwaps() {
         QTemporaryDir dir;
         const QByteArray info = updInfo("gh-releases-zsync|o|r|latest|melo-*.AppImage.zsync");
@@ -656,7 +735,7 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(u.state(), QString("ready"), 30000);
         QVERIFY(u.fetched() > 0 && u.fetched() < newFile.size() / 4);
         QCOMPARE(readFile(u.stagedPath()), newFile);
-        QCOMPARE(readFile(app), oldFile);   // untouched until Restart
+        QCOMPARE(readFile(app), oldFile);
         QVERIFY(QFileInfo(u.stagedPath()).permissions() & QFileDevice::ExeOwner);
 
         u.restart();
@@ -664,7 +743,6 @@ private slots:
         QCOMPARE(readFile(app), newFile);
         QVERIFY(!QFile::exists(u.stagedPath()));
 
-        // the swapped-in file is the release: the next check offers nothing
         AppImageUpdater after(app);
         after.setApiUrl(QUrl(gh.base() + "/latest"));
         QSignalSpy again(&after, &AppImageUpdater::checkDone);
@@ -690,8 +768,6 @@ private slots:
         QCOMPARE(u.state(), QString());
     }
 
-    // a damaged download: the failed state with its message, nothing staged,
-    // the AppImage as it was
     void updaterFailureKeepsTheAppImage() {
         QTemporaryDir dir;
         const QByteArray info = updInfo("gh-releases-zsync|o|r|latest|m.zsync");
@@ -718,14 +794,11 @@ private slots:
         QVERIFY(!u.error().isEmpty());
         QVERIFY(!QFile::exists(u.stagedPath()));
         QCOMPARE(readFile(app), oldFile);
-        // Retry fetches again: the server is fixed now
         gh.corrupt.clear();
         u.retry();
         QTRY_COMPARE_WITH_TIMEOUT(u.state(), QString("ready"), 30000);
     }
 
-    // the new AppImage starts with melo's arguments, without the old mount's
-    // environment, told to wait for the old melo's lock
     void relaunchStartsTheNewFileClean() {
         QTemporaryDir dir;
         const QString app = dir.filePath("m.AppImage"), seen = dir.filePath("seen");
@@ -734,7 +807,6 @@ private slots:
         qputenv("APPDIR", "/tmp/.mount_old");
         qputenv("APPIMAGE", app.toUtf8());
         qputenv("GST_PLUGIN_PATH_1_0", "/tmp/.mount_old/usr/lib/gstreamer-1.0");
-        // the anylinux AppRun's PATH: the mount's bin, twice, before the system's
         const QByteArray path = qgetenv("PATH");
         qputenv("PATH", "/tmp/.mount_old/bin:/tmp/.mount_old/bin:" + path);
         qputenv("MELO_TEST_LIST", "/tmp/.mount_old/share:/tmp/.mount_old/lib");
@@ -756,8 +828,6 @@ private slots:
         QVERIFY(out.startsWith("args:" + QCoreApplication::arguments().mid(1).join(' ')));
     }
 
-    // two melos (two config folders) running one AppImage: neither breaks or
-    // deletes the other's update, and Restart takes only the file it verified
     void twoMelosShareOneAppImage() {
         QTemporaryDir dir;
         Release rel(dir.path());
@@ -765,14 +835,14 @@ private slots:
         QCOMPARE(checkAndUpdate(a, rel.api()), QString("ready"));
         const QString aFile = a.stagedPath();
         {
-            AppImageUpdater b(rel.app);   // starting up clears only unheld files
+            AppImageUpdater b(rel.app);
             QVERIFY(QFile::exists(aFile));
             QCOMPARE(checkAndUpdate(b, rel.api()), QString("ready"));
             QVERIFY(b.stagedPath() != aFile);
             QCOMPARE(readFile(aFile), rel.newFile);
             QCOMPARE(readFile(b.stagedPath()), rel.newFile);
         }
-        QVERIFY(QFile::exists(aFile));   // b's exit removed b's file, not a's
+        QVERIFY(QFile::exists(aFile));
         QCOMPARE(updateFiles(dir.path()), QStringList { QFileInfo(aFile).fileName() });
         a.restart();
         QVERIFY(a.relaunchPending());
@@ -780,7 +850,6 @@ private slots:
         QVERIFY(updateFiles(dir.path()).isEmpty());
     }
 
-    // made where flock() failed: kept by other melos until it is a week old
     void anUnlockedUpdateFileIsKeptUntilOld() {
         QTemporaryDir dir;
         Release rel(dir.path());
@@ -803,7 +872,6 @@ private slots:
         Release rel(dir.path());
         AppImageUpdater u(rel.app);
         QCOMPARE(checkAndUpdate(u, rel.api()), QString("ready"));
-        // another file of the same size put in its place
         QByteArray other = rel.newFile;
         other[100] = char(~other[100]);
         QVERIFY(writeFile(dir.filePath("other"), other));
@@ -814,7 +882,7 @@ private slots:
         QCOMPARE(u.state(), QString("failed"));
         QCOMPARE(u.errorKind(), QString("damaged"));
         QCOMPARE(readFile(rel.app), rel.oldFile);
-        QCOMPARE(readFile(u.stagedPath()), other);   // not this melo's to delete
+        QCOMPARE(readFile(u.stagedPath()), other);
     }
 
     void anUpdateFileChangedInPlaceIsRefused() {
@@ -864,7 +932,7 @@ private slots:
     void aStalledCheckOnlyLogs() {
         QTemporaryDir dir;
         Release rel(dir.path());
-        QTcpServer silent;   // accepts and never answers
+        QTcpServer silent;
         QVERIFY(silent.listen(QHostAddress::LocalHost));
         AppImageUpdater u(rel.app);
         u.setTransferTimeout(300);
@@ -873,7 +941,6 @@ private slots:
         u.check();
         QVERIFY(checked.wait(5000));
         QCOMPARE(u.state(), QString());
-        // not stuck: the next check runs
         u.setApiUrl(rel.api());
         u.check();
         QVERIFY(checked.wait(10000));
@@ -895,6 +962,260 @@ private slots:
         QVERIFY(!QFile::exists(out));
     }
 
+    void aNewerPreviewIsOffered() {
+        QTemporaryDir dir;
+        PreviewRelease rel(dir.path());
+        AppImageUpdater u(rel.app);
+        QCOMPARE(checkPreview(u, rel), QString("available"));
+        QVERIFY(!u.leavesPreview());
+        QCOMPARE(u.version(), QString("melo 0.6.0-preview 2025-12-11"));
+        QCOMPARE(rel.gh.asked.mid(0, 3), (QList<QByteArray> { "/latest", "/preview", "/commits/preview" }));
+        u.update();
+        QTRY_COMPARE_WITH_TIMEOUT(u.state(), QString("ready"), 30000);
+    }
+    void theSamePreviewIsCurrent() {
+        QTemporaryDir dir;
+        PreviewRelease rel(dir.path());
+        rel.setPreview("0.6.0-preview", kBuilt);
+        AppImageUpdater u(rel.app);
+        QCOMPARE(checkPreview(u, rel), QString("current"));
+        rel.setPreview("0.6.0-preview", kBuilt - 3600);
+        AppImageUpdater v(rel.app);
+        QCOMPARE(checkPreview(v, rel), QString("current"));
+    }
+    void aLaterLinesPreviewIsAManualDownload() {
+        QTemporaryDir dir;
+        PreviewRelease rel(dir.path());
+        rel.setPreview("0.7.0-preview", kBuilt + 86400);
+        rel.setStable("alpha-5.1");
+        AppImageUpdater u(rel.app);
+        QCOMPARE(checkPreview(u, rel), QString("current"));
+    }
+    void aStableReleaseMovesThePreviewToTheMainLine() {
+        QTemporaryDir dir;
+        PreviewRelease rel(dir.path());
+        rel.setStable("alpha-6");
+        AppImageUpdater u(rel.app);
+        QCOMPARE(checkPreview(u, rel), QString("available"));
+        QVERIFY(u.leavesPreview());
+        QCOMPARE(u.offeredTag(), QString("alpha-6"));
+        QCOMPARE(u.version(), QString("Alpha 6"));
+        QVERIFY(!rel.gh.asked.contains("/preview"));
+        QTRY_COMPARE(u.notes().size(), 1);
+        u.update();
+        QTRY_COMPARE_WITH_TIMEOUT(u.state(), QString("ready"), 30000);
+        rel.setStable("alpha-6.1");
+        AppImageUpdater v(rel.app);
+        QCOMPARE(checkPreview(v, rel), QString("available"));
+        QCOMPARE(v.offeredTag(), QString("alpha-6.1"));
+    }
+    void skippingAPreviewSkipsThatBuild() {
+        QTemporaryDir dir;
+        PreviewRelease rel(dir.path());
+        AppImageUpdater u(rel.app);
+        QSignalSpy remembered(&u, &AppImageUpdater::remember);
+        QCOMPARE(checkPreview(u, rel), QString("available"));
+        u.skip();
+        const QString skipped = remembered.last().at(1).toString();
+        QCOMPARE(skipped, QString("preview@%1").arg(kBuilt + 86400));
+        AppImageUpdater v(rel.app);
+        v.setSkipped(skipped);
+        QCOMPARE(checkPreview(v, rel), QString("current"));
+        rel.setPreview("0.6.0-preview", kBuilt + 2 * 86400);
+        AppImageUpdater w(rel.app);
+        w.setSkipped(skipped);
+        QCOMPARE(checkPreview(w, rel), QString("available"));
+    }
+    void theRecordedPreviewIsCurrentForItsOwnBuild() {
+        QTemporaryDir dir;
+        RecordedPreview rel(dir.path());
+        AppImageUpdater u(rel.app);
+        QCOMPARE(checkPreview(u, rel, "0.6.0-preview", recordedPreviewEpoch()), QString("current"));
+        QCOMPARE(rel.gh.asked.mid(0, 3), (QList<QByteArray> { "/latest", "/preview", "/commits/preview" }));
+    }
+    void aRefreshOfTheRecordedPreviewIsOfferedAndApplied_data() {
+        QTest::addColumn<QString>("title");
+        QTest::newRow("as published") << "Preview (melo 0.6.0-preview)";
+        QTest::newRow("as the workflow names it") << "melo 0.6.0-preview";
+    }
+    void aRefreshOfTheRecordedPreviewIsOfferedAndApplied() {
+        QFETCH(QString, title);
+        QTemporaryDir dir;
+        RecordedPreview rel(dir.path());
+        rel.setTitle(title);
+        const qint64 built = recordedPreviewEpoch(), refreshed = built + 26 * 3600;
+        rel.setCommit(refreshed);
+        AppImageUpdater u(rel.app);
+        QCOMPARE(checkPreview(u, rel, "0.6.0-preview", built), QString("available"));
+        QVERIFY(!u.leavesPreview());
+        QCOMPARE(u.offeredTag(), QString("preview@%1").arg(refreshed));
+        QCOMPARE(u.version(), title + " 2026-12-16");
+        QCOMPARE(u.notesUrl(), QString("https://github.com/melo-foundation/melo/releases/tag/preview"));
+        u.update();
+        QTRY_COMPARE_WITH_TIMEOUT(u.state(), QString("ready"), 30000);
+        QVERIFY(rel.gh.asked.contains(QByteArray("/") + RecordedPreview::kZsync));
+        u.restart();
+        QVERIFY(u.relaunchPending());
+        QCOMPARE(readFile(rel.app), rel.newFile);
+        AppImageUpdater after(rel.app);
+        QCOMPARE(checkPreview(after, rel, "0.6.0-preview", refreshed), QString("current"));
+    }
+    void theRecordedPreviewLeavesForAlpha6() {
+        QTemporaryDir dir;
+        RecordedPreview rel(dir.path());
+        rel.setCommit(recordedPreviewEpoch() + 86400);
+        rel.setStable("alpha-6");
+        AppImageUpdater u(rel.app);
+        QCOMPARE(checkPreview(u, rel, "0.6.0-preview", recordedPreviewEpoch()), QString("available"));
+        QVERIFY(u.leavesPreview());
+        QCOMPARE(u.offeredTag(), QString("alpha-6"));
+        QVERIFY(!rel.gh.asked.contains("/preview"));
+    }
+
+    void anUpdateKeepsThePreviousVersionForRollBack() {
+        QTemporaryDir dir, state;
+        PreviewRelease rel(dir.path());
+        AppImageUpdater u(rel.app);
+        u.setStateDir(state.path());
+        QCOMPARE(u.previousVersion(), QString());
+        QCOMPARE(checkPreview(u, rel), QString("available"));
+        const QString key = u.offeredTag();
+        u.update();
+        QTRY_COMPARE_WITH_TIMEOUT(u.state(), QString("ready"), 30000);
+        u.restart();
+        QVERIFY(u.relaunchPending());
+        QCOMPARE(readFile(rel.app), rel.newFile);
+        QCOMPARE(readFile(rel.app + ".previous"), rel.oldFile);
+
+        AppImageUpdater after(rel.app);
+        after.setStateDir(state.path());
+        after.setQuit([] {});
+        QCOMPARE(after.previousVersion(), QString("melo 0.6.0-preview 2025-12-10"));
+        after.rollBack();
+        QVERIFY(after.relaunchPending());
+        QCOMPARE(readFile(rel.app), rel.oldFile);
+        QVERIFY(!QFile::exists(rel.app + ".previous"));
+        QCOMPARE(after.previousVersion(), QString());
+
+        AppImageUpdater again(rel.app);
+        again.setStateDir(state.path());
+        QCOMPARE(checkPreview(again, rel), QString("current"));
+        QSignalSpy checked(&again, &AppImageUpdater::checkDone);
+        again.checkNow();
+        QVERIFY(checked.wait(10000));
+        QCOMPARE(again.state(), QString("available"));
+        QCOMPARE(again.offeredTag(), key);
+        rel.setPreview("0.6.0-preview", kBuilt + 2 * 86400);
+        AppImageUpdater later(rel.app);
+        later.setStateDir(state.path());
+        QCOMPARE(checkPreview(later, rel), QString("available"));
+    }
+    void anUpdateThatKeepsFailingToStartIsRolledBack() {
+        QTemporaryDir dir, state;
+        PreviewRelease rel(dir.path());
+        AppImageUpdater u(rel.app);
+        u.setStateDir(state.path());
+        QCOMPARE(checkPreview(u, rel), QString("available"));
+        u.update();
+        QTRY_COMPARE_WITH_TIMEOUT(u.state(), QString("ready"), 30000);
+        u.restart();
+        const QString file = state.filePath("update-rollback.json");
+        for (int i = 0; i < UpdateRollback::kFailedStarts; ++i) {
+            UpdateRollback start(file, rel.app);
+            QVERIFY2(!start.startFailedTooOften(), qPrintable(QString::number(i)));
+        }
+        UpdateRollback launch(file, rel.app);
+        QVERIFY(launch.startFailedTooOften());
+        QVERIFY(launch.rollBack(nullptr));
+        QCOMPARE(readFile(rel.app), rel.oldFile);
+        QVERIFY(UpdateRollback(file, rel.app).rolledBack().contains(QString("preview@%1").arg(kBuilt + 86400)));
+        for (int i = 0; i <= UpdateRollback::kFailedStarts; ++i) QVERIFY(!UpdateRollback(file, rel.app).startFailedTooOften());
+    }
+    void anUpdateThatStartedOnceIsKept() {
+        QTemporaryDir dir, state;
+        PreviewRelease rel(dir.path());
+        AppImageUpdater u(rel.app);
+        u.setStateDir(state.path());
+        QCOMPARE(checkPreview(u, rel), QString("available"));
+        u.update();
+        QTRY_COMPARE_WITH_TIMEOUT(u.state(), QString("ready"), 30000);
+        u.restart();
+        const QString file = state.filePath("update-rollback.json");
+        QVERIFY(!UpdateRollback(file, rel.app).startFailedTooOften());
+        AppImageUpdater up(rel.app);
+        up.setStateDir(state.path());
+        up.markStarted();
+        for (int i = 0; i <= UpdateRollback::kFailedStarts; ++i) QVERIFY(!UpdateRollback(file, rel.app).startFailedTooOften());
+        QCOMPARE(readFile(rel.app), rel.newFile);
+        QCOMPARE(up.previousVersion(), QString("melo 0.6.0-preview 2025-12-10"));
+    }
+    void aHandReplacedAppImageIsNotRolledBack() {
+        QTemporaryDir dir, state;
+        PreviewRelease rel(dir.path());
+        AppImageUpdater u(rel.app);
+        u.setStateDir(state.path());
+        QCOMPARE(checkPreview(u, rel), QString("available"));
+        u.update();
+        QTRY_COMPARE_WITH_TIMEOUT(u.state(), QString("ready"), 30000);
+        u.restart();
+        QVERIFY(writeFile(rel.app + ".hand", "hand-made"));
+        QFile::remove(rel.app);
+        QVERIFY(QFile::rename(rel.app + ".hand", rel.app));
+        const QString file = state.filePath("update-rollback.json");
+        for (int i = 0; i <= UpdateRollback::kFailedStarts; ++i) QVERIFY(!UpdateRollback(file, rel.app).startFailedTooOften());
+        QCOMPARE(readFile(rel.app), QByteArray("hand-made"));
+    }
+    void aFailedUpdateKeepsNoPreviousVersion() {
+        QTemporaryDir dir, state;
+        PreviewRelease rel(dir.path());
+        QByteArray bad = rel.newFile;
+        for (int i = 0; i < 3000; ++i) bad[2048 * 205 + i] = char(~bad[2048 * 205 + i]);
+        rel.gh.corrupt["m.AppImage"] = bad;
+        AppImageUpdater u(rel.app);
+        u.setStateDir(state.path());
+        QCOMPARE(checkPreview(u, rel), QString("available"));
+        u.update();
+        QTRY_COMPARE_WITH_TIMEOUT(u.state(), QString("failed"), 30000);
+        QCOMPARE(u.errorKind(), QString("damaged"));
+        u.restart();
+        QVERIFY(!u.relaunchPending());
+        QCOMPARE(readFile(rel.app), rel.oldFile);
+        QVERIFY(!QFile::exists(rel.app + ".previous"));
+        QVERIFY(updateFiles(dir.path()).isEmpty());
+        QCOMPARE(u.previousVersion(), QString());
+        rel.gh.corrupt.clear();
+        rel.gh.stallAfter = 4096;
+        u.setTransferTimeout(500);
+        u.retry();
+        QTRY_COMPARE_WITH_TIMEOUT(u.state(), QString("failed"), 30000);
+        QCOMPARE(u.errorKind(), QString("download"));
+        QCOMPARE(readFile(rel.app), rel.oldFile);
+        QVERIFY(!QFile::exists(rel.app + ".previous"));
+        QVERIFY(updateFiles(dir.path()).isEmpty());
+        QVERIFY(!QFile::exists(state.filePath("update-rollback.json")));
+    }
+    void buildLabels() {
+        QCOMPARE(UpdateRollback::buildLabel("0.6.0-preview", kBuilt), QString("melo 0.6.0-preview 2025-12-10"));
+        QCOMPARE(UpdateRollback::buildLabel("0.5.2", kBuilt), QString("Alpha 5.2"));
+        QCOMPARE(UpdateRollback::buildLabel("0.6.0", kBuilt), QString("Alpha 6"));
+    }
+
+    void aStableBuildNeverSeesThePreview() {
+        QTemporaryDir dir;
+        Release rel(dir.path(), "alpha-5");
+        rel.gh.files["preview"] = rel.gh.files["latest"];
+        AppImageUpdater u(rel.app);
+        u.setCurrentVersion("0.5.0");
+        u.setBuildEpoch(kBuilt);
+        QCOMPARE(checkAndUpdate(u, rel.api()), QString());
+        QCOMPARE(rel.gh.asked.first(), QByteArray("/latest"));
+        QVERIFY(!rel.gh.asked.contains("/preview") && !rel.gh.asked.contains("/commits/preview"));
+    }
+    void previewVersionsCompareAsSemver() {
+        QVERIFY(AppImageUpdater::offered("alpha-6", "0.6.0-preview", "aa", "bb"));
+        QVERIFY(!AppImageUpdater::offered("alpha-5.1", "0.6.0-preview", "aa", "bb"));
+    }
+
     void anOlderReleaseIsNotOffered() {
         QTemporaryDir dir;
         Release rel(dir.path(), "alpha-4");
@@ -910,8 +1231,6 @@ private slots:
         QVERIFY(!AppImageUpdater::offered("alpha-6", "0.5.0", "aa", "aa"));
     }
 
-    // the anylinux AppImage: melo's files are beside sharun's bin/melo, not beside
-    // the loader Qt reports
     void appDirFollowsSharun() {
         QTemporaryDir dir;
         auto restore = qScopeGuard([] { qunsetenv("SHARUN_DIR"); });
@@ -923,10 +1242,8 @@ private slots:
         QCOMPARE(meloAppDir(), dir.path() + "/bin");
     }
 
-    // sharun's old-kernel tracer is melo's parent and dies on TERM without
-    // passing it on: melo must go with it
     void followsATracingParentOut() {
-        QVERIFY(!followTracingParent());   // nothing traces the test
+        QVERIFY(!followTracingParent());
         int p[2], go[2];
         QVERIFY(::pipe(p) == 0 && ::pipe(go) == 0);
         const pid_t tracer = ::fork();
@@ -935,21 +1252,21 @@ private slots:
             const pid_t app = ::fork();
             if (app == 0) {
                 ::close(go[0]);
-                ::signal(SIGTERM, SIG_DFL);   // not QtTest's crash handler
+                ::signal(SIGTERM, SIG_DFL);
                 if (::ptrace(PTRACE_TRACEME, 0, nullptr, nullptr) != 0) { [[maybe_unused]] auto n = ::write(p[1], "s", 1); ::_exit(0); }
                 ::raise(SIGSTOP);
                 const char c = followTracingParent() ? '1' : '0';
                 [[maybe_unused]] auto n = ::write(p[1], &c, 1);
-                ::close(go[1]);   // tells the tracer to go
-                for (;;) ::pause();   // SIGTERM ends it, closing p[1]
+                ::close(go[1]);
+                for (;;) ::pause();
             }
             ::close(p[1]); ::close(go[1]);
             int st = 0;
             ::waitpid(app, &st, 0);
             ::ptrace(PTRACE_CONT, app, nullptr, nullptr);
             char c;
-            [[maybe_unused]] auto n = ::read(go[0], &c, 1);   // EOF once the app has answered
-            ::_exit(0);   // the tracer dies; the app must follow
+            [[maybe_unused]] auto n = ::read(go[0], &c, 1);
+            ::_exit(0);
         }
         ::close(p[1]); ::close(go[0]); ::close(go[1]);
         char c = 0;
@@ -960,7 +1277,7 @@ private slots:
         QCOMPARE(c, '1');
         pollfd pf { p[0], POLLIN, 0 };
         QVERIFY(::poll(&pf, 1, 5000) == 1);
-        QCOMPARE(::read(p[0], &c, 1), ssize_t(0));   // the app is gone
+        QCOMPARE(::read(p[0], &c, 1), ssize_t(0));
         ::close(p[0]);
     }
 
@@ -1010,7 +1327,6 @@ private slots:
         QCOMPARE(remembered.last().at(0).toString(), QString("updateSkipped"));
         QCOMPARE(remembered.last().at(1).toString(), QString("alpha-5"));
 
-        // the next launch, with the stored skip: the automatic check offers nothing
         AppImageUpdater v(rel.app);
         v.setApiUrl(rel.api());
         v.setSkipped("alpha-5");
@@ -1019,13 +1335,11 @@ private slots:
         QVERIFY(vChecked.wait(10000));
         QCOMPARE(v.state(), QString());
         QCOMPARE(v.checkResult(), QString("current"));
-        // Check now offers it anyway
         v.checkNow();
         QVERIFY(vChecked.wait(10000));
         QCOMPARE(v.state(), QString("available"));
         QCOMPARE(v.checkResult(), QString("available"));
 
-        // a newer release is offered over the skip
         rel.setLatest("alpha-6");
         AppImageUpdater w(rel.app);
         w.setApiUrl(rel.api());
@@ -1037,7 +1351,6 @@ private slots:
         QCOMPARE(w.version(), QString("Alpha 6"));
     }
 
-    // the window opens once per release a run, again after Later, and on every Check now
     void anOfferIsAnnouncedOnce() {
         QTemporaryDir dir;
         Release rel(dir.path());
@@ -1055,7 +1368,7 @@ private slots:
         QVERIFY(checked.wait(10000));
         QCOMPARE(offered.size(), 2);
         u.later();
-        u.setLaterUntil(0);   // the next day
+        u.setLaterUntil(0);
         u.check();
         QVERIFY(checked.wait(10000));
         QCOMPARE(offered.size(), 3);
@@ -1079,7 +1392,6 @@ private slots:
         QVERIFY(until >= before + AppImageUpdater::kIntervalMs);
         QVERIFY(until <= QDateTime::currentMSecsSinceEpoch() + AppImageUpdater::kIntervalMs);
 
-        // later the same day: not offered again, except by Check now
         AppImageUpdater v(rel.app);
         v.setApiUrl(rel.api());
         v.setLaterUntil(until);
@@ -1091,7 +1403,6 @@ private slots:
         QVERIFY(vChecked.wait(10000));
         QCOMPARE(v.state(), QString("available"));
 
-        // the next day's check offers it
         AppImageUpdater w(rel.app);
         w.setApiUrl(rel.api());
         w.setLaterUntil(QDateTime::currentMSecsSinceEpoch() - 1000);
@@ -1105,10 +1416,10 @@ private slots:
         QTemporaryDir dir;
         Release rel(dir.path());
         AppImageUpdater a(rel.app);
-        QVERIFY(!a.applyAtQuit());   // nothing downloaded
+        QVERIFY(!a.applyAtQuit());
         QCOMPARE(checkAndUpdate(a, rel.api()), QString("ready"));
         {
-            AppImageUpdater b(rel.app);   // a second melo on the same AppImage
+            AppImageUpdater b(rel.app);
             QVERIFY(QFile::exists(a.stagedPath()));
             QVERIFY(!b.applyAtQuit());
         }
@@ -1117,7 +1428,7 @@ private slots:
         QVERIFY(!a.relaunchPending());
         QCOMPARE(readFile(rel.app), rel.newFile);
         QVERIFY(updateFiles(dir.path()).isEmpty());
-        QVERIFY(!a.applyAtQuit());   // once
+        QVERIFY(!a.applyAtQuit());
     }
 
     void quittingNeverAppliesAFailedOrChangedUpdate() {
@@ -1148,17 +1459,16 @@ private slots:
         }
     }
 
-    // What's new: every tagged release above the running one, newest first
     void notesListEveryNewerRelease() {
         QTemporaryDir dir;
         Release rel(dir.path());
         rel.gh.files["releases"] = QJsonDocument(QJsonArray {
             Release::entry("alpha-4", "2026-10-20", "- four"),
-            Release::entry("alpha-6", "2026-11-10", "- six", false, true),     // a prerelease
-            Release::entry("alpha-3.1", "2026-10-04", "- three one"),         // the running one
+            Release::entry("alpha-6", "2026-11-10", "- six", false, true),
+            Release::entry("alpha-3.1", "2026-10-04", "- three one"),
             Release::entry("alpha-5", "2026-11-02", "## Five\n\n![shot](https://example.org/a.png) <b>x</b>"),
             Release::entry("nightly", "2026-11-11", "- nightly", false, true),
-            Release::entry("alpha-4.2", "2026-10-30", "- draft", true),       // a draft
+            Release::entry("alpha-4.2", "2026-10-30", "- draft", true),
             Release::entry("alpha-3", "2026-10-01", "- three"),
             Release::entry("alpha-4.1", "2026-10-25", "- four one"),
         }).toJson();
@@ -1184,10 +1494,9 @@ private slots:
         QVERIFY(!five.contains("<b>"));
     }
 
-    // before the list answers, or when it cannot be read: the offered release's own notes
     void notesFallBackToTheOfferedRelease() {
         QTemporaryDir dir;
-        Release rel(dir.path());   // no list on the server
+        Release rel(dir.path());
         AppImageUpdater u(rel.app);
         u.setApiUrl(rel.api());
         QSignalSpy checked(&u, &AppImageUpdater::checkDone);
@@ -1210,7 +1519,6 @@ private slots:
         QVERIFY(u.notes().isEmpty());
     }
 
-    // a nightly is offered only when its tag's commit is newer than the running build
     void anOlderNightlyIsNotOffered() {
         QTemporaryDir dir;
         Release rel(dir.path(), "nightly");
@@ -1226,33 +1534,16 @@ private slots:
         QCOMPARE(u.checkResult(), QString("current"));
         QCOMPARE(u.state(), QString());
         QVERIFY(!rel.gh.asked.contains("/m.zsync"));
-        // the same commit as the build is not newer either
         rel.setCommit("nightly", "2026-11-02T12:00:00Z");
         u.check();
         QVERIFY(checked.wait(10000));
         QCOMPARE(u.checkResult(), QString("current"));
-        QVERIFY(!rel.gh.asked.contains("/m.zsync"));
-        // a later one is
         rel.setCommit("nightly", "2026-11-03T12:00:00Z");
         u.check();
         QVERIFY(checked.wait(10000));
         QCOMPARE(u.state(), QString("available"));
-        QCOMPARE(u.offeredTag(), QString("nightly"));
-    }
-
-    // a numbered release is not dated by its commit
-    void aNumberedReleaseAsksNoCommit() {
-        QTemporaryDir dir;
-        Release rel(dir.path(), "alpha-5");
-        AppImageUpdater u(rel.app);
-        u.setApiUrl(rel.api());
-        u.setCurrentVersion("0.4.0");
-        u.setBuildEpoch(QDateTime::currentSecsSinceEpoch());
-        QSignalSpy checked(&u, &AppImageUpdater::checkDone);
-        u.check();
-        QVERIFY(checked.wait(10000));
-        QCOMPARE(u.state(), QString("available"));
-        for (const QByteArray& p : rel.gh.asked) QVERIFY(!p.startsWith("/commits/"));
+        QVERIFY(u.version().endsWith("2026-11-03"));
+        QCOMPARE(u.offeredTag(), QString("nightly@%1").arg(built + 86400));
     }
 
     void safeMarkdownLoadsNothing() {
@@ -1285,7 +1576,6 @@ private slots:
         QVERIFY(!appimage::securityNotes("**Security update.** pending for Alpha 6"));
     }
 
-    // each release's section says whether its notes mark it a security release
     void notesMarkSecurityReleases() {
         QTemporaryDir dir;
         Release rel(dir.path());

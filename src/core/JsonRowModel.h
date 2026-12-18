@@ -4,8 +4,6 @@
 #include <QVariantList>
 #include <QVariantMap>
 
-// Generic list model over QVariantMap rows (role names fixed at construction;
-// the FIRST role is the row identity key for diffing).
 class JsonRowModel : public QAbstractListModel {
     Q_OBJECT
     Q_PROPERTY(int count READ count NOTIFY countChanged)
@@ -16,11 +14,6 @@ public:
     int count() const { return rows_.size(); }
     void setKeepRowsOnReorder(bool on) { keepRowsOnReorder_ = on; }
 
-    // Diff-aware refresh: beginResetModel makes attached views drop their
-    // scroll position. Same keys in same order -> per-row dataChanged; one
-    // contiguous run inserted/removed -> granular insert/remove; anything else
-    // (a sort, a filter) hard-resets, since a jump to top is expected, unless
-    // setKeepRowsOnReorder makes a pure reorder a layout change.
     void reset(const QVariantList& rows) {
         const int oldN = rows_.size(), newN = rows.size();
         if (oldN > 0 && newN > 0) {
@@ -32,9 +25,9 @@ public:
             const int maxP = qMin(oldN, newN);
             while (p < maxP && k(rows_, p) == k(rows, p)) ++p;
             int s = 0;
-            const int maxS = maxP - p;   // suffix must not overlap the prefix
+            const int maxS = maxP - p;
             while (s < maxS && k(rows_, oldN - 1 - s) == k(rows, newN - 1 - s)) ++s;
-            if (p + s == oldN || p + s == newN) {   // one splice (or none)
+            if (p + s == oldN || p + s == newN) {
                 if (newN > oldN) {
                     beginInsertRows({}, p, p + (newN - oldN) - 1);
                     for (int i = 0; i < newN - oldN; ++i) rows_.insert(p + i, rows[p + i]);
@@ -44,7 +37,7 @@ public:
                     for (int i = 0; i < oldN - newN; ++i) rows_.removeAt(p);
                     endRemoveRows();
                 }
-                for (int i = 0; i < newN; ++i) {   // in-place field refresh
+                for (int i = 0; i < newN; ++i) {
                     if (rows_[i] != rows[i]) {
                         rows_[i] = rows[i];
                         emit dataChanged(index(i), index(i));
@@ -83,8 +76,6 @@ signals:
     void countChanged();
 
 private:
-    // The same keys in a new order: a layout change, so attached views keep
-    // their delegates. False (nothing emitted) when the keys differ or repeat.
     bool moveRows(const QVariantList& rows) {
         const QString key = names_.first();
         QHash<QString, int> newAt;
@@ -99,7 +90,7 @@ private:
             const auto it = newAt.constFind(rows_[i].toMap().value(key).toString());
             if (it == newAt.cend()) return false;
             to[i] = it.value();
-            newAt.erase(it);   // a repeated old key finds nothing the second time
+            newAt.erase(it);
         }
         emit layoutAboutToBeChanged({}, QAbstractItemModel::VerticalSortHint);
         const QModelIndexList from = persistentIndexList();

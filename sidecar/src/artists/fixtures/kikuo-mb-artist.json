@@ -1,0 +1,118 @@
+{
+ "id": "23987750-a64d-4241-a147-2213890464a2",
+ "name": "きくお",
+ "sort-name": "Kikuo",
+ "type": "Person",
+ "country": "JP",
+ "disambiguation": "Vocaloid producer",
+ "relations": [
+  {
+   "type": "official homepage",
+   "type-id": "fe33d22f-c3b0-4d68-bd53-a856badf2b15",
+   "target-type": "url",
+   "url": {
+    "resource": "http://www006.upp.so-net.ne.jp/kikk/",
+    "id": "7b90cdf0-dbd3-4f67-bb36-1204b2163372"
+   }
+  },
+  {
+   "type": "official homepage",
+   "type-id": "fe33d22f-c3b0-4d68-bd53-a856badf2b15",
+   "target-type": "url",
+   "url": {
+    "resource": "https://kikuo.jp/",
+    "id": "f743782f-8396-469b-b343-004c9da14c6d"
+   }
+  },
+  {
+   "type": "official homepage",
+   "type-id": "fe33d22f-c3b0-4d68-bd53-a856badf2b15",
+   "target-type": "url",
+   "url": {
+    "resource": "https://kikuostore.com/",
+    "id": "92fd70f9-a1ab-4da4-ae00-69d9b9c6555f"
+   }
+  },
+  {
+   "type": "official homepage",
+   "type-id": "fe33d22f-c3b0-4d68-bd53-a856badf2b15",
+   "target-type": "url",
+   "url": {
+    "resource": "http://kikkudas.hp.infoseek.co.jp/",
+    "id": "185c7bb1-439b-47da-b59c-6af57e7c2116"
+   }
+  },
+  {
+   "type": "soundcloud",
+   "type-id": "89e4a949-0976-440d-bda1-5f772c1e5710",
+   "target-type": "url",
+   "url": {
+    "resource": "https://soundcloud.com/asianmelan",
+    "id": "baa52b5e-b26a-4b96-8fa8-9f5bfe080677"
+   }
+  },
+  {
+   "type": "soundcloud",
+   "type-id": "89e4a949-0976-440d-bda1-5f772c1e5710",
+   "target-type": "url",
+   "url": {
+    "resource": "https://soundcloud.com/kikuosound",
+    "id": "cc306e16-30d1-476a-aa15-9eecbaefac40"
+   }
+  },
+  {
+   "type": "video channel",
+   "type-id": "d86c9450-b6d0-4760-a275-e7547495b48b",
+   "target-type": "url",
+   "url": {
+    "resource": "http://dic.nicovideo.jp/a/%E3%81%8D%E3%81%8F%E3%81%8A",
+    "id": "3d73d103-d533-4896-bbac-2ead16b136f7"
+   }
+  },
+  {
+   "type": "video channel",
+   "type-id": "d86c9450-b6d0-4760-a275-e7547495b48b",
+   "target-type": "url",
+   "url": {
+    "resource": "https://space.bilibili.com/423855718",
+    "id": "2b822e43-bcc6-4936-8f82-62d35b64a6c6"
+   }
+  },
+  {
+   "type": "video channel",
+   "type-id": "d86c9450-b6d0-4760-a275-e7547495b48b",
+   "target-type": "url",
+   "url": {
+    "resource": "https://www.nicovideo.jp/user/432349",
+    "id": "34bf4f8a-141f-442a-9352-5aa428623ed3"
+   }
+  },
+  {
+   "type": "video channel",
+   "type-id": "d86c9450-b6d0-4760-a275-e7547495b48b",
+   "target-type": "url",
+   "url": {
+    "resource": "http://www.nicovideo.jp/mylist/19082290",
+    "id": "f70631df-f04e-49c7-96f2-4701d51f9b98"
+   }
+  },
+  {
+   "type": "youtube",
+   "type-id": "6a540e5b-58c6-4192-b6ba-dbc71ec8fcf0",
+   "target-type": "url",
+   "url": {
+    "resource": "https://www.youtube.com/channel/UCq3vSkJtBZdBjC8yrG-1xmA",
+    "id": "c378460d-8c5a-4912-9b23-bd29d9d659d5"
+   }
+  },
+  {
+   "type": "youtube music",
+   "type-id": "631712a0-7525-42ba-b7a3-605aa7a238c4",
+   "target-type": "url",
+   "url": {
+    "resource": "https://music.youtube.com/channel/UCsrf178D7cjgbhrxfcIWcXg",
+    "id": "31156156-e6d5-4649-9f18-59eef6cad004"
+   }
+  }
+ ]
+}

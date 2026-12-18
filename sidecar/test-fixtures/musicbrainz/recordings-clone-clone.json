@@ -1,0 +1,82 @@
+[
+ {
+  "id": "16980792-d42e-41a2-a6da-0c968deb8345",
+  "score": 100,
+  "title": "クローンクローン",
+  "length": 150000,
+  "artist-credit": [
+   {
+    "name": "Atena",
+    "artist": {
+     "id": "50ca23df-6850-4527-856c-d8e4c6b95f2c",
+     "name": "Atena"
+    }
+   }
+  ]
+ },
+ {
+  "id": "d5e41e79-e2d1-4330-9d3d-e37fa38196a4",
+  "score": 76,
+  "title": "クローンクローン",
+  "length": 145000,
+  "first-release-date": "2025-07-01",
+  "artist-credit": [
+   {
+    "joinphrase": " feat. ",
+    "name": "Atena",
+    "artist": {
+     "id": "50ca23df-6850-4527-856c-d8e4c6b95f2c",
+     "name": "Atena"
+    }
+   },
+   {
+    "joinphrase": " & ",
+    "name": "GUMI",
+    "artist": {
+     "id": "ef46bbef-dba2-46e3-b534-1b44cbddf249",
+     "name": "GUMI"
+    }
+   },
+   {
+    "name": "鏡音リン",
+    "artist": {
+     "id": "e1aa2807-9cdf-412b-a390-2103cfc725ef",
+     "name": "鏡音リン"
+    }
+   }
+  ],
+  "releases": [
+   {
+    "id": "5c4a9b1a-71b9-4fa6-b58d-88d276af12bf",
+    "title": "Clone Clone",
+    "status": "Pseudo-Release",
+    "release-group": {
+     "id": "b4475393-522b-43d5-af96-8c3da79eb1d9",
+     "primary-type": "Single"
+    }
+   },
+   {
+    "id": "c5796c53-daf8-420d-9f40-f780083e3390",
+    "title": "クローンクローン",
+    "status": "Official",
+    "release-group": {
+     "id": "b4475393-522b-43d5-af96-8c3da79eb1d9",
+     "primary-type": "Single"
+    }
+   },
+   {
+    "id": "7427d54f-62ae-42a0-95a9-7f94b826e1cd",
+    "title": "クローンクローン",
+    "status": "Official",
+    "date": "2025-07-01",
+    "release-group": {
+     "id": "b4475393-522b-43d5-af96-8c3da79eb1d9",
+     "primary-type": "Single"
+    }
+   }
+  ],
+  "isrcs": [
+   "TCJPJ2540785"
+  ]
+ }
+]

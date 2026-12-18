@@ -2,20 +2,13 @@ import QtQuick
 import QtTest
 import "../../src/qml/components"
 
-// A dropdown closes on a click anywhere in its window, its own field included.
-// A press inside melo's own window often does not take activation off the
-// popup, so closing on lost activation alone would leave a menu open on any
-// screen without a scrim of its own; the menus close themselves.
 Item {
     id: root
     width: 400; height: 300
 
     DropMenu { id: dm }
     Rectangle { id: head; x: 10; y: 10; width: 120; height: 24; color: "gray" }
-    // a field wider than anything in its list, as the rows of a settings
-    // page or the wizard are
     Rectangle { id: wideHead; x: 10; y: 40; width: 260; height: 24; color: "gray" }
-    // the language and region fields: a popup of its own, with a filter field
     SearchSelect { id: sel; x: 10; y: 80; width: 150; height: 24
                    options: [{ value: "a", label: "A" }, { value: "b", label: "B" }] }
 
@@ -23,8 +16,6 @@ Item {
         name: "DropDismiss"
         when: windowShown
 
-        // a menu left open by a failed test covers the window with its scrim
-        // and swallows the next test's clicks
         function cleanup() { dm.close() }
 
         function openMenu() {
@@ -45,8 +36,6 @@ Item {
             tryCompare(dm, "visible", false, 1000)
         }
 
-        // the field ignores a click within 300ms of the popup closing, so a
-        // test that reopens straight after another closed it waits that out
         function openSelect() {
             wait(350)
             mouseClick(sel)
@@ -65,9 +54,6 @@ Item {
             tryCompare(sel, "open", false, 1000)
         }
 
-        // A dropdown is at least as wide as its field: sized to its longest
-        // label alone, it would hang off the left edge under a field that
-        // fills its row.
         function test_a_menu_is_as_wide_as_the_field_it_drops_from() {
             dm.openAt(root.Window.window, wideHead.x, wideHead.y + wideHead.height,
                       [{ label: "Off", act: () => {} }, { label: "On", act: () => {} }], wideHead)

@@ -70,7 +70,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            ninja-build g++ \
+            ninja-build g++ ccache \
             libgl1-mesa-dev libglew-dev libgles2-mesa-dev \
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
@@ -126,10 +126,39 @@ jobs:
             vendor/presets
           key: vendor-shared-${{ hashFiles('scripts/setup-vendor.sh', 'scripts/build-ffmpeg.sh', 'scripts/fetch-presets.sh', 'patches/projectm-caller-fbo.patch') }}
 
+      # the build's objects, kept between runs: each run restores the newest and saves its own
+      - name: Compiler cache
+        id: ccache
+        run: |
+          {
+            echo "CCACHE_DIR=$RUNNER_TEMP/ccache"
+            echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+            echo "CCACHE_MAXSIZE=2G"
+          } >> "$GITHUB_ENV"
+          echo "key=ccache-tests-gcc$(gcc -dumpfullversion)-" >> "$GITHUB_OUTPUT"
+      - name: Restore compiler cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ${{ steps.ccache.outputs.key }}${{ github.run_id }}
+          restore-keys: ${{ steps.ccache.outputs.key }}
+
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
       - name: Build
-        run: cmake --build build -j"$(nproc)"
+        id: build
+        run: |
+          ccache -z
+          cmake --build build -j"$(nproc)"
+          ccache -s
+      - name: Save compiler cache
+        if: always() && steps.build.outcome != 'skipped' && steps.build.outcome != 'cancelled'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ${{ steps.ccache.outputs.key }}${{ github.run_id }}
 
       # a real GL context: offscreen has none, and projectM loads no presets
       # without one. The QML suites set offscreen for themselves.

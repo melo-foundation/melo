@@ -1,7 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 
-// The yt-dlp playlist fallback, with YouTube.js failing and yt-dlp a stand-in
-// that holds a playlist of `size` videos.
 const h = vi.hoisted(() => ({ ytdlp: vi.fn(), size: 0 }));
 vi.mock("./ytdlp", () => ({ ytdlp: h.ytdlp, looksStale: () => false, ytdlpChannel: () => "stable",
                             updateOnEvidence: async () => "skipped" }));

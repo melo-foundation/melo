@@ -9,19 +9,15 @@
 class SidecarProcess;
 class QTimer;
 
-// One in-flight JSON-RPC call. Self-deletes after finished/failed fires.
 class RpcCall : public QObject {
     Q_OBJECT
 signals:
     void finished(const QJsonValue& result);
-    void failed(int code, const QString& message);
-    // a callPrepared reply: what its prepare made of the result, off the GUI thread
+    void failed(int code, const QString& message, const QJsonValue& data);
     void prepared(std::shared_ptr<void> value);
     friend class RpcClient;
 };
 
-// JSON-RPC 2.0 client over a SidecarProcess. Rejects all in-flight calls when
-// the process dies; caller (SidecarService) re-initializes on restart.
 class RpcClient : public QObject {
     Q_OBJECT
 public:
@@ -29,8 +25,6 @@ public:
 
     RpcCall* call(const QString& method, const QJsonObject& params = {}, int timeoutMs = 30000);
     int inFlight() const { return int(pending_.size()); }
-    // the reply line is parsed and handed to prepare on a pool thread; prepared() carries what
-    // it returns, on the caller's thread. For replies too big to parse on the GUI thread.
     using Prepare = std::function<std::shared_ptr<void>(const QJsonValue& result)>;
     RpcCall* callPrepared(const QString& method, const QJsonObject& params, Prepare prepare,
                           int timeoutMs = 30000);

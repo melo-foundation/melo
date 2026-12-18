@@ -7,14 +7,8 @@
 
 class QShortcut;
 
-// One occupant per gesture. compact.escape is not a global Escape: it is a
-// no-op while the shell is full. Plugin command ids split on the first dot
-// and leave through pluginInvoker_; builtins (no dot) emit invoked for
-// Main.qml. Keys install as QShortcut with Qt::ApplicationShortcut.
 class CommandMap : public QObject {
     Q_OBJECT
-    // A field in a Qt.Popup has the keyboard: X11 never makes a popup the focus
-    // window, so the focus object alone shows nobody typing and Backspace fires.
     Q_PROPERTY(bool popupTyping READ popupTyping WRITE setPopupTyping NOTIFY popupTypingChanged)
 public:
     explicit CommandMap(QObject* parent = nullptr);
@@ -25,16 +19,13 @@ public:
     Q_INVOKABLE void setKey(const QString& commandId, const QString& qtSequence);
     Q_INVOKABLE void clearKeys();
     Q_INVOKABLE void setTyping(bool on);
-    // SettingsWindow keyCatcher: ApplicationShortcut would steal recorded keys.
     Q_INVOKABLE void setCapturing(bool on);
     bool popupTyping() const { return popupTyping_; }
     void setPopupTyping(bool on);
-    // Same path as QGuiApplication::focusObjectChanged. Public so tests can
-    // synthesize a cursorPosition object without a real window.
     void handleFocusObjectChanged(QObject* focusObject);
     void setPluginInvoker(std::function<bool(const QString& pluginId, const QString& id)> fn);
 signals:
-    void invoked(const QString& commandId); // builtins; Main.qml handles
+    void invoked(const QString& commandId);
     void popupTypingChanged();
 private:
     void applyShortcutEnabled(QShortcut* sc, const QString& commandId) const;

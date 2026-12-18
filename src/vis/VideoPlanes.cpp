@@ -30,7 +30,6 @@
 
 namespace {
 
-// One QSGTexture per plane, rebuilt when a plane's size or format moves.
 class UploadTextures : public VideoTextures {
 public:
     explicit UploadTextures(QQuickWindow* w) : window_(w) {}
@@ -46,13 +45,12 @@ public:
                 tex_[p].reset();
                 rt = rhi->newTexture(fmt, size, 1);
                 if (!rt->create()) { delete rt; return false; }
-                tex_[p].reset(window_->createTextureFromRhiTexture(rt));   // the wrapper owns rt
+                tex_[p].reset(window_->createTextureFromRhiTexture(rt));
                 if (!tex_[p]) { delete rt; return false; }
                 tex_[p]->setFiltering(QSGTexture::Linear);
                 tex_[p]->setHorizontalWrapMode(QSGTexture::ClampToEdge);
                 tex_[p]->setVerticalWrapMode(QSGTexture::ClampToEdge);
             }
-            // No copy: the material pins the frame until the next sync, past this frame's endFrame().
             QRhiTextureSubresourceUploadDescription sub(QByteArray::fromRawData(
                 reinterpret_cast<const char*>(pl.data), pl.stride * pl.height));
             sub.setDataStride(quint32(pl.stride));
@@ -68,7 +66,7 @@ private:
     std::unique_ptr<QSGTexture> tex_[3];
 };
 
-}  // namespace
+}
 
 std::unique_ptr<VideoTextures> makeUploadTextures(QQuickWindow* window) {
     return std::make_unique<UploadTextures>(window);
@@ -99,8 +97,6 @@ QShader loadShader(const QString& file) {
     return f.open(QIODevice::ReadOnly) ? QShader::fromSerialized(f.readAll()) : QShader();
 }
 
-// The material's pipeline against a 1x1 target: the program links (or not) here,
-// once, instead of failing in the scene graph on every frame.
 const char* tryPipeline(QRhi* rhi, VideoFormat format, QShader::Variant variant = QShader::StandardShader) {
     const VideoPlanesShaderFiles& files = videoPlanesShaderFiles();
     const QShader vs = loadShader(files.vert);
@@ -128,7 +124,7 @@ const char* tryPipeline(QRhi* rhi, VideoFormat format, QShader::Variant variant 
     srb->setBindings(bindings.cbegin(), bindings.cend());
     std::unique_ptr<QRhiGraphicsPipeline> ps(rhi->newGraphicsPipeline());
     ps->setShaderStages({{QRhiShaderStage::Vertex, vs, variant}, {QRhiShaderStage::Fragment, fs}});
-    QRhiVertexInputLayout layout;   // QSGGeometry::defaultAttributes_TexturedPoint2D()
+    QRhiVertexInputLayout layout;
     layout.setBindings({{quint32(4 * sizeof(float))}});
     layout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float2, 0},
                           {0, 1, QRhiVertexInputAttribute::Float2, quint32(2 * sizeof(float))}});
@@ -142,22 +138,21 @@ const char* tryPipeline(QRhi* rhi, VideoFormat format, QShader::Variant variant 
     return why;
 }
 
-}  // namespace
+}
 
 namespace {
 std::atomic<bool> s_warmBusy{false}, s_warmStop{false};
-// a context still linking when the platform goes away crashes: see videoPlanesExitIfLinking
 struct WarmThread {
     std::thread t;
     ~WarmThread() { if (t.joinable()) t.join(); }
 } s_warm;
-}  // namespace
+}
 
 void videoPlanesWarm(QQuickWindow* w) {
     static bool once = false;
     QRhi* rhi = w ? w->rhi() : nullptr;
     if (once || !rhi || rhi->backend() != QRhi::OpenGLES2 || !QOpenGLContext::supportsThreadedOpenGL()) return;
-    if (QThread::currentThread() != qApp->thread()) {   // the offscreen surface is the GUI thread's to make
+    if (QThread::currentThread() != qApp->thread()) {
         QMetaObject::invokeMethod(qApp, [p = QPointer<QQuickWindow>(w)] { if (p) videoPlanesWarm(p); });
         return;
     }
@@ -167,9 +162,8 @@ void videoPlanesWarm(QQuickWindow* w) {
     const QSurfaceFormat format = native->context->format();
     QOffscreenSurface* surface = QRhiGles2InitParams::newFallbackSurface(format);
     s_warmBusy = true;
-    // quit links nothing more; the link under way cannot be stopped
     QObject::connect(qApp, &QCoreApplication::aboutToQuit, [] { s_warmStop = true; });
-    int delayMs = 0;   // test seam: each link takes this much longer
+    int delayMs = 0;
 #if defined(MELO_DEV_SWITCHES) || defined(MELO_VIDEOPLANES_TEST)
     delayMs = qEnvironmentVariableIntValue("MELO_WARM_DELAY_MS");
 #endif
@@ -185,7 +179,6 @@ void videoPlanesWarm(QQuickWindow* w) {
             params.format = format;
             params.fallbackSurface = surface;
             std::unique_ptr<QRhi> own(s_warmStop ? nullptr : QRhi::create(QRhi::OpenGLES2, &params));
-            // both vertex variants: a merged batch draws with the batchable one
             if (own)
                 for (VideoFormat f : {VideoFormat::NV12, VideoFormat::I420})
                     for (QShader::Variant v : {QShader::StandardShader, QShader::BatchableVertexShader}) {
@@ -214,7 +207,6 @@ void videoPlanesExitIfLinking(int code) {
 bool videoPlanesBuild(QQuickWindow* w, VideoFormat format) {
     QRhi* rhi = w ? w->rhi() : nullptr;
     if (!rhi || format == VideoFormat::RGBA) return false;
-    // per RHI: bit 0 tried, bit 1 builds; NV12 in the low pair, I420 in the next
     static QHash<QRhi*, int> verdicts;
     const int shift = format == VideoFormat::NV12 ? 0 : 2;
     int& v = verdicts[rhi];
@@ -236,7 +228,6 @@ public:
         setShaderFileName(FragmentStage, f == VideoFormat::NV12 ? files.nv12 : files.i420);
     }
 
-    // The upload happens once a frame, where the render state hands out the update batch.
     bool updateUniformData(RenderState& state, QSGMaterial* newMat, QSGMaterial*) override {
         auto* m = static_cast<VideoPlanesMaterial*>(newMat);
         if (m->uploaded_ != m->serial_) {
@@ -244,15 +235,10 @@ public:
             if (m->textures_->update(*m->frame_, state.rhi(), state.resourceUpdateBatch()))
                 m->uploaded_ = m->serial_;
         }
-        // std140: mat4 at 0, mat4 at 64, float at 128, then the filter: kinds at 144,
-        // opacities at 160, the frame's size at 176, par2[4] at 192, par3[4] at 256, palette[16] at 320,
-        // each layer's first chosen colour at 576 and their counts at 592, par4[4] at 608, par5[4] at 672, par6[4] at 736
         QByteArray* buf = state.uniformData();
         Q_ASSERT(buf->size() >= 800);
         if (state.isMatrixDirty())
             std::memcpy(buf->data(), state.combinedMatrix().constData(), 64);
-        // videoColorMatrix is row-major; QMatrix4x4(const float*) reads row-major and
-        // constData() is column-major, the layout a GLSL mat4 uniform takes.
         const QMatrix4x4 cm(videoColorMatrix(m->frame_->color).data());
         std::memcpy(buf->data() + 64, cm.constData(), 64);
         float kinds[4] = {0, 0, 0, 0}, opac[4] = {0, 0, 0, 0}, pars[32] = {}, pal[64] = {}, palAt[4], palN[4], p456[48];
@@ -266,7 +252,6 @@ public:
         std::memcpy(buf->data() + 576, palAt, 16);
         std::memcpy(buf->data() + 592, palN, 16);
         std::memcpy(buf->data() + 608, p456, 192);
-        // the filter's blue-noise tile, uploaded once
         if (!m->noise_) {
             QRhiTexture* rt = state.rhi()->newTexture(QRhiTexture::R8, QSize(64, 64), 1);
             if (rt->create()) {
@@ -304,15 +289,12 @@ QSGMaterialShader* VideoPlanesMaterial::createShader(QSGRendererInterface::Rende
     return new VideoPlanesShader(format_);
 }
 
-// Two pictures never share a batch: each has its own textures.
 int VideoPlanesMaterial::compare(const QSGMaterial* other) const {
     return this == other ? 0 : (this < other ? -1 : 1);
 }
 
 bool VideoPlanesMaterial::setFilter(const std::vector<mediafilter::Layer>& layers) {
     std::vector<mediafilter::Layer> l(layers.begin(), layers.begin() + std::min<size_t>(layers.size(), mediafilter::kMaxLayers));
-    // every field the uniforms carry: an option past eight (dither's tone, edges) or a chosen
-    // colour changed is a change, so a playing video takes it
     auto same = [](const mediafilter::Layer& a, const mediafilter::Layer& b) {
         return a.kind == b.kind && a.opacity == b.opacity && a.p2 == b.p2 && a.p3 == b.p3 && a.p4 == b.p4
             && a.p5 == b.p5 && a.p6 == b.p6 && a.p7 == b.p7 && a.palette == b.palette;

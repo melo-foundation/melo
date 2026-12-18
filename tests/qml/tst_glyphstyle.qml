@@ -3,7 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/style/glyphsets.js" as GlyphSets
 
-// glyphStyle: one style for every glyph, or one per group with the rest on `default`
 TestCase {
     name: "GlyphStyle"
     function init() { Theme.held = true }
@@ -22,11 +21,9 @@ TestCase {
         Theme.ts.glyphStyle = { "default": "heavy", "transport": "solid" }; Theme.tsChanged()
         for (const k of ["prev", "play", "pause", "next"]) compare(Theme.glyphTable[k], GlyphSets.sets.solid[k], k)
         compare(Theme.glyphTable.search, GlyphSets.sets.heavy.search)
-        // a stroked built-in the heavy set leaves as it is: heavy strokes, square ends, mitred
         compare(Theme.glyphTable.download.cap, "square")
         compare(Theme.glyphTable.download.join, "miter")
         compare(Theme.glyphTable.download.sw, GlyphSets.heavySw)
-        // a group without the default: the built-ins elsewhere
         Theme.ts.glyphStyle = { "bar": "solid" }; Theme.tsChanged()
         compare(Theme.glyphTable.queue, GlyphSets.sets.solid.queue)
         compare(Theme.glyphTable.search, Theme.glyphDefaults.search)

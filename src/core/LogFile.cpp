@@ -1,4 +1,5 @@
 #include "LogFile.h"
+#include "../audio/UriLog.h"
 
 #include <QDir>
 #include <QFile>
@@ -28,7 +29,6 @@ LogFile::~LogFile() { if (f_) std::fclose(f_); }
 void LogFile::open() {
     f_ = std::fopen(QFile::encodeName(path_).constData(), "ab");
     size_ = f_ ? QFileInfo(path_).size() : 0;
-    // owner only, as settings.v2.json: it names what was played
     if (f_) QFile::setPermissions(path_, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
 }
 
@@ -52,10 +52,9 @@ void LogFile::writeLine(const QByteArray& line) {
 void LogFile::flush() { if (f_) std::fflush(f_); }
 
 QByteArray LogFile::redact(const QByteArray& line) {
-    // cheap gate: most lines carry none of these
     static const QByteArray hints[] = {"googlevideo", "ookie", "uthorization", "SAPISID", "SID=", "LOGIN_INFO",
                                        "__Secure-", "__Host-", "VISITOR_", "CONSENT", "ST-", "=", "\":",
-                                       "\tTRUE\t", "\tFALSE\t", "domain"};
+                                       "\tTRUE\t", "\tFALSE\t", "domain", "://", ":\\/\\/"};
     bool maybe = false;
     for (const QByteArray& h : hints) if (line.contains(h)) { maybe = true; break; }
     if (!maybe) return line;
@@ -69,28 +68,23 @@ QByteArray LogFile::redact(const QByteArray& line) {
         { QRegularExpression(QStringLiteral(R"re(\bSAPISID(?:1P|3P)?HASH\s+\S+)re")), QStringLiteral("SAPISIDHASH <redacted>") },
         { QRegularExpression(QStringLiteral(R"re(\b(SAPISID|APISID|HSID|SSID|SID|SIDCC|LSID|OSID|NID|YSC|PREF|SOCS|AEC|CONSENT|LOGIN_INFO|VISITOR_INFO1_LIVE|VISITOR_PRIVACY_METADATA|__Secure-[0-9A-Za-z_-]+|__Host-[0-9A-Za-z_-]+|ST-[0-9A-Za-z_-]+)=[^;\s"',]+)re")),
           QStringLiteral("\\1=<redacted>") },
-        // a cookies.txt line: domain, flag, path, secure, expiry, name, value;
-        // anywhere on the line, as the sidecar's lines carry a prefix
         { QRegularExpression(QStringLiteral(R"re((^|\s)(\S+\t(?:TRUE|FALSE)\t\S*\t(?:TRUE|FALSE)\t-?\d*\t[^\t]*\t)[^\t\r\n]*)re")),
           QStringLiteral("\\1\\2<redacted>") },
-        // a raw header pair, as Node prints one: ['cookie', '…'] or ["set-cookie","…"]
         { QRegularExpression(QStringLiteral(R"re((['"])((?:set-)?cookie|authorization)\1(\s*,\s*)(['"])(?:(?!\4).)*\4)re"),
                              QRegularExpression::CaseInsensitiveOption),
           QStringLiteral("\\1\\2\\1\\3\\4<redacted>\\4") },
-        { QRegularExpression(QStringLiteral(R"re(([?&;](?:sig|signature|lsig|key|api_key|apikey|token|pot|access_token|refresh_token|visitorData|visitor_data)=)[^&\s"'#]+)re"),
+        { QRegularExpression(QStringLiteral(R"re(([?&;](?:sig|signature|lsig|key|api_key|apikey|token|pot|access_token|refresh_token|visitorData|visitor_data|user)=)[^&\s"'#]+)re"),
                              QRegularExpression::CaseInsensitiveOption),
           QStringLiteral("\\1<redacted>") },
-        { QRegularExpression(QStringLiteral(R"re("(visitorData|poToken|po_token|lastfmApiKey|apiKey|api_key|token|accessToken|refreshToken|cookie|cookies)"\s*:\s*"[^"]*")re"),
+        { QRegularExpression(QStringLiteral(R"re("(visitorData|poToken|po_token|lastfmApiKey|acoustidApiKey|acoustidUserKey|apiKey|api_key|token|accessToken|refreshToken|cookie|cookies|password|secret)"\s*:\s*"[^"]*")re"),
                              QRegularExpression::CaseInsensitiveOption),
           QStringLiteral("\"\\1\":\"<redacted>\"") },
-        { QRegularExpression(QStringLiteral(R"re(\b(visitorData|poToken|po_token|lastfmApiKey|apiKey|api_key)(\s*[:=]\s*)(?!<redacted>)[A-Za-z0-9_\-%.=]{8,})re")),
+        { QRegularExpression(QStringLiteral(R"re(\b(visitorData|poToken|po_token|lastfmApiKey|acoustidApiKey|acoustidUserKey|apiKey|api_key)(\s*[:=]\s*)(?!<redacted>)[A-Za-z0-9_\-%.=]{8,})re")),
           QStringLiteral("\\1\\2<redacted>") },
     };
-    QString s = QString::fromUtf8(line);
+    QString s = redactUrisIn(QString::fromUtf8(line));
     for (const Rule& r : rules) s.replace(r.re, r.with);
-    // a cookie object, as JSON ({"domain":..,"value":"…"}) or as Node's inspect
-    // prints one ({ domain: .., value: '…' }): every value on the line
-    if (s.contains(QLatin1String("domain"))) {
+    if (s.contains(QLatin1String("domain")) || s.contains(QLatin1String("name"))) {
         static const QRegularExpression json(QStringLiteral(R"re("value"\s*:\s*"(?:[^"\\]|\\.)*")re"));
         static const QRegularExpression inspect(QStringLiteral(R"re(\bvalue\s*:\s*'(?:[^'\\]|\\.)*')re"));
         s.replace(json, QStringLiteral("\"value\":\"<redacted>\""));
@@ -98,8 +92,6 @@ QByteArray LogFile::redact(const QByteArray& line) {
     }
     return s.toUtf8();
 }
-
-// ---- the tee ----
 
 namespace {
 std::atomic<bool> g_running{false};
@@ -121,7 +113,6 @@ void writeAll(int fd, const char* p, ssize_t n) {
 }
 #endif
 
-// Qt's messages when Qt does not print them to stderr itself
 void teeHandler(QtMsgType type, const QMessageLogContext& ctx, const QString& msg) {
 #ifdef Q_OS_UNIX
     if (g_appendQt && g_running.load()) {
@@ -133,14 +124,9 @@ void teeHandler(QtMsgType type, const QMessageLogContext& ctx, const QString& ms
 }
 
 #ifdef Q_OS_UNIX
-// Qt's messages arrive twice when Qt also prints them to stderr: the handler's
-// copy is read first (its pipe is drained before fd 2) and the stderr copy that
-// matches it is not logged again. The real stderr (the journal, when started
-// from a .desktop file) gets the redacted line too; a line without its newline
-// goes out after 250 ms of quiet.
 void work() {
-    QByteArray pending[2];   // [0] the Qt pipe, [1] fd 2
-    qsizetype echoed = 0;    // bytes of pending[1] already on the real stderr
+    QByteArray pending[2];
+    qsizetype echoed = 0;
     const auto echo = [](const QByteArray& part, bool newline) {
         const QByteArray out = LogFile::redact(part) + (newline ? "\n" : "");
         writeAll(g_origErr, out.constData(), out.size());
@@ -175,7 +161,7 @@ void work() {
                     g_log->writeLine(line);
                 }
             } else if (i == 0 && (n == 0 || (errno != EAGAIN && errno != EINTR))) {
-                qtOpen = false;   // stopTee closed it: drain fd 2 and end
+                qtOpen = false;
             }
         }
         if (any) g_log->flush();
@@ -187,12 +173,8 @@ void work() {
     g_log->flush();
 }
 #endif
-}  // namespace
+}
 
-// fd 2 itself is never touched: every process melo starts inherits the real
-// stderr, so none holds the pipe and none can die of SIGPIPE once melo has
-// quit. Only melo's stdio `stderr` stream is pointed at the pipe; the pipe's
-// write end is close-on-exec.
 bool LogFile::startTee(const QString& dir, bool smoke) {
 #if defined(Q_OS_UNIX) && defined(__GLIBC__)
     if (g_running.load()) return true;
@@ -201,14 +183,13 @@ bool LogFile::startTee(const QString& dir, bool smoke) {
     if (::pipe2(qp, O_CLOEXEC) != 0) { ::close(ep[0]); ::close(ep[1]); return false; }
     std::FILE* tee = ::fdopen(ep[1], "w");
     if (!tee) { for (int fd : {ep[0], ep[1], qp[0], qp[1]}) ::close(fd); return false; }
-    std::setvbuf(tee, nullptr, _IONBF, 0);   // as main() sets stderr: a crash loses nothing buffered
+    std::setvbuf(tee, nullptr, _IONBF, 0);
     std::fflush(stderr);
     g_origErr = ::fcntl(2, F_DUPFD_CLOEXEC, 3);
     g_log = new LogFile(dir);
     g_errRead = ep[0]; g_qtRead = qp[0]; g_qtWrite = qp[1];
     ::fcntl(g_errRead, F_SETFL, ::fcntl(g_errRead, F_GETFL) | O_NONBLOCK);
     ::fcntl(g_qtRead, F_SETFL, ::fcntl(g_qtRead, F_GETFL) | O_NONBLOCK);
-    // the smoke handler prints every message itself, unformatted
     g_appendQt = !smoke;
     g_running = true;
     g_teeFile = tee;
@@ -229,11 +210,9 @@ void LogFile::stopTee() {
     qInstallMessageHandler(g_prev);
     g_running = false;
     stderr = g_stdErr;
-    // The stream stays open: GStreamer and GLib keep the stderr they saw at
-    // init. Its fd now points at the real stderr, which also closes the pipe.
     std::fflush(g_teeFile);
     ::dup2(g_origErr, ::fileno(g_teeFile));
-    ::close(g_qtWrite);         // tells the worker to drain and end
+    ::close(g_qtWrite);
     g_worker.join();
     ::close(g_errRead); ::close(g_qtRead); ::close(g_origErr);
     delete g_log; g_log = nullptr;

@@ -1,16 +1,14 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "fs";
-import { tmpdir } from "os";
+import { mkdirSync, writeFileSync, rmSync } from "fs";
 import { join } from "path";
 import { setEnv } from "./env";
 import { saveSettings } from "./settings";
 import * as innertube from "./innertube";
 import * as gc from "./guest-cookies";
+import { tempDir } from "./test-temp";
 
-// A reset must not keep sending the old session's visitor id: YouTube would
-// keep recommending from the old history.
 describe("guest session reset", () => {
-  const dir = mkdtempSync(join(tmpdir(), "melo-reset-"));
+  const dir = tempDir("melo-reset-");
   const far = Math.floor(Date.now() / 1000) + 86400;
   const sent: { url: string; vi: string; vd: string }[] = [];
   let fresh = false;
@@ -26,7 +24,7 @@ describe("guest session reset", () => {
       const h = init.headers || {};
       const vi = /VISITOR_INFO1_LIVE=([^;]+)/.exec(h["Cookie"] || "")?.[1] || "-";
       let vd = "-";
-      try { vd = JSON.parse(init.body).context.client.visitorData ?? "-"; } catch { /* no body */ }
+      try { vd = JSON.parse(init.body).context.client.visitorData ?? "-"; } catch { }
       sent.push({ url, vi, vd });
       if (url === "https://www.youtube.com" && fresh)
         return new Response("x", { headers: [["set-cookie", "VISITOR_INFO1_LIVE=VI_A2; Domain=.youtube.com; Path=/"]] });
@@ -44,7 +42,7 @@ describe("guest session reset", () => {
   it("home feed drops the old visitor id", async () => {
     await innertube.fetchRecommendedChips("guest", "", "A");
     fresh = true; await gc.resetGuestSession("A"); fresh = false;
-    innertube.clearCookieCache();   // what cookies/resetGuest does after the reset
+    innertube.clearCookieCache();
     await innertube.fetchRecommendedContinuation("tok", "guest", "", "A");
     const r = last("/browse");
     expect(r.vi).toBe("VI_A2");

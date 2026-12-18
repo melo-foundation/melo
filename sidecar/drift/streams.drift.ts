@@ -7,9 +7,7 @@ import {
   fetchStreamUrl, fetchPlaylistTracks, invalidateStreamCache, mainSession, pickAudioFormat, runYtdlpStream, withVideoPot,
 } from "../src/streams";
 
-// One test per layer of the in-process path, so a red run names the layer that broke:
-// PO token, YTMUSIC player, MWEB player, decipher and n, the tail probe; yt-dlp on its own.
-const NON_MUSIC = "jNQXAC9IVRw";   // YTMUSIC says UNPLAYABLE for it; MWEB plays it
+const NON_MUSIC = "jNQXAC9IVRw";
 
 async function info(videoId: string, client: "YTMUSIC" | "MWEB") {
   const yt = await mainSession();
@@ -63,7 +61,6 @@ describe("streams drift: in-process layers", () => {
 
 describe("streams drift (yt-dlp)", () => {
   beforeAll(async () => {
-    // MELO_DRIFT_YTDLP: a yt-dlp already on this machine, used as it is
     if (process.env.MELO_DRIFT_YTDLP) setEnv({ ...getEnv(), ytdlpPath: process.env.MELO_DRIFT_YTDLP });
     if (!ensureYtdlp() && !(await downloadYtdlp())) throw new Error("could not download yt-dlp");
   });
@@ -77,21 +74,13 @@ describe("streams drift (yt-dlp)", () => {
     expect(String(r.url)).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/s\//);
   });
 
-  // Seeded mixes are read from the mix panel: watch_next_feed is the related-
-  // videos rail (shelves, Shorts carousels), so a mix read from it fills with
-  // non-tracks. Live, because the failure is YouTube changing the route.
   it("opens a seeded mix from the mix panel, not the recommendations rail", async () => {
     const r: any = await fetchPlaylistTracks("RD" + STABLE_VIDEO);
     expect(r.ok, failure(r.error || "")).toBe(true);
     expect(r.tracks.length).toBeGreaterThan(5);
 
-    // The panel starts with the seed itself; the sidebar never does. That is
-    // the cheapest signal telling the two routes apart without asserting
-    // anything about which songs YouTube picks today.
     expect(r.tracks[0]?.id).toBe(STABLE_VIDEO);
 
-    // Every row is a playable video with a duration. The sidebar's shelves and
-    // Shorts rails have neither, so this fails if the route regresses.
     const untitled = r.tracks.filter((t: any) => !t.title || !String(t.id).match(/^[\w-]{11}$/));
     expect(untitled, `rows that are not videos: ${JSON.stringify(untitled.slice(0, 3))}`)
       .toHaveLength(0);

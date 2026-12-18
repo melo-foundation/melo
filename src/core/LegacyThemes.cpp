@@ -37,10 +37,6 @@ QJsonObject defaultSettingsJson() {
         {"titleButtons", "bare"}, {"toolButtons", "bare"}, {"transportButtons", "bare"},
         {"lockStyle", "glyph"}, {"lockPlace", "centre"}, {"popupFrame", "card"},
         {"cardArtCorners", "auto"}, {"insets", QJsonObject{}}, {"glyphs", QJsonObject{}},
-        // Every theme lever needs a default here (background is a part of
-        // its own, the knob insets are in Controls), or picking a built-in
-        // keeps whatever the last theme had. -1 on the insets is "auto", the
-        // knob-size derivation Theme.qml does.
         {"background", QJsonObject{{"type", "none"}}},
         {"sliderKnobInset", -1}, {"scrubberKnobInset", -1},
         {"barMain", "rows"}, {"barNp", "centre"}, {"barMini", "rows"}, {"barTransition", "rise"},
@@ -57,11 +53,6 @@ static QJsonObject merged(const QJsonObject& base, const QJsonObject& over) {
     return out;
 }
 
-// The transparency schemes (Solid, Glass, Transparent) are their own preset
-// kind, so a theme switches between them in one click and the chip names the
-// current one. A menu is opaque on Solid and 65% over a blur otherwise;
-// `menuOpacity` is not a setting but is written into the opacity map
-// (withMenuOpacity for built-ins, applyPreset for presets).
 QJsonObject schemeSolid() {
     return {{"opacityScale", 1.0}, {"glassBlur", "off"},
             {"fadeMode", "off"}, {"miniFadeMode", "off"},
@@ -77,7 +68,6 @@ QJsonObject schemeTransparent() {
             {"fadeMode", "focus"}, {"miniFadeMode", "focus"},
             {"menuOpacity", 0.65}, {"menuBlur", "on"}};
 }
-// `menuOpacity` into the opacity map, where a menu reads it
 static QJsonObject withMenuOpacity(QJsonObject settings) {
     if (!settings.contains(QStringLiteral("menuOpacity"))) return settings;
     QJsonObject op = settings.value(QStringLiteral("opacity")).toObject();
@@ -87,8 +77,6 @@ static QJsonObject withMenuOpacity(QJsonObject settings) {
     return settings;
 }
 
-// A built-in's "systemaccent:#x" accent as a tint of that colour, accent and
-// accentHover following it; accentHover at alpha 0xdd.
 static QJsonObject withDesktopTint(QJsonObject theme) {
     QJsonObject pal = theme["palette"].toObject();
     const QString accent = pal["accent"].toString();
@@ -106,9 +94,6 @@ static QJsonObject withDesktopTint(QJsonObject theme) {
 
 QList<QJsonObject> legacyBuiltIns() {
     const QJsonObject defs = defaultSettingsJson();
-    // A built-in carries every part, melo's defaults under its own scheme,
-    // so picking one is a whole reset.
-    // the see-through ones' visualizer follows the master
     const QJsonObject masterVis{{"visualizerOpacityMode", "master"}};
     const QJsonObject glassy = merged(merged(defs, schemeGlass()), masterVis);
     const QJsonObject solid = merged(defs, schemeSolid());
@@ -132,10 +117,6 @@ QList<QJsonObject> legacyBuiltIns() {
         {"tooltip", "#d6d6d6"}, {"text", "#1a1a1a"}, {"textSoft", "#666666"},
         {"textDim", "#555555"}, {"textFaint", "#888888"}, {"accent", "systemaccent:#cc3333"},
         {"accentHover", "systemaccent:#b82a2a"}, {"border", "#d0d0d0"}, {"borderStrong", "#b0b0b0"}});
-    // The OS's colours: every value is a sentinel resolved in applyPalette()
-    // from QGuiApplication::palette(), which the platform theme fills from the
-    // desktop (kdeglobals on Plasma, the portal elsewhere), so this theme
-    // follows light/dark without storing a colour. Derivations: systemRole().
     const QJsonObject systemPalette = jpal({
         {"window", "system:window"}, {"chrome", "system:base"}, {"player", "system:elevated"},
         {"panel", "system:base"}, {"dialog", "system:elevated"}, {"menu", "system:overlay"},
@@ -163,8 +144,6 @@ QList<QJsonObject> legacyBuiltIns() {
         {"accentHover", "#1e5caa"}, {"border", "#c0cce0"}, {"borderStrong", "#a0b4cc"},
         {"highlight", "#1e5caa"}});
 
-    // the see-through built-ins keep their words legible with an outline on
-    // the text ink: adaptive, so it is the words' own inverse on any palette
     auto outlined = [](const QJsonObject& palette) {
         QJsonObject pal = palette;
         const QJsonValue tv = pal["text"];
@@ -177,21 +156,14 @@ QList<QJsonObject> legacyBuiltIns() {
     };
     auto mk = [](const QString& id, const QString& name, const QJsonObject& palette,
                  const QJsonObject& settings) {
-        // as the last format before the role tree drew them: a state follows the generic hover
         return withDesktopTint(QJsonObject{{"version", ThemeFormat::kRoleTreeVersion - 1}, {"id", id}, {"name", name},
                            {"palette", palette},
-                           // the scheme's master, folded into the map it has to
-                           // reach — see ThemeFormat::foldOpacityScale
                            {"settings", ThemeFormat::foldOpacityScale(withMenuOpacity(settings))},
                            {"builtIn", true}});
     };
 
     return {
-        // Follows the desktop. First in the list because people look for it
-        // by name. Solid, like the desktop it follows, and the default a fresh
-        // install starts on, so first run does not open see-through.
         mk("system", "System", systemPalette, solid),
-        // dark glassy
         mk("dark-default", "Dark Glass", darkPalette, glassy),
         mk("midnight-blue", "Midnight Blue", midnightPalette,
            merged(glassy, {{"opacityScale", 0.5}})),
@@ -217,7 +189,6 @@ QList<QJsonObject> legacyBuiltIns() {
         {"accentHover", "#e880a0"}, {"border", "#301a24"}, {"borderStrong", "#503040"},
         {"textOnAccent", "#150a10"}}),
            merged(glassy, {{"opacityScale", 0.5}})),
-        // dark solid
         mk("dark-solid", "Dark", darkPalette, solid),
         mk("oled-black", "OLED Black", jpal({
         {"window", "#000000"}, {"chrome", "#080808"}, {"player", "#0e0e0e"},
@@ -249,10 +220,8 @@ QList<QJsonObject> legacyBuiltIns() {
         {"accentHover", "#60c070"}, {"border", "#1e2c1e"}, {"borderStrong", "#385038"},
         {"textOnAccent", "#0c120c"}}),
            solid),
-        // dark transparent
         mk("dark-transparent", "Dark Transparent", outlined(darkPalette), transparent),
         mk("midnight-transparent", "Blue Transparent", outlined(midnightPalette), transparent),
-        // light
         mk("light", "Light", lightPalette, merged(solid, lightDefs)),
         mk("light-blue", "Light Blue", lightBluePalette, merged(solid, lightDefs)),
         mk("light-glass", "Light Glass", lightPalette,

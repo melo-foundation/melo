@@ -24,8 +24,6 @@
 using ThemeMigration::kStarsId;
 using Lookup = std::function<QJsonObject(const QString&)>;
 
-// A folder that refuses new files. Windows ignores a folder's read-only flag:
-// a deny entry for Everyone stops them instead.
 static void setWritable(const QString& dir, bool writable) {
 #ifdef Q_OS_WIN
     const QString native = QDir::toNativeSeparators(dir);
@@ -38,10 +36,6 @@ static void setWritable(const QString& dir, bool writable) {
 #endif
 }
 
-// A settings blob an older melo left behind, migrated by a real
-// ThemeStore, draws what that melo drew. The before side is the old merge
-// (theme <- ui, opacityScale for a surface the map lacks, glassBlur as the
-// blur) through ThemeStore::drawnPalette; the after side is the store.
 class TestThemeMigration : public QObject {
     Q_OBJECT
 
@@ -65,7 +59,6 @@ class TestThemeMigration : public QObject {
         return t;
     }
     static QList<QJsonObject> bundled() { return {bundledFile("modern"), bundledFile("hifi")}; }
-    // an older melo's parts: today's keys and the retired transparency ones
     static QMap<QString, QStringList> oldParts() {
         auto parts = ThemeStore::keysOfParts();
         parts["transparency"] << "opacityScale" << "glassBlur";
@@ -78,7 +71,6 @@ class TestThemeMigration : public QObject {
             if (it.key() != QLatin1String("behaviour") && it.key() != QLatin1String("size")) out += it.value();
         return out;
     }
-    // what an older melo looked a theme up in: the built-ins it had, then the files
     static Lookup oldLookup(const QList<QJsonObject>& files = {}) {
         return [files](const QString& id) -> QJsonObject {
             for (const QJsonObject& t : legacyBuiltIns()) if (t["id"].toString() == id) return t;
@@ -87,8 +79,6 @@ class TestThemeMigration : public QObject {
             return {};
         };
     }
-    // ui as an older melo left it after wearing `theme` whole: every look key
-    // the theme or the defaults give, no palette edits
     static QVariantMap woreWhole(const QJsonObject& theme, const Lookup& lookup) {
         QVariantMap ui;
         const QJsonObject defs = defaultSettingsJson();
@@ -102,15 +92,16 @@ class TestThemeMigration : public QObject {
         return ui;
     }
 
-    // Theme.qml modeOpacity
     static double modeOpacity(const QString& mode, double value, double master) {
         if (mode == QLatin1String("master")) return master;
         return mode == QLatin1String("custom") ? std::clamp(value, 0.0, 1.0) : 1.0;
     }
-    // Theme.qml roleFrom's opacity: its own, else one its chain names, else a
-    // surface at `scale` (an older melo's opacityScale; 1 since v12) and the rest at 1
     static double drawnOpacity(QJsonObject op, const QVariantMap& pal, double scale, const QString& name) {
         const QString base = name.contains("::") ? QStringLiteral("border") : name.section('@', 0, 0);
+        if (base == name && !op.contains(name) && !pal.contains(name) && ThemeFormat::isNewerRole(name)
+            && ThemeFormat::roleType(name) == QLatin1String("surface") && !ThemeFormat::nodeOf(name).contains(':')
+            && !ThemeFormat::legacyParent(name).isEmpty())
+            return drawnOpacity(op, pal, scale, ThemeFormat::legacyParent(name));
         if (base != name && !op.contains(name)) {
             QString c = base;
             while (!op.contains(c) && !pal.contains(c) && !ThemeFormat::legacyParent(c).isEmpty()) c = ThemeFormat::legacyParent(c);
@@ -125,12 +116,10 @@ class TestThemeMigration : public QObject {
         if (op.contains(name)) return op[name].toDouble();
         return ThemeFormat::isFloatingRole(base) || !ThemeFormat::isLegacySurfaceRole(base) ? 1.0 : scale;
     }
-    // the same of a look this build draws: by the role tree
     static double drawnOpacityNow(const QJsonObject& op, const QVariantMap& pal, const QString& name) {
         if (name.contains("::") || name.contains('@') || ThemeFormat::nodeOf(name).isEmpty()) return op.contains(name) ? op[name].toDouble() : 1.0;
         return ThemeFormat::roleOpacity(QJsonObject::fromVariantMap(pal), op, name, false);
     }
-    // an unset page or row is transparent (Theme.qml roleFallback): no opacity shows
     static bool drawsNothing(const QVariantMap& pal, const QString& name) {
         const QString base = name.contains("::") ? QStringLiteral("border") : name.section('@', 0, 0);
         if ((base != "page" && base != "row") || pal.contains(name)) return false;
@@ -139,16 +128,14 @@ class TestThemeMigration : public QObject {
     }
     struct Look {
         QVariantMap palette;
-        QJsonObject opacity;   // the map as merged, before roleFrom reads it
-        double scale = 1;      // what a surface without its own drew at
+        QJsonObject opacity;
+        double scale = 1;
         QString glassBlur;
-        bool menuBlur = false;   // an older "on" is on
-        double video = 1, visualizer = 1;   // as drawn: opaque 1, master the master, custom its own
+        bool menuBlur = false;
+        double video = 1, visualizer = 1;
         int fontWeight = 0;
         QJsonValue background;
     };
-    // what an older melo drew wearing `theme` under `ui`
-    // `modern`: the look migrates to a Modern preset, where only System follows the desktop
     static Look oldLook(const QJsonObject& theme, const QVariantMap& ui, const Lookup& lookup, bool modern = false) {
         Look l;
         const QString from = theme["parts"].toObject()["palette"].toString();
@@ -162,7 +149,6 @@ class TestThemeMigration : public QObject {
         QJsonArray tints = src["tints"].toArray();
         if (src["shift"].isObject()) tints.prepend(QJsonObject{{"id", ThemeFormat::kAllShiftId}, {"shift", src["shift"]}});
         if (ui.contains("tints")) tints = QJsonValue::fromVariant(ui["tints"]).toArray();
-        // a desktop accent worn as Modern is its fallback
         for (qsizetype i = 0; modern && i < tints.size(); ++i) {
             QJsonObject t = tints[i].toObject();
             const QString c = t["colour"].toString();
@@ -199,7 +185,6 @@ class TestThemeMigration : public QObject {
         l.background = QJsonValue::fromVariant(st.value("background"));
         return l;
     }
-    // one colour however it is spelled: #rrggbb is #ffrrggbb
     static QJsonValue norm(const QJsonValue& v) {
         if (v.isString()) {
             const QColor c(v.toString());
@@ -220,15 +205,10 @@ class TestThemeMigration : public QObject {
     static QString js(const QJsonValue& v) {
         return QString::fromUtf8(QJsonDocument(QJsonArray{v}).toJson(QJsonDocument::Compact));
     }
-    // every palette key, every surface's opacity, the blur, the menu blur, the
-    // modes, the master they read, the weight and the background
-    // `taken`: on Modern, the roles its design picks restyle (NextModern.h)
     static void sameLook(const Look& was, const Look& is, const QString& tag, bool palette = true,
                          const QSet<QString>& taken = {}) {
         if (palette) {
-            // a role as each draws it: the older look by the chain of its day
             const QJsonObject wp = QJsonObject::fromVariantMap(was.palette), ip = QJsonObject::fromVariantMap(is.palette);
-            // a light look's white knob gained a ring in its borderStrong; the volume knob and the scroll thumb follow it
             const QJsonValue ring = norm(QJsonObject{{"layers", QJsonArray{"#ffffff",
                 QJsonObject{{"colour", is.palette.value("borderStrong").toString()}, {"mask", "edge"}, {"maskDist", 1}}}}});
             for (const QString& k : ThemeFormat::legacyRoles()) {
@@ -248,11 +228,9 @@ class TestThemeMigration : public QObject {
                 QVERIFY2(a == b, qPrintable(QStringLiteral("%1 palette %2: %3 became %4").arg(tag, k, js(a), js(b))));
             }
         }
-        // every role at the opacity roleFrom gives it
         QStringList roles = ThemeFormat::legacyRoles() + was.palette.keys() + is.palette.keys() + was.opacity.keys() + is.opacity.keys();
         roles.removeDuplicates();
         for (const QString& r : roles) {
-            // Modern had no scopes before its picks: a scoped role on it is one of them
             if ((drawsNothing(was.palette, r) && drawsNothing(is.palette, r)) || taken.contains(r)
                 || (!taken.isEmpty() && r.contains(QLatin1Char('@')))) continue;
             const double a = drawnOpacity(was.opacity, was.palette, was.scale, r), b = drawnOpacityNow(is.opacity, is.palette, r);
@@ -267,15 +245,12 @@ class TestThemeMigration : public QObject {
         QCOMPARE(norm(is.background), norm(was.background));
     }
 
-    // what Modern changed on purpose since the old looks: Solid draws the surfaces it left at
-    // 0.65 whole; a light look draws Now playing's words in light ink, outlined
     static void approvedChanges(Look& was, const QString& transparency, const QString& mode) {
         static const QStringList content{"player", "card", "button", "hover", "selected", "scrollbar"};
         const bool oldSolid = std::all_of(content.begin(), content.end(), [&](const QString& k) {
             return std::abs(was.opacity.value(k).toDouble(-1) - 0.65) < 1e-9; });
         if (transparency == QLatin1String("solid") && oldSolid)
             for (const QString& k : content) was.opacity[k] = 1.0;
-        // Modern draws no outline on its text in any transparency
         const QVariantMap oldText = was.palette.value("text").toMap();
         if (oldText.value("effect").toMap().value("kind") == QLatin1String("outline")) {
             QVariantMap bare = oldText;
@@ -287,7 +262,6 @@ class TestThemeMigration : public QObject {
                 {"colour", "#ffe0e0e0"},
                 {"effect", QVariantMap{{"colour", QVariantMap{{"source", "adaptive"}}}, {"dx", 0}, {"dy", 0}, {"kind", "outline"},
                                        {"opacity", 0.85}, {"size", 1}, {"soft", 0}}}};
-        // a dark look on Clear: its words over art are its text with the outline at 0.85
         else if (transparency == QLatin1String("clear") && was.palette.value("text").toMap().contains("effect")) {
             QVariantMap over = was.palette.value("text").toMap(), e = over.value("effect").toMap();
             e["opacity"] = 0.85;
@@ -296,8 +270,6 @@ class TestThemeMigration : public QObject {
         }
     }
 
-    // a melo over a fresh config: `files` in themes/, the built-ins shipped,
-    // then `ui` arriving as the saved settings do
     struct Melo {
         QTemporaryDir dir;
         SidecarService sidecar;
@@ -330,7 +302,6 @@ private slots:
         QGuiApplication::setPalette(p);
     }
 
-    // every row of the built-ins table, worn as it was picked
     void everyBuiltInRow_data() {
         QTest::addColumn<QString>("active");
         QTest::addColumn<QString>("colours");
@@ -357,7 +328,6 @@ private slots:
         QTest::newRow("hifi") << "hifi" << "" << "" << "" << 1.0;
     }
     void everyBuiltInRow() { builtInRow(false); }
-    // only the id: what a config that never wore it whole holds
     void everyBuiltInRowBare_data() { everyBuiltInRow_data(); }
     void everyBuiltInRowBare() { builtInRow(true); }
     void builtInRow(bool bare) {
@@ -382,7 +352,6 @@ private slots:
         QCOMPARE(m.ui("themeModel").toInt(), 12);
         QVERIFY(!m.settings.uiHas("opacityScale"));
         QVERIFY(!m.settings.uiHas("glassBlur"));
-        // a v12 file has no glassBlur: the mode stays at its default
         const QString glass = old["settings"].toObject()["glassBlur"].toString(QStringLiteral("off"));
         QCOMPARE(m.settings.uiGet("blurMode", "focus").toString(), glass == QLatin1String("off") ? QStringLiteral("focus") : glass);
         if (!mode.isEmpty()) QCOMPARE(m.ui("colourMode").toString(), mode);
@@ -391,7 +360,6 @@ private slots:
         if (active == QLatin1String("modern")) {
             QCOMPARE(s.wornColour(), colours);
             QCOMPARE(s.wornTransparency(), transparency);
-            // the other pick for Auto
             const QVariantMap picks = m.ui("themePresets").toMap().value("modern").toMap();
             const QHash<QString, QString> pair{{"dark", "light"}, {"light", "dark"}, {"midnight", "light-blue"},
                                                {"light-blue", "midnight"}, {"system", "system"}, {"rose", "light"},
@@ -400,16 +368,13 @@ private slots:
             QCOMPARE(picks.value(kind).toString(), colours);
             QCOMPARE(picks.value(kind == QLatin1String("light") ? "dark" : "light").toString(), pair.value(colours));
             QCOMPARE(picks.value("transparency").toString(), transparency);
-            // no transparency key left over the preset
             for (const QString& k : ThemePresets::transparencyKeys()) QVERIFY2(!m.settings.uiHas(k), qPrintable(k));
         }
-        // the hi-fi's pictures are baked per store; its palette is untouched
         sameLook(was, newLook(s), id, id != QLatin1String("hifi"), active == QLatin1String("modern") ? kNextModernTaken : QSet<QString>{});
         if (QTest::currentTestFailed()) return;
         QVERIFY2(!s.dirty(), qPrintable(id));
     }
 
-    // Dark Glass with colour, tint, master and blur edits
     void migratesEditedDarkGlass_data() {
         QTest::addColumn<QString>("theme");
         QTest::addColumn<QVariantMap>("edits");
@@ -418,7 +383,6 @@ private slots:
         QTest::addColumn<bool>("custom");
         QVariantMap master;
         {
-            // the master slider at 0.6: every non-floating surface at it
             QVariantMap op = QJsonObject(ThemeFormat::opacityJson(0.65)).toVariantMap();
             for (const QString& r : ThemeFormat::legacySurfaceRoles()) if (!ThemeFormat::isFloatingRole(r)) op[r] = 0.6;
             op["menu"] = 0.65;
@@ -431,7 +395,6 @@ private slots:
                                              QVariantMap{{"id", "t1"}, {"name", "A"}, {"colour", "#aa5500"}}}}};
         }
         QTest::newRow("colours, tints and master") << "dark-default" << master << "frosted" << 1.0 << true;
-        // Midnight Blue's map on Dark Glass is Frosted under an Amount
         const QJsonObject mb = legacy("midnight-blue")["settings"].toObject();
         QTest::newRow("map at another level") << "dark-default"
             << QVariantMap{{"opacityScale", 0.5}, {"opacity", mb["opacity"].toObject().toVariantMap()}} << "frosted" << 0.5 / 0.65 << false;
@@ -445,7 +408,6 @@ private slots:
         QTest::newRow("light transparent heavier") << "light-transparent" << QVariantMap{{"fontWeight", 600}, {"glassContrast", 1.3}}
                                                    << "clear" << 1.0 << true;
         QTest::newRow("solid made see-through") << "dark-solid" << master << "solid" << 1.0 << true;
-        // an old Solid with one more surface at 0.65 is an edit: it stays Solid's Custom
         QVariantMap panel = legacy("dark-solid")["settings"].toObject()["opacity"].toObject().toVariantMap();
         panel["panel"] = 0.65;
         QTest::newRow("solid with a see-through panel") << "dark-solid" << QVariantMap{{"opacity", panel}} << "solid" << 1.0 << true;
@@ -460,7 +422,6 @@ private slots:
         QVariantMap ui = woreWhole(lookup(theme), lookup);
         for (auto it = edits.begin(); it != edits.end(); ++it) ui[it.key()] = it.value();
         Look was = oldLook(lookup(theme), ui, lookup, true);
-        // an edited map stays the edit; only the light ink is Modern's change
         approvedChanges(was, QString(), theme.startsWith(QLatin1String("light")) ? QStringLiteral("light") : QString());
         Melo m;
         m.load(ui);
@@ -474,7 +435,6 @@ private slots:
                                                   ? QStringLiteral("focus") : edits.value("glassBlur", "focus").toString());
     }
 
-    // its own theme, its starfield, its 0.85 content opacity at 0.5
     void midnightStarsBecomesUserTheme() {
         const Lookup lookup = oldLookup();
         QVariantMap ui = woreWhole(legacy("midnight-stars"), lookup);
@@ -501,7 +461,6 @@ private slots:
         QCOMPARE(m.ui("fadeMode").toString(), QStringLiteral("focus"));
     }
 
-    // a user theme pointing at retired built-ins draws as it did
     void retiredPointerFrozen() {
         const QJsonObject ptr{
             {"version", 11}, {"id", "custom-ptr"}, {"name", "Pointer"}, {"palette", QJsonObject{}},
@@ -527,7 +486,6 @@ private slots:
         QCOMPARE(file["settings"].toObject()["blur"].toBool(), true);
         QVERIFY(!file["settings"].toObject().contains("opacityScale"));
         QCOMPARE(file["settings"].toObject()["windowRadius"].toInt(), 9);
-        // a file pointing at none is left as it is
         QFile f(m.path("custom-plain"));
         QVERIFY(f.open(QIODevice::ReadOnly));
         QCOMPARE(f.readAll(), plainBytes);
@@ -545,14 +503,12 @@ private slots:
         QCOMPARE(r.set.value("themeRecents").toStringList(), (QStringList{"modern", "hifi", "melo-x"}));
         QCOMPARE(r.set.value("themePins").toStringList(), QStringList{"modern"});
         QCOMPARE(r.set.value("themeModel").toInt(), 12);
-        // no id over look keys wore System, as an older melo did
         QVERIFY(!ThemeMigration::migrateToPresets({{"themeRecents", QVariantList{"rose"}}}, {}, legacyBuiltIns(), bundled(),
                                                   ThemeStore::keysOfParts()).set.contains("activeThemeId"));
         QCOMPARE(r.set.value("activeThemeId").toString(), QStringLiteral("modern"));
         QVERIFY(r.newThemes.isEmpty());
     }
 
-    // the output, migrated again, changes nothing
     void idempotent_data() {
         QTest::addColumn<QString>("theme");
         QTest::newRow("light-glass") << "light-glass";
@@ -593,7 +549,6 @@ private slots:
         QVERIFY(r2.newThemes.isEmpty());
     }
 
-    // a file's opacityScale and glassBlur read as v12, the file left as it is
     void userFileOpacityScaleFolded() {
         QJsonObject pal = legacy("dark-solid")["palette"].toObject();
         pal["title"] = "#101820";
@@ -609,8 +564,7 @@ private slots:
         QCOMPARE(fs["opacity"].toObject()["player"].toDouble(), 0.5);
         QCOMPARE(fs["opacity"].toObject()["title"].toDouble(), 0.5);
         QCOMPARE(fs["opacity"].toObject()["card"].toDouble(), 0.325);
-        QVERIFY(!fs["opacity"].toObject().contains("tooltip"));   // floating: its own, never the master
-        // a visualizer at the master drew at opacityScale: kept there where the ground differs
+        QVERIFY(!fs["opacity"].toObject().contains("tooltip"));
         QJsonObject deeper = file;
         QJsonObject ds = deeper["settings"].toObject();
         ds["opacityScale"] = 0.65;
@@ -637,8 +591,6 @@ private slots:
         QCOMPARE(f.readAll(), bytes);
     }
 
-    // a v10 theme worn whole, its look keys carried in ui as
-    // the file has them. Not Edited after migration, nor after Modern is picked.
     void frostWornWholeIsNotEdited() {
         const QString path = QStringLiteral(MELO_SOURCE_DIR "/tests/cpp/data/melo-frost-v10.json");
         if (!QFile::exists(path)) QSKIP("private fixture");
@@ -663,7 +615,6 @@ private slots:
         QCOMPARE(m.store->wornTransparency(), QStringLiteral("solid"));
     }
 
-    // a user theme worn with the master slider moved and blur forced on
     void userThemeWearerKeepsMaster() {
         const QJsonObject file{{"version", 11}, {"id", "custom-frost"}, {"name", "Frost"},
                                {"palette", legacy("dark-default")["palette"].toObject()},
@@ -685,8 +636,6 @@ private slots:
         QVERIFY(m.store->dirty());
     }
 
-    // a master at opacityScale 1 over a window at 0 drew the visualizer whole:
-    // so it does still, worn or not; a v12 file's master is the ground's
     void masterKeptAtTheOldLevel() {
         const QJsonObject pal = legacy("dark-solid")["palette"].toObject();
         QJsonObject op = ThemeFormat::opacityJson(0.65);
@@ -709,7 +658,6 @@ private slots:
             sameLook(was, newLook(*m.store), bare ? "custom-zero bare" : "custom-zero");
             if (QTest::currentTestFailed()) return;
             QVERIFY(!m.store->dirty());
-            // not worn: drawn at 1 as before, against its window of 0.4
             const QVariantMap st = m.store->themeResolved("custom-unscaled").value("settings").toMap();
             QCOMPARE(modeOpacity(st.value("visualizerOpacityMode").toString(), st.value("visualizerOpacity", 1).toDouble(),
                                  st.value("opacity").toMap().value("window").toDouble()), 1.0);
@@ -719,8 +667,6 @@ private slots:
         QCOMPARE(ThemeMigration::foldTransparency(v12)["settings"].toObject()["visualizerOpacityMode"].toString(), QStringLiteral("master"));
     }
 
-    // a v10 file saved with only a settings part edited says it is folded: a
-    // master at its scale's level stays a master on the next load
     void aSavedOlderFileKeepsItsMaster() {
         const QJsonObject pal = legacy("dark-solid")["palette"].toObject();
         QJsonObject op = ThemeFormat::opacityJson(0.65);
@@ -747,8 +693,6 @@ private slots:
         QCOMPARE(st.value("visualizerOpacityMode").toString(), QStringLiteral("master"));
     }
 
-    // a file newer than this build draws, and a save keeps what the build
-    // does not know and the file's version; import takes it
     void aNewerThemeKeepsWhatItDoesNotKnow() {
         const int newer = ThemeFormat::kThemeVersion + 1;
         QJsonObject pal = legacy("dark-solid")["palette"].toObject();
@@ -783,7 +727,6 @@ private slots:
         QCOMPARE(imported["future"].toObject(), future);
     }
 
-    // a v12 file already drew a master at its ground: a newer version does not fold it again
     void aVersion12FileIsNotMigratedAgain() {
         const QJsonObject v12{{"version", 12}, {"id", "custom-twelve"}, {"name", "Twelve"},
                               {"palette", QJsonObject{{"accent", "#3daee9"}}},
@@ -792,7 +735,6 @@ private slots:
         QCOMPARE(ThemeMigration::foldTransparency(v12), v12);
     }
 
-    // migrating presets holds a worn master at its old level only for a file older than v12
     void aVersion12FileWornKeepsItsMaster() {
         for (int version : {11, 12, 13}) {
             const QJsonObject file{{"version", version}, {"id", "custom-twelve"}, {"name", "Twelve"},
@@ -806,7 +748,6 @@ private slots:
         }
     }
 
-    // a file that cannot be written leaves the settings for the next start
     void unwritableThemesWait() {
         const Lookup lookup = oldLookup();
         const QVariantMap ui = woreWhole(legacy("midnight-stars"), lookup);
@@ -820,7 +761,6 @@ private slots:
         QCOMPARE(m.ui("opacityScale").toDouble(), 0.5);
     }
 
-    // a theme picked while the migration waits leaves the old look for the next start
     void pickWhileWaitingMigratesLater() {
         const Lookup lookup = oldLookup();
         const QVariantMap ui = woreWhole(legacy("midnight-stars"), lookup);
@@ -843,7 +783,6 @@ private slots:
         sameLook(oldLook(legacy("midnight-stars"), ui, lookup), newLook(*next.store), QStringLiteral("stars later"));
     }
 
-    // a theme of the user's under the migrated id is left as it is
     void starsIdTaken() {
         const QJsonObject mine{{"version", 12}, {"id", kStarsId}, {"name", "Mine"},
                                {"palette", QJsonObject{{"window", "#102030"}}}, {"settings", QJsonObject{}}};
@@ -863,8 +802,6 @@ private slots:
         sameLook(oldLook(legacy("midnight-stars"), ui, lookup), newLook(*m.store), QStringLiteral("stars -2"));
     }
 
-    // the unfocused overlay stays where it was
-    // a retired look worn whole with one edit lands on the new Modern with that edit alone
     void retiredLookKeepsOnlyItsEdit() {
         const Lookup lookup = oldLookup();
         QVariantMap ui = woreWhole(legacy("dark-solid"), lookup);
@@ -878,13 +815,11 @@ private slots:
             if (m.settings.uiHas(k) && !ThemePresets::transparencyKeys().contains(k)) kept << k;
         QCOMPARE(kept, QStringList{QStringLiteral("font")});
         QCOMPARE(s.settings().value("font").toString(), QStringLiteral("Liberation Sans"));
-        // the picks the edit leaves alone
         QCOMPARE(s.settings().value("buttonHeight").toInt(), 32);
         QCOMPARE(s.settings().value("menuRowHeight").toInt(), 32);
         QVERIFY(s.dirty());
     }
 
-    // a config that edited Modern before its design picks: every edit still draws over the new Modern
     void customisedModernKeepsItsEdits() {
         QVariantMap ui{{"activeThemeId", "modern"}, {"themeModel", 12},
                        {"paletteOverrides", QVariantMap{{"accent", "#ff1188"}, {"card", "#405060"}, {"buttonHover", "#445566"}}},
@@ -901,7 +836,6 @@ private slots:
         QCOMPARE(s.settings().value("font").toString(), QStringLiteral("Liberation Sans"));
         QCOMPARE(s.settings().value("buttonHeight").toInt(), 26);
         QCOMPARE(s.settings().value("windowRadius").toInt(), 2);
-        // the picks the edits leave alone
         QCOMPARE(s.settings().value("menuRowHeight").toInt(), 32);
         QVERIFY(s.dirty());
     }
@@ -924,8 +858,6 @@ private slots:
         QVERIFY(!m.store->dirty());
     }
 
-    // An older ui.opacity replaced the theme's whole map: a role it lacked drew
-    // at the master, floating ones at 1. Migrated, it draws so still.
     void partialUiOpacityFilled_data() {
         QTest::addColumn<QString>("theme");
         QTest::addColumn<QVariantMap>("edits");
@@ -958,16 +890,11 @@ private slots:
         for (auto it = want.begin(); it != want.end(); ++it)
             QVERIFY2(std::abs(drawn.value(it.key()).toDouble() - it.value().toDouble()) < 1e-9,
                      qPrintable(QStringLiteral("%1: %2 drew %3").arg(it.key()).arg(it.value().toDouble()).arg(drawn.value(it.key()).toDouble())));
-        // filled once: the map in ui names every role the worn map does
         const QVariantMap mine = m.ui("opacity").toMap();
-        // (the surfaces format 12 listed that followed none: the rest are filled as the store draws them)
         for (const QString& r : drawn.keys())
             if (ThemeFormat::isLegacySurfaceRole(r) && ThemeFormat::legacyParent(r).isEmpty()) QVERIFY2(mine.contains(r), qPrintable(r));
     }
 
-    // A user theme under its ui: opacityScale 0.82 over a partial map
-    // that lacks buttonActive, which iconFaceActive follows. Every role draws
-    // at the opacity it drew, children of a filled surface included.
     void everyRoleKeepsItsOpacity_data() {
         QTest::addColumn<bool>("uiScale");
         QTest::newRow("ui opacityScale over a partial ui map") << true;
@@ -999,7 +926,6 @@ private slots:
             ui.remove("opacity");
             ui.remove("opacityScale");
         }
-        // the old side: the map and master as merged then, the palette as drawn
         QJsonObject s = defaultSettingsJson();
         const QJsonObject ts = ThemeFormat::resolvedSettings(file, oldParts(), lookup);
         for (auto it = ts.begin(); it != ts.end(); ++it) s[it.key()] = it.value();

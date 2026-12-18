@@ -14,15 +14,11 @@
 #include <QtCore/private/qobject_p.h>
 
 namespace {
-// Wayland: QtWayland emits dndDropped for wl_data_source.dnd_drop_performed and then
-// drops it; Esc sends only cancelled. Qt's one signal-spy slot, chained to any holder.
 std::atomic<bool> g_dropped{false};
 std::atomic<QSignalSpyCallbackSet*> g_prev{nullptr};
-// the data source's class and its dndDropped index, published together on first sight
 struct Source { const QMetaObject* meta; int dropIndex; };
 std::atomic<const Source*> g_source{nullptr};
 
-// the signal index Qt passes the callback counts signals only, in method order
 int signalIndexOf(const QMetaObject* mo, const char* name) {
     int n = 0;
     for (int i = 0; i < mo->methodCount(); ++i) {
@@ -34,7 +30,6 @@ int signalIndexOf(const QMetaObject* mo, const char* name) {
     return -1;
 }
 
-// a holder chained under us that chains back to us again calls us once, not forever
 thread_local bool t_inPrev = false;
 template <typename F> void chain(F call) {
     if (t_inPrev) return;
@@ -69,7 +64,6 @@ void onSlotEnd(QObject* caller, int index) {
 }
 QSignalSpyCallbackSet g_ours{onSignal, onSlot, onSignalEnd, onSlotEnd};
 
-// installed means on top: a holder that replaced the hook without chaining back is chained under a new install
 void install() {
     g_dropped = false;
     QSignalSpyCallbackSet* top = qt_signal_spy_callback_set.loadAcquire();
@@ -77,21 +71,19 @@ void install() {
     g_prev.store(top, std::memory_order_release);
     qt_register_signal_spy_callbacks(&g_ours);
 }
-// Qt runs a QML handler before it reads the hook and then reads it unchecked: the hook
-// goes from the event loop, never from inside a signal. Only from the top of the chain.
 void uninstall() {
     if (qt_signal_spy_callback_set.loadAcquire() != &g_ours) return;
     qt_register_signal_spy_callbacks(g_prev.load(std::memory_order_acquire));
     g_prev.store(nullptr, std::memory_order_release);
 }
-} // namespace
+}
 bool DragOutcome::watchesWayland() { return true; }
 #else
 namespace {
 std::atomic<bool> g_dropped{false};
 void install() { g_dropped = false; }
 void uninstall() {}
-} // namespace
+}
 bool DragOutcome::watchesWayland() { return false; }
 #endif
 
@@ -110,7 +102,6 @@ void DragOutcome::finish(const QString& platform) {
     armed_ = false;
     QTimer::singleShot(0, this, [this] { if (!armed_) uninstall(); });
     if (platform.startsWith(QLatin1String("wayland"))) { set(g_dropped.load()); return; }
-    // X11 and Windows: a release outside lets the button go; Esc ends the drag with it still held
 #ifdef Q_OS_WIN
     const bool held = (GetAsyncKeyState(VK_LBUTTON) | GetAsyncKeyState(VK_RBUTTON)) & 0x8000;
 #else

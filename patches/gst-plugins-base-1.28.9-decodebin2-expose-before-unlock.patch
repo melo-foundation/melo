@@ -1,0 +1,51 @@
+--- a/gst/playback/gstdecodebin2.c
++++ b/gst/playback/gstdecodebin2.c
+@@ -2647,6 +2647,25 @@
+ 
+       continue;
+     } else {
++      /* Expose before the stream lock goes: an element that started its own
++       * task in pull mode pushes as soon as it can take the lock, and a push
++       * before its pad is blocked returns not-linked */
++      while (to_expose) {
++        PadExposeData *expose_data = to_expose->data;
++        GstCaps *ocaps;
++
++        ocaps = get_pad_caps (expose_data->pad);
++        expose_pad (dbin, delem->element, expose_data->chain->current_pad,
++            expose_data->pad, ocaps, expose_data->chain);
++
++        if (ocaps)
++          gst_caps_unref (ocaps);
++
++        gst_object_unref (expose_data->pad);
++        g_free (expose_data);
++        to_expose = g_list_delete_link (to_expose, to_expose);
++      }
++
+       /* Everything went well, the spice must flow now */
+       GST_PAD_STREAM_UNLOCK (sinkpad);
+     }
+@@ -2666,22 +2685,6 @@
+       SUBTITLE_UNLOCK (dbin);
+     }
+ 
+-    while (to_expose) {
+-      PadExposeData *expose_data = to_expose->data;
+-      GstCaps *ocaps;
+-
+-      ocaps = get_pad_caps (expose_data->pad);
+-      expose_pad (dbin, delem->element, expose_data->chain->current_pad,
+-          expose_data->pad, ocaps, expose_data->chain);
+-
+-      if (ocaps)
+-        gst_caps_unref (ocaps);
+-
+-      gst_object_unref (expose_data->pad);
+-      g_free (expose_data);
+-      to_expose = g_list_delete_link (to_expose, to_expose);
+-    }
+-
+     res = TRUE;
+     break;
+   }

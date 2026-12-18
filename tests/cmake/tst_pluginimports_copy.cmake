@@ -1,6 +1,3 @@
-# The copy fallback must build the same curated set as the symlinks: base
-# module files, the allowed submodules, and none of the denied ones.
-# Inputs: QT_QML_DIR, OUT_DIR, GENERATOR
 execute_process(COMMAND ${CMAKE_COMMAND}
                         -DQT_QML_DIR=${QT_QML_DIR} -DOUT_DIR=${OUT_DIR} -DMELO_FORCE_COPY=ON
                         -P ${GENERATOR}

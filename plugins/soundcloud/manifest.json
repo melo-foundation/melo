@@ -1,0 +1,45 @@
+{
+  "id": "soundcloud",
+  "name": "SoundCloud",
+  "version": "0.2.6",
+  "apiVersion": 1,
+  "author": "melo",
+  "description": "SoundCloud search, streaming, and downloads",
+  "capabilities": ["source"],
+  "source": {
+    "download": true,
+    "video": false,
+    "roles": ["stream", "catalogue", "recommender", "matcher"],
+    "artistsMayBeUploaders": true,
+    "search": {
+      "filters": [
+        { "key": "uploadDate" },
+        { "key": "license", "label": "License", "options": [
+          { "value": "share", "label": "To share" },
+          { "value": "commercial", "label": "To use commercially" },
+          { "value": "modify", "label": "To modify commercially" }
+        ] }
+      ]
+    },
+    "quality": {
+      "typical": { "codec": "aac", "bitrate": 160 },
+      "streams": [
+        { "codec": "aac", "bitrate": 160 },
+        { "codec": "opus", "bitrate": 64 },
+        { "codec": "mp3", "bitrate": 128 }
+      ]
+    }
+  },
+  "entry": { "sidecar": "main.js" },
+  "settings": [
+    {
+      "key": "clientId",
+      "type": "text",
+      "label": "Client ID",
+      "default": ""
+    }
+  ],
+  "permissions": {
+    "network": ["soundcloud.com", "*.soundcloud.com", "*.sndcdn.com", "*.soundcloud.cloud"]
+  }
+}

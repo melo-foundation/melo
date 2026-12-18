@@ -3,8 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// A menu of theme pictures loads no font as it opens; the highlighted row's
-// theme loads its own, one row at a time, by pointer or arrow keys.
 Item {
     id: root
     width: 400; height: 300
@@ -33,9 +31,9 @@ Item {
             compare(root.asked, [])
         }
         function test_a_highlighted_row_loads_its_own_font() {
-            dm.hi = 1            // as the pointer's hover sets it
+            dm.hi = 1
             compare(root.asked, ["swiss"])
-            dm.hi = 2            // no picture
+            dm.hi = 2
             compare(root.asked, ["swiss"])
         }
         function test_the_arrow_keys_load_one_row_at_a_time() {

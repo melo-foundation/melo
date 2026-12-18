@@ -7,18 +7,34 @@
 ; the art: python scripts/installer-art.py parts build-installer-art <x.y.z>
 #define ArtDir "..\build-installer-art"
 
+; a preview (iscc /DPreview) installs beside the release: its own AppId, folder, shortcuts,
+; AppUserModelID and registration
+#ifdef Preview
+  #define AppKey "melo-preview"
+  #define AppTitle "melo preview"
+  #define AppUmid "MeloFoundation.melo.preview"
+  #define AppGuid "{{B6F3C1E2-7A4D-4E8B-9C2F-5D1A8E3B7F60}"
+#else
+  #define AppKey "melo"
+  #define AppTitle "melo"
+  #define AppUmid "MeloFoundation.melo"
+  #define AppGuid "{{54490D21-C3EC-42E2-8B30-D6314E8FA569}"
+#endif
+
 [Setup]
 ; fixed, so a newer installer upgrades the old install in place
-AppId={{54490D21-C3EC-42E2-8B30-D6314E8FA569}
-AppName=melo
+AppId={#AppGuid}
+AppName={#AppTitle}
 AppVersion={#AppVersion}
 AppPublisher=melo-foundation
-DefaultDirName={autopf}\melo
+DefaultDirName={autopf}\{#AppKey}
 DisableProgramGroupPage=yes
 Compression=lzma2/max
 SolidCompression=yes
 OutputBaseFilename=melo-setup
 ArchitecturesAllowed=x64compatible
+; Qt 6.12 needs Windows 10 1809 or later
+MinVersion=10.0.17763
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequiredOverridesAllowed=dialog
 UninstallDisplayIcon={app}\melo.exe
@@ -67,41 +83,63 @@ Source: "{#ArtDir}\*.png"; Flags: dontcopy
 Source: "..\dist\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 
 [Icons]
-Name: "{autoprograms}\melo"; Filename: "{app}\melo.exe"; AppUserModelID: "MeloFoundation.melo"
-Name: "{autodesktop}\melo"; Filename: "{app}\melo.exe"; AppUserModelID: "MeloFoundation.melo"; Tasks: desktopicon
+Name: "{autoprograms}\{#AppTitle}"; Filename: "{app}\melo.exe"; AppUserModelID: "{#AppUmid}"
+Name: "{autodesktop}\{#AppTitle}"; Filename: "{app}\melo.exe"; AppUserModelID: "{#AppUmid}"; Tasks: desktopicon
 
 ; melo writes this on start; it goes with melo
 [Registry]
 ; melo in Open with and Default apps for the audio it imports; no type is taken over
-Root: HKA; Subkey: "Software\Classes\melo.audio"; ValueType: string; ValueData: "Audio file"; Flags: uninsdeletekey
-Root: HKA; Subkey: "Software\Classes\melo.audio\DefaultIcon"; ValueType: string; ValueData: "{app}\melo.exe,0"
-Root: HKA; Subkey: "Software\Classes\melo.audio\shell\open\command"; ValueType: string; ValueData: """{app}\melo.exe"" ""%1"""
+Root: HKA; Subkey: "Software\Classes\{#AppKey}.audio"; ValueType: string; ValueData: "Audio file"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\{#AppKey}.audio\DefaultIcon"; ValueType: string; ValueData: "{app}\melo.exe,0"
+Root: HKA; Subkey: "Software\Classes\{#AppKey}.audio\shell\open\command"; ValueType: string; ValueData: """{app}\melo.exe"" ""%1"""
+Root: HKA; Subkey: "Software\Classes\{#AppKey}.plugin"; ValueType: string; ValueData: "melo plugin"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\{#AppKey}.plugin\DefaultIcon"; ValueType: string; ValueData: "{app}\melo.exe,0"
+Root: HKA; Subkey: "Software\Classes\{#AppKey}.plugin\shell\open\command"; ValueType: string; ValueData: """{app}\melo.exe"" ""%1"""
+#ifndef Preview
+Root: HKA; Subkey: "Software\Classes\.meloplugin"; ValueType: string; ValueData: "{#AppKey}.plugin"; Flags: uninsdeletevalue
+#endif
+#ifndef Preview
 Root: HKA; Subkey: "Software\Classes\Applications\melo.exe\shell\open\command"; ValueType: string; ValueData: """{app}\melo.exe"" ""%1"""; Flags: uninsdeletekey
-Root: HKA; Subkey: "Software\melo\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "melo"; Flags: uninsdeletekey
-Root: HKA; Subkey: "Software\melo\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "A YouTube integrated native desktop music player."
-Root: HKA; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "melo"; ValueData: "Software\melo\Capabilities"; Flags: uninsdeletevalue
-Root: HKA; Subkey: "Software\Classes\.mp3\OpenWithProgids"; ValueType: string; ValueName: "melo.audio"; ValueData: ""; Flags: uninsdeletevalue
+#endif
+Root: HKA; Subkey: "Software\{#AppKey}\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "{#AppTitle}"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\{#AppKey}\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "A YouTube integrated native desktop music player."
+Root: HKA; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "{#AppTitle}"; ValueData: "Software\{#AppKey}\Capabilities"; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.mp3\OpenWithProgids"; ValueType: string; ValueName: "{#AppKey}.audio"; ValueData: ""; Flags: uninsdeletevalue
+#ifndef Preview
 Root: HKA; Subkey: "Software\Classes\Applications\melo.exe\SupportedTypes"; ValueType: string; ValueName: ".mp3"; ValueData: ""
-Root: HKA; Subkey: "Software\melo\Capabilities\FileAssociations"; ValueType: string; ValueName: ".mp3"; ValueData: "melo.audio"
-Root: HKA; Subkey: "Software\Classes\.opus\OpenWithProgids"; ValueType: string; ValueName: "melo.audio"; ValueData: ""; Flags: uninsdeletevalue
+#endif
+Root: HKA; Subkey: "Software\{#AppKey}\Capabilities\FileAssociations"; ValueType: string; ValueName: ".mp3"; ValueData: "{#AppKey}.audio"
+Root: HKA; Subkey: "Software\Classes\.opus\OpenWithProgids"; ValueType: string; ValueName: "{#AppKey}.audio"; ValueData: ""; Flags: uninsdeletevalue
+#ifndef Preview
 Root: HKA; Subkey: "Software\Classes\Applications\melo.exe\SupportedTypes"; ValueType: string; ValueName: ".opus"; ValueData: ""
-Root: HKA; Subkey: "Software\melo\Capabilities\FileAssociations"; ValueType: string; ValueName: ".opus"; ValueData: "melo.audio"
-Root: HKA; Subkey: "Software\Classes\.ogg\OpenWithProgids"; ValueType: string; ValueName: "melo.audio"; ValueData: ""; Flags: uninsdeletevalue
+#endif
+Root: HKA; Subkey: "Software\{#AppKey}\Capabilities\FileAssociations"; ValueType: string; ValueName: ".opus"; ValueData: "{#AppKey}.audio"
+Root: HKA; Subkey: "Software\Classes\.ogg\OpenWithProgids"; ValueType: string; ValueName: "{#AppKey}.audio"; ValueData: ""; Flags: uninsdeletevalue
+#ifndef Preview
 Root: HKA; Subkey: "Software\Classes\Applications\melo.exe\SupportedTypes"; ValueType: string; ValueName: ".ogg"; ValueData: ""
-Root: HKA; Subkey: "Software\melo\Capabilities\FileAssociations"; ValueType: string; ValueName: ".ogg"; ValueData: "melo.audio"
-Root: HKA; Subkey: "Software\Classes\.webm\OpenWithProgids"; ValueType: string; ValueName: "melo.audio"; ValueData: ""; Flags: uninsdeletevalue
+#endif
+Root: HKA; Subkey: "Software\{#AppKey}\Capabilities\FileAssociations"; ValueType: string; ValueName: ".ogg"; ValueData: "{#AppKey}.audio"
+Root: HKA; Subkey: "Software\Classes\.webm\OpenWithProgids"; ValueType: string; ValueName: "{#AppKey}.audio"; ValueData: ""; Flags: uninsdeletevalue
+#ifndef Preview
 Root: HKA; Subkey: "Software\Classes\Applications\melo.exe\SupportedTypes"; ValueType: string; ValueName: ".webm"; ValueData: ""
-Root: HKA; Subkey: "Software\melo\Capabilities\FileAssociations"; ValueType: string; ValueName: ".webm"; ValueData: "melo.audio"
-Root: HKA; Subkey: "Software\Classes\.m4a\OpenWithProgids"; ValueType: string; ValueName: "melo.audio"; ValueData: ""; Flags: uninsdeletevalue
+#endif
+Root: HKA; Subkey: "Software\{#AppKey}\Capabilities\FileAssociations"; ValueType: string; ValueName: ".webm"; ValueData: "{#AppKey}.audio"
+Root: HKA; Subkey: "Software\Classes\.m4a\OpenWithProgids"; ValueType: string; ValueName: "{#AppKey}.audio"; ValueData: ""; Flags: uninsdeletevalue
+#ifndef Preview
 Root: HKA; Subkey: "Software\Classes\Applications\melo.exe\SupportedTypes"; ValueType: string; ValueName: ".m4a"; ValueData: ""
-Root: HKA; Subkey: "Software\melo\Capabilities\FileAssociations"; ValueType: string; ValueName: ".m4a"; ValueData: "melo.audio"
-Root: HKA; Subkey: "Software\Classes\.flac\OpenWithProgids"; ValueType: string; ValueName: "melo.audio"; ValueData: ""; Flags: uninsdeletevalue
+#endif
+Root: HKA; Subkey: "Software\{#AppKey}\Capabilities\FileAssociations"; ValueType: string; ValueName: ".m4a"; ValueData: "{#AppKey}.audio"
+Root: HKA; Subkey: "Software\Classes\.flac\OpenWithProgids"; ValueType: string; ValueName: "{#AppKey}.audio"; ValueData: ""; Flags: uninsdeletevalue
+#ifndef Preview
 Root: HKA; Subkey: "Software\Classes\Applications\melo.exe\SupportedTypes"; ValueType: string; ValueName: ".flac"; ValueData: ""
-Root: HKA; Subkey: "Software\melo\Capabilities\FileAssociations"; ValueType: string; ValueName: ".flac"; ValueData: "melo.audio"
-Root: HKA; Subkey: "Software\Classes\.wav\OpenWithProgids"; ValueType: string; ValueName: "melo.audio"; ValueData: ""; Flags: uninsdeletevalue
+#endif
+Root: HKA; Subkey: "Software\{#AppKey}\Capabilities\FileAssociations"; ValueType: string; ValueName: ".flac"; ValueData: "{#AppKey}.audio"
+Root: HKA; Subkey: "Software\Classes\.wav\OpenWithProgids"; ValueType: string; ValueName: "{#AppKey}.audio"; ValueData: ""; Flags: uninsdeletevalue
+#ifndef Preview
 Root: HKA; Subkey: "Software\Classes\Applications\melo.exe\SupportedTypes"; ValueType: string; ValueName: ".wav"; ValueData: ""
-Root: HKA; Subkey: "Software\melo\Capabilities\FileAssociations"; ValueType: string; ValueName: ".wav"; ValueData: "melo.audio"
-Root: HKCU; Subkey: "Software\Classes\AppUserModelId\MeloFoundation.melo"; Flags: uninsdeletekey dontcreatekey
+#endif
+Root: HKA; Subkey: "Software\{#AppKey}\Capabilities\FileAssociations"; ValueType: string; ValueName: ".wav"; ValueData: "{#AppKey}.audio"
+Root: HKCU; Subkey: "Software\Classes\AppUserModelId\{#AppUmid}"; Flags: uninsdeletekey dontcreatekey
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a &desktop shortcut"; Flags: unchecked
@@ -111,7 +149,7 @@ Name: "desktopicon"; Description: "Create a &desktop shortcut"; Flags: unchecked
 Filename: "{app}\app\melo-plugin-box.exe"; Parameters: "forget-all"; Flags: runhidden waituntilterminated; RunOnceId: "PluginBoxForget"
 
 [Run]
-Filename: "{app}\melo.exe"; Description: "Launch melo"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\melo.exe"; Description: "Launch {#AppTitle}"; Flags: nowait postinstall skipifsilent
 
 [Code]
 #include ArtDir + "\art.isi"

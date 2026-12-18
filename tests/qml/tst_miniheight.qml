@@ -2,10 +2,6 @@ import QtQuick
 import QtTest
 import "../../src/qml"
 
-// The mini player's window is exactly its bar: KWin is told its least and most height are the bar's, so a
-// Meta + drag or a tiling rule cannot make it shorter than what it draws, and a bar that changes height
-// moves both bounds, the one it passes first.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -import tests/qml/stubs -input tests/qml/tst_miniheight.qml
 // ctest: melo stubs
 Item {
     width: 200; height: 100
@@ -29,7 +25,6 @@ Item {
             for (const o of main.data) if (o && o.title === "melo-mini") return o
             return null
         }
-        // held from the start: unbounded, KWin shrinks it to its own 20 px floor
         function test_the_mini_window_is_held_from_the_start() {
             verify(atStart !== null, "the mini window")
             compare(atStart.max, atStart.min)

@@ -1,4 +1,3 @@
-// The OS layer alone: no --permission, no plugin host; argv[2] is the data dir.
 import { readFileSync } from "fs";
 import { join } from "path";
 const dataDir = process.argv[2];

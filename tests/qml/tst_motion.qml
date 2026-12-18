@@ -4,10 +4,6 @@ import "../../src/qml"
 import "../../src/qml/components"
 import "../../src/qml/components/barstyles"
 
-// Motion tokens (`motion`) and control face fades: unset, every length is
-// its default and a face changes in the frame its state does; `face` fades the
-// five control faces on a state change and never on an apply.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_motion.qml
 Item {
     id: root
     width: 600; height: 300
@@ -20,23 +16,19 @@ Item {
                  hovered: ibMa.containsMouse
                  MouseArea { id: ibMa; anchors.fill: parent; hoverEnabled: true } }
     MToggle { id: tog; x: 400; y: 10 }
-    // a filled tab: no face at rest, the hover face over it
     SelectTab { id: ftab; x: 150; y: 60; label: "Home"; style: "filled"; width: 100; height: 30
                 hover: ftabMa.containsMouse
                 MouseArea { id: ftabMa; anchors.fill: parent; hoverEnabled: true } }
-    // a bare icon: its face is hidden
     IconButton { id: bare; x: 300; y: 60; name: "settings"; framed: false; face: "icon"; ink: "text"
                  hovered: bareMa.containsMouse
                  MouseArea { id: bareMa; anchors.fill: parent; hoverEnabled: true } }
     TransportButton { id: disc; x: 500; y: 10; which: "play"; disc: true; role: "button" }
-    // a site's easing, as the motion sites bind it
     NumberAnimation { id: site; duration: Theme.motionMove; easing.type: Theme.motionEase; easing.bezierCurve: Theme.motionBezier }
     SignalSpy { id: motionSpy; target: Theme; signalName: "motionChanged" }
 
     TestCase {
         name: "Motion"
         when: windowShown
-        // faces the hover and the flips move between
         readonly property var faces: ({ button: "#202020", buttonHover: "#808080", toggleOff: "#303030",
                                         toggleOn: "#4a9eff", accent: "#4a9eff" })
         property var saved: ({})
@@ -67,9 +59,7 @@ Item {
             return !Qt.colorEqual(c, a) && !Qt.colorEqual(c, b)
                 && inside(c.r, a.r, b.r) && inside(c.g, a.g, b.g) && inside(c.b, a.b, b.b) && inside(c.a, a.a, b.a)
         }
-        // a colour's value now, not a reference to the property
         function snap(c) { return Qt.color(c.toString()) }
-        // a hover's resting and hovered face, measured with fades off
         function ends(item, face) {
             mouseMove(root, 590, 290); wait(20)
             const rest = snap(face.color)
@@ -143,7 +133,6 @@ Item {
             fuzzyCompare(site.easing.bezierCurve[3], 0.4, 1e-6)
         }
 
-        // `motion` is built from a string: a write to another key notifies nothing
         function test_only_a_motion_change_notifies() {
             motionSpy.clear()
             Theme.ts.hoverOpacity = 0.31; Theme.tsChanged()
@@ -169,7 +158,6 @@ Item {
             }
         }
 
-        // a state flip fades the toggle's track and the disc, as a hover does
         function test_the_toggle_and_the_disc_fade() {
             const discFace = disc.children[0]
             const flips = [[tog, () => tog.checked = true, () => tog.checked = false],
@@ -196,7 +184,6 @@ Item {
             tog.checked = false; wait(400)
         }
 
-        // an empty face fades in and out in the other end's colour: a light hover never darkens
         function test_an_empty_face_fades_in_its_own_colour() {
             const before = Object.assign({}, Theme.p)
             Theme.p.hover = "#e0e0e0"; Theme.pChanged(); wait(20)
@@ -219,7 +206,6 @@ Item {
             Object.assign(Theme.p, before); Theme.pChanged()
         }
 
-        // a hidden face does not animate: the bare icon's face changes at once
         function test_a_hidden_face_does_not_fade() {
             set({ face: 100 })
             const face = find(bare, "iconFace")
@@ -229,7 +215,6 @@ Item {
             verify(!Qt.colorEqual(face.color, rest), "no wait: the hovered face")
         }
 
-        // a pick moves colours at once, fades or not
         function test_a_pick_changes_faces_at_once() {
             set({ face: 100 })
             const before = Object.assign({}, Theme.p)
@@ -238,7 +223,6 @@ Item {
             Theme.p.button = "#ff00ff"; Theme.pChanged()
             verify(Qt.colorEqual(btn.color, "#ff00ff"), "no wait: the picked face " + btn.color + " was " + was)
             Theme.picking = false
-            // the same change outside a pick is a state change: it fades
             Theme.p.button = "#00ff00"; Theme.pChanged()
             verify(!Qt.colorEqual(btn.color, "#00ff00"), "outside a pick it fades")
             Theme.picking = true

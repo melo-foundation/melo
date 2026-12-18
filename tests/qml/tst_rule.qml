@@ -3,9 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// A menu rule or divider: its colour while its role is a colour, its role's stack (a
-// tint's layers) drawn in it while the role is one, and no fill built otherwise.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_rule.qml
 Item {
     id: root
     width: 200; height: 40

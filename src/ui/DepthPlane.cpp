@@ -38,7 +38,6 @@ void DepthPlane::unwatch() {
     watch_.clear();
 }
 
-// every ancestor's move and the window's size, only while something is here
 void DepthPlane::rewatch() {
     unwatch();
     if (empty_ || !window()) return;

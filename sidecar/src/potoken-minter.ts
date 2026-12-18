@@ -1,7 +1,3 @@
-// One BotGuard run: jsdom, the BotGuard VM and a WebPo minter bound to a fresh visitor id.
-// Used in process (potoken.ts) and in the worker thread (potoken-worker.ts). bgutils-js +
-// jsdom stay external to the bundle: BotGuard fingerprints the DOM and refuses a hand-written shim.
-
 import { clientVersionMarks } from "./client-version";
 
 const REQUEST_KEY = "O43z0dpjhgX20SCx4KAo";
@@ -15,8 +11,6 @@ export interface Minter {
   mintAsWebsafeString(contentBinding: string): Promise<string>;
 }
 
-/** Install the globals BotGuard's VM expects. Node 22 makes `navigator` a
- *  getter-only global, so Object.assign() throws — defineProperty each one. */
 function installDom(dom: { window: Record<string, unknown> }): Record<string, unknown> {
   const w = dom.window as Record<string, any>;
   const globals: Record<string, unknown> = {
@@ -28,20 +22,16 @@ function installDom(dom: { window: Record<string, unknown> }): Record<string, un
   return globals;
 }
 
-// globals a later session installed are its own: only this session's are taken away
 function uninstall(globals: Record<string, unknown>): void {
   const g = globalThis as Record<string, unknown>;
   for (const [k, v] of Object.entries(globals)) if (g[k] === v) delete g[k];
 }
 
-/** `page`: youtube.com's clientVersion, for noteClientVersion in the main thread. */
-/** `dispose`: gives the DOM and the VM back to the collector (in process; a worker just ends). */
 export async function createMinter(cookie: string): Promise<{ visitorData: string; ttlSecs: number; minter: Minter; page: string; dispose(): void }> {
   const { JSDOM } = await import("jsdom");
   const { getChallenge, BotGuardClient } = await import("bgutils-js/botguard");
   const { WebPoMinter } = await import("bgutils-js/webpo");
 
-  // The token is bound to an identity; YouTube's own homepage issues one.
   const html = await (await fetch("https://www.youtube.com", {
     headers: { "User-Agent": BROWSER_UA, Cookie: cookie },
   })).text();

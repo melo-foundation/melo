@@ -1,11 +1,6 @@
 import QtQuick
 import ".."
 
-// A feed item's place after Not interested or Don't recommend channel: what
-// YouTube says, and Undo where it gave an undo token. Built on the delegate
-// (Attach) only while it has a notice. The host gives `notice`, `noticeUndo`,
-// `noticeCard` (a card, else a row), `noticeInset` (inside a grid cell's
-// margins) and `undoFeedback()`.
 Item {
     id: n
     objectName: "feedNotice"
@@ -13,13 +8,11 @@ Item {
     readonly property bool card: !!host && host.noticeCard === true
     readonly property bool inset: !!host && host.noticeInset === true
     anchors.fill: parent
-    // the rec grid tile's margins
     anchors.leftMargin: inset ? Theme.gap(4) : 0
     anchors.rightMargin: inset ? Theme.gap(4) : 0
     anchors.bottomMargin: inset ? Theme.gap(8) : 0
     z: 5
 
-    // the item under it neither plays nor opens its menu
     MouseArea { anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.AllButtons }
 
     Surface {
@@ -28,7 +21,6 @@ Item {
         anchors.fill: parent
         radius: (Theme.radii.card < 0 ? height / 2 : Theme.radii.card)
         role: "card"
-        // MediaTile's edge, where the theme names one
         borderRole: Theme.edgeKey("card", ground)
         borderWidth: borderRole.length > 0 ? 1 : 0
         readonly property string themeElement: "card"

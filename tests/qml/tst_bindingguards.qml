@@ -1,10 +1,6 @@
 import QtQuick
 import QtTest
 
-// What melo's Qt patches must keep (patches/qtdeclarative-6.12.0-guard-dedupe.patch and
-// -root-id-guard.patch): a binding re-runs for every property it read however often it
-// read it, an id of another object still clears its readers when that object dies, and
-// readers of the root's id still follow the root's properties. Passes on stock Qt too.
 Item {
     id: top
     width: 200; height: 200
@@ -13,7 +9,6 @@ Item {
     Item {
         id: child
         width: 10
-        // reads the root id: no guard on the id with the patch, its property still has one
         property real twice: top.v * 2
     }
     Item { id: doomed; width: 7 }
@@ -22,7 +17,6 @@ Item {
     Item { id: a; property real x2: 1 }
     Item { id: b; property real x2: 100 }
     property bool flag: false
-    // the same property read three times, and a read set that changes between runs
     property real sum: a.x2 + a.x2 + (flag ? b.x2 : a.x2)
     readonly property var runs: ({ n: 0 })
     property real counted: { runs.n++; return a.x2 + a.x2 }
@@ -69,7 +63,7 @@ Item {
             compare(top.sum, 206)
             top.flag = false
             compare(top.sum, 9)
-            b.x2 = 1   // no longer read
+            b.x2 = 1
             compare(top.sum, 9)
             a.x2 = 5
             compare(top.sum, 15)

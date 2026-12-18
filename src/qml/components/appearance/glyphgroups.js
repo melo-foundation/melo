@@ -1,18 +1,15 @@
 .pragma library
 
-// The Glyphs panel's groups, in order. A name not listed goes where its parent
-// (Theme.glyphParents) is, else under Pages.
 const GROUPS = [
     ["Playback", ["play", "pause", "prev", "next", "shuffle", "repeat", "repeatOne", "radio", "queue", "eq", "vis", "lyrics", "mini", "volume", "volumeMute",
                   "like", "dislike", "download"]],
     ["Window", ["close", "minimize", "maximize", "restore", "pin", "lock", "sidebar"]],
-    ["Pages", ["search", "filter", "settings", "plus", "minus", "link", "channel", "subscribe", "alert", "check",
-               "checkBox", "chevron", "revert"]],
+    ["Pages", ["search", "filter", "settings", "plus", "minus", "link", "channel", "subscribe", "source", "alert", "check",
+               "checkBox", "chevron", "revert", "refresh", "keyboard", "plugin"]],
     ["Layout", ["layoutList", "layoutGrid", "layoutCompact"]]
 ]
 const FALLBACK = "Pages"
 
-// "layoutList" -> "Layout list"
 function label(name) {
     const s = String(name).replace(/([A-Z])/g, " $1").toLowerCase()
     return s.charAt(0).toUpperCase() + s.slice(1)
@@ -28,8 +25,6 @@ function matches(name, filter) {
     if (!f.length) return true
     return String(name).toLowerCase().indexOf(f) >= 0 || label(name).toLowerCase().indexOf(f) >= 0
 }
-// [{ name, glyphs: [names] }]: every name once, in the table's order, then the
-// unlisted in `names`' order; groups left empty by the filter are dropped
 function groups(names, filter, parents) {
     const out = GROUPS.map(g => ({ name: g[0], glyphs: [] }))
     const at = (n) => out.find(g => g.name === n)

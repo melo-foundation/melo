@@ -12,12 +12,10 @@ private slots:
         QCOMPARE(reportedVideoId("local-abc", "", "dQw4w9WgXcQ"), QString("dQw4w9WgXcQ"));
         QCOMPARE(reportedVideoId("local-abc", "", ""), QString());
     }
-    // a plugin returning real video ids would write into the user's watch history
     void pluginTrackNeverReports() {
         QCOMPARE(reportedVideoId("dQw4w9WgXcQ", "my-plugin", ""), QString());
         QCOMPARE(reportedVideoId("local-x", "my-plugin", "dQw4w9WgXcQ"), QString());
     }
-    // suggestions and pictures follow any YouTube id; only reports need the 11-character form
     void youtubeVideoFollowsTheSourceRuleOnly() {
         QCOMPARE(youtubeVideoOf("quiet20", "", ""), QString("quiet20"));
         QCOMPARE(youtubeVideoOf("dQw4w9WgXcQ", "my-plugin", ""), QString());

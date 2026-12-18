@@ -15,8 +15,6 @@ vi.mock("./guest-cookies", async (orig) => ({
 import { parseFeedback, feedbackBody } from "./feedback";
 import { parseChipContinuationResponse, parseMusicHome, sendFeedback } from "./innertube";
 
-// Hand-written from the renderer shapes YouTube's web client reads (no
-// signed-in response is recorded in the repo); tokens and ids are invented.
 const notification = (text: string, undo: string) => ([{ replaceEnclosingAction: { item: { notificationMultiActionRenderer: {
   responseText: { runs: [{ text }] },
   buttons: [
@@ -33,7 +31,6 @@ const sheetItem = (title: string, image: string, onTap: any) => ({ listItemViewM
 const feedbackCmd = (token: string, text: string, undo: string) =>
   ({ feedbackEndpoint: { feedbackToken: token, uiActions: { hideEnclosingContainer: true }, actions: notification(text, undo) } });
 
-// a home feed lockup, its menu a sheet of list items
 function lockup(id: string, signedIn: boolean) {
   const items = [
     sheetItem("Add to queue", "ADD_TO_QUEUE_TAIL", { signalServiceEndpoint: {} }),

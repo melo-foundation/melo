@@ -3,8 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// The title bar's pin under each WindowCtl.pinMode.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_pincontrols.qml
 Item {
     width: 600; height: 80
     TitleBar { id: title; width: 600 }

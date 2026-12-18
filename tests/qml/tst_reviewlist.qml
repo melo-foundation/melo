@@ -3,9 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// The library's review list: fields in columns, a changed field marked, long
-// text elided to one line, Accept and Reject naming the track.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_reviewlist.qml
 Item {
     id: root
     width: 900; height: 400
@@ -38,7 +35,6 @@ Item {
         function test_fields_line_up() {
             const artists = all("suggested-artist"), titles = all("suggested-title"), nowTitles = all("now-title")
             compare(artists.length, 2)
-            // each field in one column, current above suggested
             compare(titles[0].mapToItem(root, 0, 0).x, nowTitles[0].mapToItem(root, 0, 0).x)
             compare(titles[0].mapToItem(root, 0, 0).x, titles[1].mapToItem(root, 0, 0).x)
             verify(nowTitles[0].mapToItem(root, 0, 0).y < titles[0].mapToItem(root, 0, 0).y)
@@ -46,9 +42,9 @@ Item {
 
         function test_changed_fields_are_marked() {
             const a = all("suggested-artist"), t = all("suggested-title"), y = all("suggested-year")
-            verify(a[0].changed)        // NAKISO -> なきそ
-            verify(!t[0].changed)       // the same title
-            verify(y[0].changed)        // a year where there was none
+            verify(a[0].changed)
+            verify(!t[0].changed)
+            verify(y[0].changed)
             verify(!a[1].changed)
             compare(all("reviewScore")[0].text, "63%")
         }

@@ -2,16 +2,11 @@ import QtQuick
 import ".."
 import "errorui.js" as ErrorUi
 
-// A failure inside a page or a form, in ErrorPanel's look: the alert glyph,
-// the words in the text ink, then the answers in errorui.js's order.
-// `centred`: a page's whole content failed (Home, a playlist), a size up.
 Item {
     id: box
     property string message
-    // [{ id, label }], the main answer first
     property var actions: []
     property bool centred: false
-    // the colour the glyph sits on, for its contrast
     property color face: Theme.roleColour("page")
     property string namePrefix: objectName + "_"
     signal triggered(string id)
@@ -32,7 +27,6 @@ Item {
         height: line.height
         x: box.centred ? (box.width - width) / 2 : 0
         y: box.centred ? 0 : (box.height - height) / 2
-        // the glyph centres on the first line's capitals
         TextMetrics { id: cap; font: line.font; text: "H" }
         Icon {
             id: glyph

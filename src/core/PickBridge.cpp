@@ -19,8 +19,6 @@ void PickBridge::setActive(bool on) {
     emit activeChanged();
 }
 
-// A second click on the same spot within the double-click interval counts up,
-// so the editor can step down the stack of items under it (Qt Creator's double click).
 void PickBridge::onPress(QQuickWindow* w, QPointF pos, int clicks) {
     const bool again = w == lastWin_ && (pos - lastPos_).manhattanLength() < 3 && lastPress_.isValid()
                        && lastPress_.elapsed() <= QGuiApplication::styleHints()->mouseDoubleClickInterval();
@@ -29,14 +27,11 @@ void PickBridge::onPress(QQuickWindow* w, QPointF pos, int clicks) {
     lastPress_.start();
     lastWin_ = w;
     lastPos_ = pos;
-    if (w && !w->isActive()) w->requestActivate();   // the picking click activates the window it picks in
+    if (w && !w->isActive()) w->requestActivate();
     emit pressed(w, pos, clicks_);
-    // without Keep, picking ends once the click's release is swallowed too
     if (!keep_) { if (swallowRelease_) endOnRelease_ = true; else setActive(false); }
 }
 
-// Tab and Shift+Tab step the stack under the pointer, Enter picks the one shown;
-// swallowed so focus stays where it is
 bool PickBridge::onKey(int key) {
     if (key == Qt::Key_Tab || key == Qt::Key_Backtab) {
         if (hoverWin_) emit cycle(hoverWin_, key == Qt::Key_Tab ? 1 : -1);
@@ -62,12 +57,10 @@ bool PickBridge::eventFilter(QObject* obj, QEvent* ev) {
             return onKey(key);
         }
     }
-    // the editor and what it opens (its menus, its colour picker) take input as always
     for (QWindow* x = w; x; x = x->transientParent())
         if (x == editor_) return false;
     switch (ev->type()) {
     case QEvent::MouseMove:
-        // swallowed: the thing under the pointer stays at rest, so its rest kind is picked
         hoverWin_ = w;
         emit hover(w, static_cast<QMouseEvent*>(ev)->scenePosition());
         return true;
@@ -78,8 +71,7 @@ bool PickBridge::eventFilter(QObject* obj, QEvent* ev) {
     case QEvent::Enter:
     case QEvent::HoverEnter:
     case QEvent::HoverMove:
-        return true;   // nothing under the pointer takes its hover face while picking
-    // Qt sends a double click after its second press: swallowed, not counted again
+        return true;
     case QEvent::MouseButtonDblClick:
         return true;
     case QEvent::MouseButtonPress: {

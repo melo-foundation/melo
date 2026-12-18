@@ -7,7 +7,6 @@ import { getEnv, setEnv } from "../src/env";
 import { downloadAttempts } from "../src/streams";
 import { initLibrary, addTrack, getLibrary, downloadTrack, downloadVideo, downloadError, VIDEO_DIR } from "../src/library";
 
-// Downloads as melo makes them, guest and fresh: the audio, and the picture for two.
 const DL = join(DRIFT_DATA_DIR, "dl");
 const VIDEOS: Array<[string, string, boolean]> = [
   ["q_mvEsO_yiM", "a user's 'Requested format is not available' (2026-11-16)", true],
@@ -21,7 +20,6 @@ const sizeOf = (p: string) => (existsSync(p) ? statSync(p).size : 0);
 
 describe("downloads drift (yt-dlp)", () => {
   beforeAll(async () => {
-    // MELO_DRIFT_YTDLP: a yt-dlp already on this machine, used as it is
     if (process.env.MELO_DRIFT_YTDLP) setEnv({ ...getEnv(), ytdlpPath: process.env.MELO_DRIFT_YTDLP });
     if (!ensureYtdlp() && !(await downloadYtdlp())) throw new Error("could not download yt-dlp");
     initLibrary(DL);

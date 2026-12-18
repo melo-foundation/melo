@@ -1,8 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { youtubeCookies } from "./guest-cookies";
 
-// What an import may keep. A guest profile is YouTube's cookies and nothing
-// else: no google.com cookie, .google.com.br included.
 describe("youtubeCookies", () => {
   const c = (domain: string) => ({ domain, name: "n", value: "v" });
 

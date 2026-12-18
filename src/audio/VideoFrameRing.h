@@ -5,15 +5,13 @@
 #include <mutex>
 #include <optional>
 
-// Filled and drained by VideoDeck::frameAt(). The rule is "the newest frame at
-// or under the audio position"; everything older is released.
 class VideoFrameRing {
 public:
     explicit VideoFrameRing(std::size_t cap = 8) : cap_(cap) {}
 
     void push(VideoFrame f) {
         std::lock_guard<std::mutex> lk(m_);
-        if (f.gen < gen_.load()) return;          // decoded before a seek's flush
+        if (f.gen < gen_.load()) return;
         if (frames_.size() >= cap_) frames_.pop_front();
         frames_.push_back(std::move(f));
     }
@@ -33,8 +31,6 @@ public:
         return best;
     }
 
-    // pts of the newest frame held, or nullopt: the deck pulls more only while
-    // this is at or under the position it needs
     std::optional<double> newestPts() const {
         std::lock_guard<std::mutex> lk(m_);
         if (frames_.empty()) return std::nullopt;

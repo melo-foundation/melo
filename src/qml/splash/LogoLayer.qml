@@ -3,15 +3,13 @@ import QtQuick.Window
 import ".."
 import "../components"
 
-// One part of the logo: a palette entry filled through one mask.
 Item {
     id: part
     property var entry: "#ffffff"
     property url art: ""
-    property bool fit: false   // the mask's own aspect, centred: a theme's own
+    property bool fit: false
     readonly property var r: Theme.roleOfEntry(entry)
 
-    // the mask is sampled by the fill, never drawn itself
     Item {
         width: 0; height: 0; clip: true
         Image {

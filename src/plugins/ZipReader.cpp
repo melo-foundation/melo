@@ -6,10 +6,10 @@
 
 namespace {
 
-constexpr qint64 kEocdSize = 22;         // without the trailing comment
-constexpr qint64 kMaxComment = 65535;    // the comment length field is 16 bit
-constexpr qint64 kCdhSize = 46;          // central directory header, fixed part
-constexpr qint64 kLfhSize = 30;          // local file header, fixed part
+constexpr qint64 kEocdSize = 22;
+constexpr qint64 kMaxComment = 65535;
+constexpr qint64 kCdhSize = 46;
+constexpr qint64 kLfhSize = 30;
 constexpr qint64 kInflateChunk = 64 * 1024;
 
 quint16 le16(const char* p) {
@@ -21,8 +21,6 @@ quint32 le32(const char* p) {
          | quint32(quint8(p[2])) << 16 | quint32(quint8(p[3])) << 24;
 }
 
-// Does [off, off+len) lie inside [0, size)? Written as a subtraction so no
-// addition of two archive-supplied 32-bit values can wrap.
 bool fits(qint64 off, qint64 len, qint64 size) {
     return off >= 0 && len >= 0 && off <= size && len <= size - off;
 }
@@ -31,7 +29,7 @@ bool hasSignature(const char* p, quint8 a, quint8 b) {
     return p[0] == 'P' && p[1] == 'K' && quint8(p[2]) == a && quint8(p[3]) == b;
 }
 
-}   // namespace
+}
 
 ZipReader::ZipReader(QByteArray bytes) {
     buf_ = std::move(bytes);
@@ -55,8 +53,6 @@ QStringList ZipReader::entryNames() const {
 }
 
 bool ZipReader::parseBuffer() {
-    // The bound every offset below is validated against, checked here because
-    // this is the one place every construction passes through.
     if (buf_.size() > kMaxArchiveBytes) {
         error_ = QStringLiteral("archive is %1 bytes, over the %2 byte limit")
                      .arg(buf_.size())
@@ -72,9 +68,6 @@ bool ZipReader::parseBuffer() {
     const qint64 n = buf_.size();
     const char* d = buf_.constData();
 
-    // End of central directory. Its trailing comment is at most 65535 bytes, so
-    // the scan stops there. The last record whose comment length reaches exactly
-    // the end of the file wins, so a stray signature in compressed data is skipped.
     qint64 eocd = -1;
     const qint64 lowest = qMax<qint64>(0, n - kEocdSize - kMaxComment);
     for (qint64 i = n - kEocdSize; i >= lowest; --i) {
@@ -118,9 +111,6 @@ bool ZipReader::parseBuffer() {
 
     const qint64 cdEnd = qint64(cdOffset) + cdSize;
     qint64 pos = cdOffset;
-    // The count is still just a claim at this point; the smallest possible
-    // entry is one 46-byte header with a one-byte name, so reserve for what
-    // the directory could actually hold, not for what it says.
     entries_.reserve(int(qMin<qint64>(entriesTotal, cdSize / (kCdhSize + 1) + 1)));
 
     for (int i = 0; i < entriesTotal; ++i) {
@@ -167,16 +157,14 @@ bool ZipReader::parseBuffer() {
         }
 
         Entry e;
-        // Bit 11 is the only in-band signal that the name is UTF-8. Everything
-        // else predates it; Latin-1 at least never fails to decode.
         e.name = (flags & 0x0800) ? QString::fromUtf8(rawName)
                                   : QString::fromLatin1(rawName);
         e.method = le16(h + 10);
         e.crc = le32(h + 16);
         e.compressedSize = le32(h + 20);
         e.uncompressedSize = le32(h + 24);
-        // host 3 is Unix, whose mode sits in the external attributes' high half
-        e.link = (le16(h + 4) >> 8) == 3 && ((le32(h + 38) >> 16) & 0170000) == 0120000;
+        e.mode = (le16(h + 4) >> 8) == 3 ? le32(h + 38) >> 16 : 0;
+        e.link = (e.mode & 0170000) == 0120000;
 
         if (e.compressedSize > kMaxEntryBytes
             || e.uncompressedSize > kMaxEntryBytes) {
@@ -197,9 +185,6 @@ bool ZipReader::parseBuffer() {
             return false;
         }
 
-        // The local file header carries its own name and extra lengths, which
-        // need not match the ones above, so the payload offset can only be
-        // resolved here. Everything it implies is checked against the file.
         const qint64 local = le32(h + 42);
         if (!fits(local, kLfhSize, n)) {
             error_ = QStringLiteral("entry \"%1\" puts its local header at %2, "
@@ -234,8 +219,6 @@ bool ZipReader::parseBuffer() {
         }
 
         entries_.append(e);
-        // First writer wins, so a duplicate name appended later cannot shadow
-        // the entry the directory listed first.
         const QString key = e.name.toLower();
         if (!index_.contains(key)) index_.insert(key, entries_.size() - 1);
 
@@ -250,14 +233,16 @@ bool ZipReader::isLink(const QString& name) const {
     return idx >= 0 && entries_.at(idx).link;
 }
 
+quint32 ZipReader::unixMode(const QString& name) const {
+    const int idx = index_.value(name.toLower(), -1);
+    return idx < 0 ? 0 : entries_.at(idx).mode;
+}
+
 qint64 ZipReader::declaredSize(const QString& name) const {
     const int idx = index_.value(name.toLower(), -1);
     return idx < 0 ? -1 : entries_.at(idx).uncompressedSize;
 }
 
-// Nothing on this path writes to the object. read() is const in fact and not
-// only in signature, which is what lets a built reader be shared across
-// threads; every failure is reported by returning nothing.
 QByteArray ZipReader::read(const QString& name) const {
     if (!valid_) return {};
 
@@ -265,8 +250,6 @@ QByteArray ZipReader::read(const QString& name) const {
     if (idx < 0) return {};
     const Entry& e = entries_.at(idx);
 
-    // parseBuffer() proved this, but the read path is the one an attacker reaches
-    // repeatedly; re-checking here costs two comparisons.
     if (!fits(e.dataOffset, e.compressedSize, buf_.size())) return {};
 
     if (e.method == 0) {
@@ -277,7 +260,7 @@ QByteArray ZipReader::read(const QString& name) const {
         if (crc != e.crc) return {};
         return out;
     }
-    if (e.method != 8) return {};   // not corruption, just a gap in us
+    if (e.method != 8) return {};
     return inflateRaw(e);
 }
 
@@ -288,9 +271,6 @@ QByteArray ZipReader::inflateRaw(const Entry& e) const {
                                          + e.dataOffset);
     s.avail_in = uInt(e.compressedSize);
 
-    // Output grows a chunk at a time and stops at the declared size, which
-    // parseBuffer() already capped. Sizing a buffer from the header up front would
-    // let a 200 byte archive ask for 64 MB.
     QByteArray out;
     QByteArray chunk(kInflateChunk, Qt::Uninitialized);
     for (;;) {
@@ -300,7 +280,6 @@ QByteArray ZipReader::inflateRaw(const Entry& e) const {
         const qint64 produced = chunk.size() - qint64(s.avail_out);
 
         if (produced > 0) {
-            // inflating past the declared size: a bomb, or a lying header
             if (produced > e.uncompressedSize - out.size()) {
                 inflateEnd(&s);
                 return {};
@@ -309,12 +288,10 @@ QByteArray ZipReader::inflateRaw(const Entry& e) const {
         }
 
         if (ret == Z_STREAM_END) break;
-        if (ret != Z_OK) {   // corrupt or truncated stream
+        if (ret != Z_OK) {
             inflateEnd(&s);
             return {};
         }
-        // Z_OK with nothing consumed and nothing produced cannot recur; bail
-        // rather than trust that, so the loop can never spin.
         if (produced == 0 && s.avail_in == 0) {
             inflateEnd(&s);
             return {};

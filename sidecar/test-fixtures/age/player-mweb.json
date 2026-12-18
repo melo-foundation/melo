@@ -1,0 +1,76 @@
+{
+ "playabilityStatus": {
+  "status": "LOGIN_REQUIRED",
+  "reason": "Sign in to confirm your age",
+  "errorScreen": {
+   "playerInterstitialRenderer": {
+    "content": {
+     "interstitialViewModel": {
+      "title": {
+       "content": "Sign in to confirm your age"
+      },
+      "description": {
+       "content": "This video may be inappropriate for some users."
+      },
+      "primaryButton": {
+       "buttonViewModel": {
+        "onTap": {
+         "innertubeCommand": {
+          "clickTrackingParams": "CAIQtOoKIhMIhYHhp6vYmAMVYCpmBB32vxI0ygEEqHNS1g==",
+          "commandMetadata": {
+           "webCommandMetadata": {
+            "url": "https://accounts.google.com/ServiceLogin?service=youtube&uilel=3&passive=true&continue=https%3A%2F%2Fwww.youtube.com%2Fsignin%3Faction_handle_signin%3Dtrue%26app%3Dm%26hl%3Den&hl=en",
+            "webPageType": "WEB_PAGE_TYPE_UNKNOWN",
+            "rootVe": 83769
+           }
+          },
+          "signInEndpoint": {
+           "nextEndpoint": {
+            "clickTrackingParams": "CAIQtOoKIhMIhYHhp6vYmAMVYCpmBB32vxI0ygEEqHNS1g==",
+            "urlEndpoint": {
+             "url": ""
+            }
+           }
+          }
+         }
+        },
+        "style": "BUTTON_VIEW_MODEL_STYLE_OVERLAY",
+        "trackingParams": "CAIQtOoKIhMIhYHhp6vYmAMVYCpmBB32vxI0",
+        "isFullWidth": false,
+        "type": "BUTTON_VIEW_MODEL_TYPE_FILLED",
+        "buttonSize": "BUTTON_VIEW_MODEL_SIZE_LARGE",
+        "accessibilityId": "id.interstitial_sign_in_button",
+        "titleFormatted": {
+         "content": "Sign in"
+        },
+        "useYoutubeLoggingDirectives": true,
+        "shouldLogGestures": true,
+        "loggingDirectives": {
+         "trackingParams": "CAIQtOoKIhMIhYHhp6vYmAMVYCpmBB32vxI0",
+         "visibility": {
+          "types": "12"
+         }
+        }
+       }
+      },
+      "loggingDirectives": {
+       "trackingParams": "CAEQ4NYUIhMIhYHhp6vYmAMVYCpmBB32vxI0",
+       "visibility": {
+        "types": "12"
+       }
+      }
+     }
+    },
+    "stateEntityStoreKey": ""
+   }
+  },
+  "desktopLegacyAgeGateReason": 1,
+  "contextParams": "Q0FFU0FnZ0I="
+ },
+ "videoDetails": {
+  "videoId": "x8VYWazR5mE",
+  "title": "YOASOBI「夜に駆ける」 Official Music Video",
+  "author": "YOASOBI",
+  "lengthSeconds": "275"
+ }
+}

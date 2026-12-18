@@ -2,9 +2,6 @@ import QtQuick
 import QtTest
 import "../../src/qml"
 
-// Which windows take the theme's shape. A path or an image is the player's:
-// it bites into the window, and settings rows have nowhere to go. Corners are
-// every window's.
 Item {
     TestCase {
         name: "ShapeScope"

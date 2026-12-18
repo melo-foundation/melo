@@ -2,14 +2,11 @@ import QtQuick
 import QtTest
 import "../../src/qml/views"
 
-// The playlist view's loading ends: an album loads whole from its page, an
-// empty or failed page ends paging, and trimmed placeholders leave the screen.
 Item {
     id: rootItem
     width: 500; height: 700
 
     property var calls: []
-    // set: the next page is answered with it 30 ms after it is asked for, as fast as a cached page
     property var morePage: null
     function rpc(method, params, cb) {
         calls.push({ method: method, params: params, cb: cb })
@@ -36,7 +33,6 @@ Item {
                 if (pv.children[i].cellWidth !== undefined) return pv.children[i]
             return null
         }
-        // delegates a person can see: in the viewport and not faded out
         function shownTiles() {
             const g = gridView()
             if (!g) return 0
@@ -44,11 +40,23 @@ Item {
             let n = 0
             for (let i = 0; i < kids.length; i++) {
                 const k = kids[i]
-                // a pooled delegate (index -1) still drawn is the bug this guards
                 if (k.index === undefined || !k.visible || k.opacity < 0.01) continue
                 if (k.y + k.height > g.contentY && k.y < g.contentY + g.height) n++
             }
             return n
+        }
+
+        function test_a_source_album_loads_from_its_source() {
+            pv.open("srcalbum:jellyfin:al1", "One", null, { source: "jellyfin", albumId: "al1", artist: "A", kind: "Album", year: 2020 })
+            compare(rootItem.calls.length, 1)
+            compare(rootItem.calls[0].method, "artist/album")
+            compare(rootItem.calls[0].params.source, "jellyfin")
+            compare(rootItem.calls[0].params.id, "al1")
+            rootItem.answer(0, { title: "One", tracks: [Object.assign(rootItem.track("jellyfin:t1"), { source: "jellyfin" })], continuation: null })
+            wait(30)
+            compare(pv.loading, false)
+            compare(pv.plError, "")
+            compare(pv.playlistSubtitle, "A · Album · 2020")
         }
 
         function test_album_loads_whole_from_its_page() {
@@ -81,11 +89,9 @@ Item {
         function test_an_empty_page_ends_paging() {
             pv.open("PLshort", "Short", null, null)
             rootItem.answer(0, { ok: true, title: "Short", tracks: [track("bbbbbbbbbbb")], cursor: "c1" })
-            // the viewport is not full: the view asks for the next page itself
             tryVerify(() => rootItem.calls.length === 2, 2000)
             compare(rootItem.calls[1].method, "yt/getPlaylistMore")
             verify(pv.fetchingMore)
-            // an empty page with a cursor still ends it
             rootItem.answer(1, { ok: true, tracks: [], cursor: "c1" })
             compare(pv.fetchingMore, false)
             compare(pv.listCursor, "")
@@ -107,7 +113,6 @@ Item {
             tryCompare(this, "shownTilesNow", 1, 2000)
         }
 
-        // a model change during the trim's fade must not hold the trimmed placeholders on screen
         function test_trimmed_placeholders_leave_after_a_fast_last_page() {
             rootItem.morePage = { ok: true, tracks: [], cursor: "" }
             pv.open("PLfast", "Fast", null, null)
@@ -116,6 +121,73 @@ Item {
             compare(rootItem.calls.length, 2)
             compare(pv.fetchingMore, false)
             compare(shownTilesNow, 1)
+        }
+
+        function test_an_album_queues_as_an_album_run_data() {
+            return [
+                { tag: "ytm album", id: "OLAK5uy_c", album: { browseId: "MPREb_c" }, key: "ytm:OLAK5uy_c" },
+                { tag: "saved ytm album", id: "OLAK5uy_c", album: null, key: "ytm:OLAK5uy_c" },
+                { tag: "library album", id: "album:Some Album", album: null, key: undefined },
+                { tag: "library album run", id: "album:Some Album", album: null, key: "album:Some Album\nA", run: true },
+                { tag: "playlist", id: "PLplain2", album: null, key: undefined },
+            ]
+        }
+        function test_an_album_queues_as_an_album_run(data) {
+            const played = []
+            pv.playQueue = (ts, at) => played.push({ ts: ts, at: at })
+            const ts = [track("eeeeeeeeeee"), track("fffffffffff")]
+            if (data.run) ts.forEach((t, i) => { t.albumKey = data.key; t.albumIndex = 1001 + i })
+            pv.open(data.id, "A", ts, data.album)
+            pv.playAt(1)
+            compare(played.length, 1)
+            compare(played[0].at, 1)
+            compare(played[0].ts.length, 2)
+            for (const t of played[0].ts) compare(t.albumKey, data.key)
+            if (data.run) compare(played[0].ts.map((t) => t.albumIndex).join(","), "1001,1002")
+            pv.playQueue = (...args) => Player.playQueue(...args)
+        }
+
+        function test_play_at_passes_the_shown_names() {
+            const played = []
+            pv.playQueue = (ts, at) => played.push({ ts: ts, at: at })
+            const ts = [track("ggggggggggg"), track("hhhhhhhhhhh")]
+            ts[1].shownTitle = "舞台性ナニカ"; ts[1].shownArtist = "きくお"
+            pv.open("PLshown", "A", ts, null)
+            pv.playAt(1)
+            compare(played.length, 1)
+            const t = played[0].ts[1]
+            compare(t.shownTitle, "舞台性ナニカ")
+            compare(t.shownArtist, "きくお")
+            compare(t.title, "T hhhhhhhhhhh")
+            compare(t.channel, "C")
+            verify(!played[0].ts[0].shownTitle)
+            pv.playQueue = (...args) => Player.playQueue(...args)
+        }
+
+        function test_rows_take_their_shown_names_in_place() {
+            pv.open("PLlate", "Late", [track("aaaaaaaaaaa"), track("bbbbbbbbbbb"), track("ccccccccccc")], null)
+            wait(100)
+            const g = gridView()
+            const tile = g.itemAtIndex(1)
+            verify(tile)
+            const y = tile.y
+            pv.rowPress("bbbbbbbbbbb", true)
+            pv.applyShown([{ id: "aaaaaaaaaaa", shownTitle: "Shown a", shownArtist: "SA" },
+                           { id: "bbbbbbbbbbb", shownTitle: "Shown b", shownArtist: "SB" }])
+            compare(pv.allTracks()[0].shownTitle, "Shown a")
+            compare(pv.allTracks()[0].title, "T aaaaaaaaaaa", "the row's own title stays")
+            verify(!pv.allTracks()[1].shownTitle, "pressed: the change waits")
+            pv.rowPress("bbbbbbbbbbb", false)
+            compare(pv.allTracks()[1].shownTitle, "Shown b")
+            compare(pv.allTracks()[1].shownArtist, "SB")
+            compare(g.itemAtIndex(1), tile, "the same tile")
+            compare(tile.y, y, "the tile stays where it is")
+            let shown = null
+            ;(function walk(it) { if (!shown && it.text === "Shown a") shown = it; for (const c of it.children) walk(c) })(g)
+            verify(shown, "the tile shows it")
+            pv.applyShown([{ id: "aaaaaaaaaaa", shownTitle: "Again", shownArtist: "" }])
+            compare(pv.allTracks()[0].shownTitle, "Shown a", "the first stays")
+            verify(!pv.allTracks()[2].shownTitle)
         }
 
         function test_a_failed_album_shows_the_error_and_stops() {

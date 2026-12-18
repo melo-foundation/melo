@@ -3,16 +3,11 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// Corner radii per element: `radii` sets a class or a kind, an unset kind draws
-// its site's default radius, and `cornerStyle: squared` zeroes them.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_radii.qml
 Item {
     id: root
     width: 700; height: 500
 
     MediaTile { id: tile; width: 160; title_: "A title"; meta_: "meta"; duration: 61 }
-    // a kind site as the components write it, counting its evaluations; built fresh,
-    // since a dependency read once (here, height while full) stays for the binding's life
     Component {
         id: probeKind
         Rectangle {
@@ -27,7 +22,6 @@ Item {
     TestCase {
         name: "Radii"
         when: windowShown
-        // every kind's radius with `radii` unset, at Theme's classes 2 · 4 · 8
         readonly property var today: ({ card: 8, button: 4, iconButton: 4, input: 4, menu: 4, menuItem: 2,
                                         dialog: 8, tooltip: 4, toast: 4, tab: 4, row: 4, badge: 2,
                                         playerFloat: 8, popover: 4, settingsRow: 4 })
@@ -36,7 +30,6 @@ Item {
         function cleanup() { delete Theme.ts.radii; delete Theme.ts.cornerStyle; Theme.tsChanged(); wait(20) }
         function set(v) { Theme.ts.radii = v; Theme.tsChanged(); wait(20) }
         function squared() { Theme.ts.cornerStyle = "squared"; Theme.tsChanged(); wait(20) }
-        // a kind as a site of height h reads it: full is half of h
         function site(k, h) { const r = Theme.radii[k]; return r < 0 ? h / 2 : r }
 
         function test_unset_every_kind_draws_as_today() {
@@ -97,13 +90,11 @@ Item {
             compare(Theme.radiusSm, 0); compare(Theme.radiusLg, 0)
         }
 
-        // an unset badge keeps its fixed 2 under squared
         function test_squared_keeps_an_unset_badge() {
             squared()
             compare(Theme.radii.badge, 2)
         }
 
-        // an unrelated settings write moves no radius; a height moves a site only when it is full
         function test_only_a_radius_change_reevaluates_a_site() {
             const probe = createTemporaryObject(probeKind, root)
             radiiSpy.clear()

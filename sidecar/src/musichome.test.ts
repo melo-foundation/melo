@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseMusicHome, parseMusicHomeContinuation, parseSpokenDuration } from "./innertube";
 
-// Shapes taken from live FEmusic_home responses; the values are invented.
 const run = (text: string, nav?: any) => (nav ? { text, navigationEndpoint: nav } : { text });
 const thumb = (url: string) => ({ musicThumbnailRenderer: { thumbnail: { thumbnails: [{ url }] } } });
 const shelf = (title: string, contents: any[]) => ({
@@ -112,7 +111,6 @@ describe("parseMusicHomeContinuation", () => {
   });
 });
 
-// A guest's Podcasts chip page, recorded and cut to three episodes a shelf.
 const podcasts = JSON.parse(readFileSync(join(__dirname, "..", "test-fixtures", "ytm", "home-podcasts.json"), "utf-8"));
 
 describe("the Podcasts chip", () => {
@@ -146,7 +144,6 @@ describe("the Podcasts chip", () => {
   });
 });
 
-// A guest's Home, recorded and cut to two items a shelf.
 const strapHome = JSON.parse(readFileSync(join(__dirname, "..", "test-fixtures", "ytm", "home-strapline.json"), "utf-8"));
 
 describe("a shelf's strapline", () => {

@@ -4,23 +4,18 @@ import "../.."
 import "elements.js" as E
 import "../bgcontrols.js" as Bg
 
-// A setting of the theme: its value and its control, by kind (elements.js).
 ARow {
     id: kr
     property var spec: ({})
     property var menu: null
     property var hostWindow: null
-    // the player slot a slotted row edits
     property string slot: "barMain"
-    // a value kept elsewhere (a palette part's field): read and written through these
     property bool override: false
     property var overrideValue: undefined
     property bool overrideEdited: false
     signal overrideCommit(var v)
-    // the type step a `$step` in a path names
     property string typeStep: "body"
 
-    // `path`: a field inside the key's object (radii.card, typeRamp.body.size); unset is absent
     readonly property var path: {
         const p = spec.path
         if (p === undefined || p === null || typeof p.length !== "number") return null
@@ -28,9 +23,7 @@ ARow {
         for (let i = 0; i < p.length; ++i) out.push(p[i] === "$step" ? kr.typeStep : String(p[i]))
         return out
     }
-    // `sides`: a key whose number stands for each of these fields (tabPad: 6 is left and right 6)
     function spread(o) {
-        // `whole`: a string standing for every field is that field of an object (glyphStyle's "heavy")
         if (typeof o === "string" && spec.whole) { const out = {}; out[spec.whole] = o; return out }
         if (typeof o !== "number" || !spec.sides) return o
         const out = {}
@@ -42,7 +35,6 @@ ARow {
         for (const p of kr.path) { if (v === null || v === undefined || typeof v !== "object") return undefined; v = v[p] }
         return v === null ? undefined : v
     }
-    // the key's object with the field set, or taken out (and emptied parents with it)
     function withField(o, v) {
         o = kr.spread(o)
         const out = o !== null && o !== undefined && typeof o === "object" ? JSON.parse(JSON.stringify(o)) : ({})
@@ -60,14 +52,11 @@ ARow {
     }
 
     readonly property string kind: String(spec.kind || "select")
-    // a background knob (bgcontrols.js EXTRAS): a key of the background, or of its options
     readonly property var extra: kr.kind === "bgextra" ? spec.extra : null
     readonly property var sp: kr.extra || kr.spec
-    // the control it shows
     readonly property string ctl: kr.extra ? String(kr.extra.kind) : kr.kind
     readonly property string key: spec.slotted === true ? kr.slot
                                 : spec.slotted === "back" ? E.BACKS[kr.slot] : String(spec.k || "")
-    // what the row reads and where it writes; tests swap them
     property var settings: typeof ThemeBackend !== "undefined" ? ThemeBackend.authoredSettings : ({})
     property var themeValueOf: (k) => ThemeBackend.themeValue(k)
     property var writer: (k, v) => AppearanceDraft.setKey(k, v)
@@ -110,8 +99,6 @@ ARow {
         for (let i = 0; i < v.length; ++i) out.push(v[i])
         return out
     }
-    // `fixed`: a px row shown while its select says Fixed
-    // `when`: a Type row for a style ("step") or for Labels and Content ("role")
     visible: (!kr.extra || Bg.extraShown(kr.extra, kr.settings.background || {}))
              && (spec.when === undefined || (spec.when === "role") === E.isTypeRole(kr.typeStep))
              && (spec.fixed !== true || typeof kr.cur === "number")
@@ -142,7 +129,6 @@ ARow {
         default: return kr.labelFor(v)
         }
     }
-    // a slider shows no number; every other control shows its own value
     valueShown: kr.ctl === "slider"
     controlWidth: kr.kind === "inset" ? 4 * (Theme.sp(26) + Theme.sp(13)) + 3 * Theme.sp(4)
                 : kr.kind === "bezier" ? Theme.sp(130)
@@ -153,12 +139,10 @@ ARow {
         kr.menu.openAt(kr.hostWindow, p.x, p.y, [{ label: "Theme", act: () => kr.reset() }], from)
     }
 
-    // Fixed starts at the px drawn now
     function fixedFrom() {
         const r = kr.key === "radii" && kr.path ? Theme.radii[kr.path[0]] : undefined
         return typeof r === "number" && r >= 0 ? r : 4
     }
-    // the row's name for tests and hooks: the key, then its structure or field
     readonly property string tag: kr.key + (spec.sub ? (spec.max === true ? ":max:" : ":") + spec.sub : "")
                                   + (kr.path ? ":" + Array.prototype.join.call(spec.path, ".") : "")
                                   + (spec.fixed === true ? ":px" : "")
@@ -169,7 +153,6 @@ ARow {
         else if (kr.key === "capCentre" && v === false) v = "none"
         if (v !== null && typeof v === "object" && typeof v.length === "number" && kr.sp.custom) return String(kr.sp.custom)
         if (typeof v === "number" && kr.sp.fixedLabel) return String(kr.sp.fixedLabel)
-        // unset: the row's `def` where its options have no "" of their own
         if ((v === undefined || v === null || v === "") && kr.sp.def !== undefined && !opts.some(o => o.value === "")) v = kr.sp.def
         if (v === undefined || v === null) v = ""
         for (const o of opts) if (String(o.value) === String(v)) return o.label
@@ -194,14 +177,12 @@ ARow {
             AppearanceDraft.setKey("background", Object.assign(bg, Bg.extraPatch(kr.extra, bg, v)))
             return
         }
-        // the arrangement and the slot's layout go back together
         if (kr.kind === "layout") { ThemeBackend.setSlotLayout(kr.key, v); return }
         if (kr.override) { kr.overrideCommit(v); return }
         if (kr.kind === "local") { ThemeEdit.typeStep = String(v); return }
         if (kr.path) {
             const o = kr.withField(kr.settings[kr.key], v)
             const th = kr.themeValueOf(kr.key)
-            // emptied with the theme setting none: the key goes, as the theme has it
             kr.writer(kr.key, Object.keys(o).length === 0 && (th === null || th === undefined) ? null : o)
             return
         }
@@ -266,7 +247,6 @@ ARow {
         menu: kr.menu
         onClicked: kr.openSelect(sel)
     }
-    // a background knob draws as it is dragged; every slider writes once, on release
     MSlider {
         id: keySl
         objectName: "keySlider:" + kr.tag + (kr.extra ? ":" + kr.extra.k : "")
@@ -328,7 +308,6 @@ ARow {
                 required property string modelData
                 required property int index
                 spacing: Theme.sp(3)
-                // the side: a square with that edge drawn bold
                 Item {
                     objectName: "insetSide:" + side.modelData
                     anchors.verticalCenter: parent.verticalCenter
@@ -366,7 +345,6 @@ ARow {
             }
         }
     }
-    // `bezier`: four numbers [x1, y1, x2, y2], x clamped to 0..1
     InputField {
         id: bezierBox
         objectName: "bezierField:" + kr.tag
@@ -398,7 +376,6 @@ ARow {
             }
         }
     }
-    // `word`: a string field; Enter or leaving it writes, an empty one takes the entry out
     InputField {
         id: wordBox
         objectName: "wordField"

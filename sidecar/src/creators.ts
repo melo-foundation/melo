@@ -1,13 +1,7 @@
-// Creators: one normalized record for any channel id, and the content of its
-// YouTube Music artist page and its YouTube channel tabs.
-//
-// Resolution reads YouTube Music first: an immersive header is an artist and
-// names both the Official Artist Channel (its subscribe button's channelId)
-// and the Topic channel (inside the MPAD… discography id); a visual header is
-// a plain channel. The YouTube channel page then gives the tabs, the handle
-// and the avatar.
+import type { PagePair } from "./names/sources";
 import type { CookieSource } from "./settings";
-import { localePref } from "./settings";
+import { loadSettings, localePref, namesListOf, type NameEntry } from "./settings";
+import { pickPair } from "./names/pages";
 import { setName } from "./subscriptions";
 import { captureResponseCookies } from "./guest-cookies";
 import { USER_AGENT } from "./platform";
@@ -20,10 +14,10 @@ import { webClientVersion } from "./client-version";
 export type CreatorKind = "artist" | "topic" | "ytmArtist" | "channel" | "podcast";
 
 export interface CreatorIds {
-  channel: string;     // the id asked about
-  oac?: string;        // the Official Artist Channel: what Subscribe targets
-  topic?: string;      // "Artist - Topic": the art tracks and the discography
-  artist?: string;     // the YouTube Music artist page
+  channel: string;
+  oac?: string;
+  topic?: string;
+  artist?: string;
 }
 
 export type ArtistSectionKey =
@@ -32,32 +26,32 @@ export type ArtistSectionKey =
 export type ChannelTabKey = "videos" | "shorts" | "live" | "releases" | "playlists" | "podcasts";
 
 export interface Creator {
-  id: string;          // the subscribe target: the OAC for an artist that has one, else the channel
+  id: string;
   kind: CreatorKind;
   name: string;
   ids: CreatorIds;
-  handle: string;      // "@oasisinetofficial", "" when unknown
+  handle: string;
   avatar: string;
   banner: string;
-  subscribers: string; // as YouTube writes it: "4.67M subscribers"
-  audience: string;    // YouTube Music's "34.3M monthly audience", "" for a channel
+  subscribers: string;
+  audience: string;
   description: string;
-  views: string;       // "4,283,057,801 views", "" when neither page says
-  videos: string;      // "352 videos"
-  verified: boolean;   // the channel's check mark or its Official Artist Channel note
-  oac: boolean;        // an Official Artist Channel
-  lang?: string;       // the language its names were published in, when not the user's
-  subscribed?: boolean;   // YouTube's answer; present only for a signed-in identity
-  sections: ArtistSectionKey[];   // what the YouTube Music page has
-  tabs: ChannelTabKey[];          // what the YouTube channel has
+  views: string;
+  videos: string;
+  verified: boolean;
+  oac: boolean;
+  lang?: string;
+  subscribed?: boolean;
+  sections: ArtistSectionKey[];
+  tabs: ChannelTabKey[];
 }
 
 export interface CreatorRef { channelId: string; name: string; thumbnail: string; subtitle: string }
 export interface CreatorRelease {
-  browseId: string;    // MPRE… album page, "" for a playlist-only release
+  browseId: string;
   playlistId: string;
   title: string;
-  kind: string;        // "Album", "Single", "EP", as YouTube Music labels it
+  kind: string;
   year?: number;
   thumbnail: string;
   channelId?: string;
@@ -76,12 +70,10 @@ export type CreatorItem =
 
 export interface ArtistSection {
   key: ArtistSectionKey;
-  title: string;       // YouTube Music's heading, in its locale
+  title: string;
   items: CreatorItem[];
-  more?: { browseId: string; params: string };   // the section's whole list
+  more?: { browseId: string; params: string };
 }
-
-// ---- YouTube Music artist page ----
 
 export interface MusicArtistPage {
   header: "immersive" | "visual" | "other" | "none";
@@ -91,7 +83,7 @@ export interface MusicArtistPage {
   subscribers: string;
   audience: string;
   description: string;
-  views: string;       // the About shelf's "4,283,057,801 views"
+  views: string;
   banner: string;
   avatar: string;
   topicId: string;
@@ -100,26 +92,20 @@ export interface MusicArtistPage {
 
 function runsText(runs: any): string { return textOf(runs); }
 
-// Banners at a size a wide window at 2x stays sharp in, uncropped. A channel's
-// is YouTube's 2560×1440 art (the header crops it, keeping the 1546×423 safe
-// area); YouTube's own sources come pre-cut to the 6.2:1 strip (fcrop64).
 export function channelBanner(url: string): string {
   const i = url.indexOf("=");
   return i > 0 && /googleusercontent\.com|ggpht\.com/.test(url) ? url.slice(0, i) + "=w2560-k-c0xffffffff-no-nd-rj" : url;
 }
-// A YouTube Music artist's picture is 2.4:1, sized by its URL
 export function artistBanner(url: string): string {
   return /=w\d+-h\d+/.test(url) ? url.replace(/=w\d+-h\d+/, "=w3840-h1600") : url;
 }
 
-// Albums and Singles share one MPAD… id; its params say which (field 1 of the
-// inner message: 1 albums, 2 singles)
 function discographyKind(params: string): "albums" | "singles" | "" {
   try {
     const b = Buffer.from(decodeURIComponent(params), "base64");
     for (let i = 0; i + 3 < b.length; i++)
       if (b[i] === 0x7a && b[i + 2] === 0x08) return b[i + 3] === 1 ? "albums" : b[i + 3] === 2 ? "singles" : "";
-  } catch { /* not a params blob */ }
+  } catch { }
   return "";
 }
 
@@ -161,7 +147,6 @@ function moreOf(header: any, shelf: any): { browseId: string; params: string } |
   return be?.browseId ? { browseId: be.browseId, params: be.params || "" } : undefined;
 }
 
-/** Field 3 of a share entity (base64url protobuf): the artist's Topic id; "" when it has none. */
 export function shareEntityId(serialized: unknown): string {
   if (typeof serialized !== "string" || !serialized) return "";
   let bytes: Buffer;
@@ -186,11 +171,6 @@ export function shareEntityId(serialized: unknown): string {
   return "";
 }
 
-/**
- * The header's ids alone: the subscribe button's channel (the OAC, else the
- * artist's own) and the Topic id from its share entity, an MPAD discography
- * link as the fallback.
- */
 export function parseArtistIds(data: any): { header: MusicArtistPage["header"]; subscribeId: string; topicId: string } {
   const h = data?.header || {};
   const imm = h.musicImmersiveHeaderRenderer, vis = h.musicVisualHeaderRenderer;
@@ -277,22 +257,20 @@ export function parseMusicArtistPage(data: any): MusicArtistPage {
   return out;
 }
 
-// ---- YouTube channel page ----
-
 export interface WebChannelPage {
   channelId: string;
   name: string;
-  musicArtistName: string;   // set only on a Topic channel
+  musicArtistName: string;
   handle: string;
   avatar: string;
   banner: string;
   subscribers: string;
   description: string;
-  oacBadge: boolean;         // the header's AUDIO_BADGE: an Official Artist Channel
-  verified: boolean;         // the header's check mark
-  videos: string;            // "352 videos"
-  aboutToken: string;        // the About panel's continuation
-  tabs: Partial<Record<ChannelTabKey, string>>;   // tab -> its params
+  oacBadge: boolean;
+  verified: boolean;
+  videos: string;
+  aboutToken: string;
+  tabs: Partial<Record<ChannelTabKey, string>>;
 }
 
 export interface CreatorAbout {
@@ -300,11 +278,10 @@ export interface CreatorAbout {
   country: string;
   views: string;
   videos: string;
-  joined: string;            // "Joined Dec 27, 2005"
+  joined: string;
   links: { title: string; url: string }[];
 }
 
-/** The About panel (aboutChannelViewModel) behind a channel header's "more". */
 export function parseAbout(data: any): CreatorAbout | null {
   const a = findKey(data?.onResponseReceivedEndpoints, "aboutChannelViewModel");
   if (!a) return null;
@@ -319,7 +296,6 @@ export function parseAbout(data: any): CreatorAbout | null {
 const TAB_KEYS: Record<string, ChannelTabKey> = {
   videos: "videos", shorts: "shorts", streams: "live", releases: "releases", playlists: "playlists", podcasts: "podcasts",
 };
-// a tab's params open with a protobuf string naming it: "videos", "streams"…
 function tabKeyOf(params: string): ChannelTabKey | null {
   try {
     const b = Buffer.from(decodeURIComponent(params).replace(/-/g, "+").replace(/_/g, "/"), "base64");
@@ -359,7 +335,6 @@ export function parseWebChannelPage(data: any): WebChannelPage {
   };
 }
 
-/** One creator from what the two pages said; either may be missing. */
 export function normalizeCreator(askedId: string, ytm: MusicArtistPage | null, web: WebChannelPage | null): Creator {
   const ids: CreatorIds = { channel: askedId };
   let kind: CreatorKind = "channel";
@@ -380,7 +355,6 @@ export function normalizeCreator(askedId: string, ytm: MusicArtistPage | null, w
   } else if (ytm && ytm.sections.length && ytm.sections.every((s) => s.key === "episodes" || s.key === "podcasts")) {
     kind = "podcast";
   }
-  // the subscribe target is the page's own subscribe button, never a Topic id it also names
   const id = (ytm?.header === "immersive" && ytm.subscribeId) || ids.oac || (kind === "topic" ? ids.topic! : askedId);
   return {
     id, kind,
@@ -401,8 +375,6 @@ export function normalizeCreator(askedId: string, ytm: MusicArtistPage | null, w
     tabs: Object.keys(web?.tabs ?? {}) as ChannelTabKey[],
   };
 }
-
-// ---- network ----
 
 export type Ident = [CookieSource, string, string];
 const WEB_ORIGIN = "https://www.youtube.com";
@@ -447,22 +419,12 @@ export const net: CreatorFetchers = {
   music: (body, who, hl) => musicPost("browse", body, ...who, hl),
   web: webBrowse,
 };
-/** @internal tests */
 export function setCreatorFetchersForTest(f: Partial<CreatorFetchers> | null): void {
   net.music = f?.music ?? ((body, who, hl) => musicPost("browse", body, ...who, hl));
   net.web = f?.web ?? webBrowse;
   resolved.clear();
 }
 
-// ---- names in the creator's own script ----
-//
-// Asked in a language that is not the creator's, YouTube Music answers with its
-// own transliteration ("Ushirokarahaiyoritaig" for 後ろから這いより隊G, titles as
-// "恋は渾沌の隷也 - Koihakaosunoshimobenari"). Any CJK text on the page names the
-// language the names were published in; the page is asked again in it and only
-// the names are taken from that answer, the labels and counts stay the user's.
-
-/** The language a page's names were published in, from their script; "" for Latin. */
 export function originalLanguage(texts: string[]): string {
   const all = texts.join("\n");
   if (/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(all)) return "ja";
@@ -486,10 +448,17 @@ const itemKey = (it: CreatorItem): string =>
   it.type === "track" ? "t:" + it.track.id : it.type === "release" ? "r:" + (it.release.browseId || it.release.playlistId)
   : it.type === "playlist" ? "p:" + it.playlist.playlistId : "c:" + it.creator.channelId;
 
-/** The page with every name the original-language page gives for the same item. */
-export function withOriginalNames(page: MusicArtistPage, orig: MusicArtistPage): MusicArtistPage {
+let pairsListener: ((pairs: PagePair[]) => void) | null = null;
+export function onPagePairs(f: typeof pairsListener): void { pairsListener = f; }
+
+function namesNow(): { list: NameEntry[]; appLang: string } {
+  return { list: namesListOf(loadSettings()), appLang: localePref().hl };
+}
+
+export function withOriginalNames(page: MusicArtistPage, orig: MusicArtistPage, s = namesNow()): MusicArtistPage {
   const by = new Map<string, CreatorItem>();
   for (const s of orig.sections) for (const it of s.items) by.set(itemKey(it), it);
+  const pick = (o: string, app: string, field: "title" | "artist" | "album" = "title") => pickPair(o, app, field, s);
   const name = (it: CreatorItem): CreatorItem => {
     const o = by.get(itemKey(it));
     if (!o || o.type !== it.type) return it;
@@ -498,41 +467,63 @@ export function withOriginalNames(page: MusicArtistPage, orig: MusicArtistPage):
       if (o.track.album) t.album = o.track.album;
       if (o.track.artists?.length && o.track.artists.length === (it.track.artists?.length ?? -1)) t.artists = o.track.artists;
       if (o.track.channel) t.channel = o.track.channel;
+      const shown = { title: pick(o.track.title, it.track.title), artist: pick(o.track.channel, it.track.channel, "artist"),
+                      album: pick(o.track.album ?? "", it.track.album ?? "", "album") };
+      if (shown.title && shown.title !== t.title) t.shownTitle = shown.title;
+      if (shown.artist && shown.artist !== t.channel) t.shownArtist = shown.artist;
+      if (shown.album && shown.album !== (t.album ?? "")) t.shownAlbum = shown.album;
       return { type: "track", track: t };
     }
-    if (it.type === "release" && o.type === "release") return { type: "release", release: { ...it.release, title: o.release.title || it.release.title } };
-    if (it.type === "playlist" && o.type === "playlist") return { type: "playlist", playlist: { ...it.playlist, title: o.playlist.title || it.playlist.title } };
-    if (it.type === "creator" && o.type === "creator") return { type: "creator", creator: { ...it.creator, name: o.creator.name || it.creator.name } };
+    if (it.type === "release" && o.type === "release") return { type: "release", release: { ...it.release, title: pick(o.release.title, it.release.title, "album") } };
+    if (it.type === "playlist" && o.type === "playlist") return { type: "playlist", playlist: { ...it.playlist, title: pick(o.playlist.title, it.playlist.title) } };
+    if (it.type === "creator" && o.type === "creator") return { type: "creator", creator: { ...it.creator, name: pick(o.creator.name, it.creator.name, "artist") } };
     return it;
   };
-  return { ...page, name: orig.name || page.name,
-           sections: page.sections.map((s) => ({ ...s, items: s.items.map(name) })) };
+  const out = { ...page, name: pick(orig.name, page.name, "artist"),
+                sections: page.sections.map((s) => ({ ...s, items: s.items.map(name) })) };
+  if (pairsListener) {
+    const pairs = artistPairs(page, by, originalLanguage(pageNames(orig)));
+    if (pairs.length) try { pairsListener(pairs); } catch (e) { console.error("[creators] artist names:", e); }
+  }
+  return out;
 }
 
-/** The language to ask again in for original names, or "" when the page already has them. */
+function artistPairs(page: MusicArtistPage, by: Map<string, CreatorItem>, lang: string): PagePair[] {
+  const out = new Map<string, PagePair>();
+  const add = (channelId: string | undefined, app: string | undefined, original: string | undefined) => {
+    if (channelId && app?.trim() && original?.trim()) out.set(`${channelId}\n${app}\n${original}`, { channelId, app, original, lang });
+  };
+  for (const s of page.sections) for (const it of s.items) {
+    const o = by.get(itemKey(it));
+    if (it.type === "track" && o?.type === "track") {
+      const ids = it.track.artistIds ?? [], app = it.track.artists ?? [], orig = o.track.artists ?? [];
+      if (ids.length === app.length && app.length === orig.length) ids.forEach((id, i) => add(id, app[i], orig[i]));
+    } else if (it.type === "creator" && o?.type === "creator") add(it.creator.channelId, it.creator.name, o.creator.name);
+  }
+  return [...out.values()];
+}
+
 export function namesLanguage(ytm: MusicArtistPage | null): string {
   if (!ytm) return "";
   const lang = originalLanguage(pageNames(ytm));
   return lang && lang.split("-")[0] !== localePref().hl.split("-")[0] ? lang : "";
 }
 
-// told of every artist page read, so its ids are learnt without asking again
 let pageListener: ((asked: string, ids: { header: string; subscribeId: string; topicId: string }) => void) | null = null;
 export function onCreatorPage(f: typeof pageListener): void { pageListener = f; }
 
 export async function resolveFull(id: string, who: Ident): Promise<Resolved> {
-  // cached per language: the names come back in it
-  const ik = identityKey(...who) + "|" + localePref().hl;
+  const names = namesNow();
+  const ik = identityKey(...who) + "|" + localePref().hl + "|" + names.list.join(",");
   const hit = cached(`${ik}|${id}`);
   if (hit) return hit;
   const ytmData = await net.music({ browseId: id }, who).catch(() => null);
   let ytm = ytmData ? parseMusicArtistPage(ytmData) : null;
-  const lang = namesLanguage(ytm);
+  const lang = names.list.indexOf("original") < names.list.indexOf("app") ? namesLanguage(ytm) : "";
   if (ytm && lang) {
     const orig = await net.music({ browseId: id }, who, lang).catch(() => null);
-    if (orig) ytm = withOriginalNames(ytm, parseMusicArtistPage(orig));
+    if (orig) ytm = withOriginalNames(ytm, parseMusicArtistPage(orig), names);
   }
-  // the channel page of the subscribe target holds the tabs; a Topic channel has Home alone
   const pre = normalizeCreator(id, ytm, null);
   const webId = pre.ids.oac || id;
   let webData = id.startsWith("MPSP") ? null : await net.web({ browseId: webId }, who).catch(() => null);
@@ -540,21 +531,18 @@ export async function resolveFull(id: string, who: Ident): Promise<Resolved> {
   if (!ytm && !web) throw new Error(`no page for ${id}`);
   const creator = normalizeCreator(id, ytm, web);
   if (ytm && pageListener) {
-    try { pageListener(id, { header: ytm.header, subscribeId: ytm.subscribeId, topicId: ytm.topicId }); } catch { /* links only */ }
+    try { pageListener(id, { header: ytm.header, subscribeId: ytm.subscribeId, topicId: ytm.topicId }); } catch { }
   }
-  // the channel page names a Topic channel in the user's language too: the original wins
   if (lang && ytm?.name) creator.name = ytm.name.trim();
   if (lang) creator.lang = lang;
-  // the name a subscription row shows, by id
   if (!id.startsWith("MPSP"))
-    try { setName([id, creator.id, ...Object.values(creator.ids)], creator.name); } catch { /* the page still opens */ }
+    try { setName([id, creator.id, ...Object.values(creator.ids)], creator.name, lang); } catch { }
   const r: Resolved = { at: Date.now(), creator, ytm, web, webId };
   remember([...new Set([id, creator.id, ...Object.values(creator.ids)])].filter(Boolean).map((k) => `${ik}|${k}`), r);
   webData = null;
   return r;
 }
 
-/** Any UC… id, an MPSPP… show, or a name (with a video it appears on, when known). */
 export async function resolveCreator(p: { id?: string; name?: string; videoId?: string },
                                      who: Ident, find: { byVideo: (v: string) => Promise<string>; byName: (n: string) => string;
                                                          search: (n: string) => Promise<string> }): Promise<Creator> {
@@ -565,13 +553,11 @@ export async function resolveCreator(p: { id?: string; name?: string; videoId?: 
   return (await resolveFull(id, who)).creator;
 }
 
-/** The YouTube Music artist page's sections, items included. */
 export async function artistSections(id: string, who: Ident): Promise<{ creator: Creator; sections: ArtistSection[] }> {
   const r = await resolveFull(id, who);
   return { creator: r.creator, sections: r.ytm?.sections ?? [] };
 }
 
-/** The channel's About panel: country, views, joined, links; null when it has none. */
 export async function creatorAbout(id: string, who: Ident): Promise<CreatorAbout | null> {
   const r = await resolveFull(id, who);
   if (r.about !== undefined) return r.about;
@@ -580,7 +566,6 @@ export async function creatorAbout(id: string, who: Ident): Promise<CreatorAbout
   return r.about;
 }
 
-/** The songs of a YouTube Music playlist page, the way an artist page's shelf lists them. */
 export function parsePlaylistSongs(data: any): CreatorItem[] {
   const out: CreatorItem[] = [];
   const walk = (o: any, d: number) => {
@@ -597,7 +582,6 @@ export function parsePlaylistSongs(data: any): CreatorItem[] {
   return out;
 }
 
-/** An artist's top songs past the five its page shows: the shelf's playlist, names in the creator's script. */
 export async function topSongs(id: string, who: Ident, limit = 20): Promise<CreatorItem[]> {
   const r = await resolveFull(id, who);
   const more = r.ytm?.sections.find((s) => s.key === "topSongs")?.more;
@@ -614,7 +598,6 @@ export async function topSongs(id: string, who: Ident, limit = 20): Promise<Crea
   return items;
 }
 
-/** The first YouTube Music artist named exactly this, by search. */
 export async function searchArtistId(name: string, who: Ident): Promise<string> {
   const data = await musicPost("search", { query: name, params: "EgWKAQIgAWoMEA4QChADEAQQCRAF" }, ...who);
   const want = name.trim().toLowerCase();

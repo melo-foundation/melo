@@ -3,8 +3,6 @@
 #include "RpcClient.h"
 #include "SidecarProcess.h"
 
-// The sidecar's stdout: lines framed across reads, and replies matched to calls
-// by the integer id each call sent.
 class TestRpcClient : public QObject {
     Q_OBJECT
 
@@ -24,8 +22,6 @@ private slots:
         QCOMPARE(frame({"\n\n  \r\n{}\n\n"}), (QList<QByteArray>{"{}"}));
     }
 
-    // An id that is not a whole qint64 answers no call: a cast of 1e300 is
-    // undefined and 1.5 would truncate to 1.
     void anIdThatIsNotAnIntegerAnswersNoCall_data() {
         QTest::addColumn<QByteArray>("id");
         for (const char* id : {"1.5", "1e300", "-1e300", "9.3e18", "\"1\"", "true", "null", "[1]"})
@@ -45,6 +41,36 @@ private slots:
         emit proc.lineReceived("{\"jsonrpc\":\"2.0\",\"id\":1.0,\"result\":1}");
         QCOMPARE(answered, 1);
         QCOMPARE(rpc.inFlight(), 0);
+    }
+
+    void anErrorsDataReachesFailed() {
+        SidecarProcess proc;
+        RpcClient rpc(&proc);
+        RpcCall* c = rpc.call("x");
+        QJsonValue got;
+        connect(c, &RpcCall::failed, this, [&](int, const QString&, const QJsonValue& data) { got = data; });
+        emit proc.lineReceived(R"({"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"busy","data":{"code":"busy","browser":"","detail":""}}})");
+        QCOMPARE(got.toObject().value("code").toString(), QString("busy"));
+    }
+    void aPreparedCallsErrorDataReachesFailed() {
+        SidecarProcess proc;
+        RpcClient rpc(&proc);
+        RpcCall* c = rpc.callPrepared("x", {}, [](const QJsonValue&) { return std::shared_ptr<void>(); });
+        QJsonValue got;
+        bool failed = false;
+        connect(c, &RpcCall::failed, this, [&](int, const QString&, const QJsonValue& data) { got = data; failed = true; });
+        emit proc.lineReceived(R"({"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"m","data":{"code":"save"}}})");
+        QTRY_VERIFY(failed);
+        QCOMPARE(got.toObject().value("code").toString(), QString("save"));
+    }
+    void anErrorWithoutDataHasNone() {
+        SidecarProcess proc;
+        RpcClient rpc(&proc);
+        RpcCall* c = rpc.call("x");
+        QJsonValue got = QJsonValue(1);
+        connect(c, &RpcCall::failed, this, [&](int, const QString&, const QJsonValue& data) { got = data; });
+        emit proc.lineReceived(R"({"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"m"}})");
+        QVERIFY(!got.isObject());
     }
 };
 

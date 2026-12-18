@@ -1,14 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { mkdtempSync, mkdirSync, rmSync } from "fs";
-import { tmpdir } from "os";
+import { mkdirSync, rmSync } from "fs";
 import { join } from "path";
 import type { SettingsField } from "./ui-manifest";
+import { tempDir } from "../test-temp";
 
-// dataDir is INJECTED via setEnv (there is no MELO_CONFIG_DIR); loadSettings
-// also memoises, so each case gets a fresh module registry plus a fresh dir.
 let root: string, dir: string;
 beforeEach(async () => {
-  root = mkdtempSync(join(tmpdir(), "melo-set-"));
+  root = tempDir("melo-set-");
   dir = join(root, "data");
   const music = join(root, "music");
   mkdirSync(dir, { recursive: true });
@@ -26,6 +24,21 @@ const schema: SettingsField[] = [
     options: [{ label: "Always", value: "always" }, { label: "Never", value: "never" }] },
 ];
 
+describe("a refused setting", () => {
+  it("is a value its field cannot hold, and the store keeps the old one", async () => {
+    const { settingRefused, setPluginSetting, pluginSettings } = await import("./settings-store");
+    const urls: SettingsField[] = [{ key: "server", type: "url", label: "Server", default: "" }];
+    expect(settingRefused(urls, "server", "https://music.example.com")).toBe(false);
+    expect(settingRefused(urls, "server", "")).toBe(false);
+    expect(settingRefused(urls, "server", "not a url")).toBe(true);
+    expect(settingRefused(urls, "server", "ftp://x")).toBe(true);
+    expect(settingRefused(urls, "nokey", "x")).toBe(false);
+    setPluginSetting("p", urls, "server", "https://a.example.com");
+    setPluginSetting("p", urls, "server", "not a url");
+    expect(pluginSettings("p", urls).server).toBe("https://a.example.com");
+  });
+});
+
 describe("plugin settings", () => {
   it("returns manifest defaults when nothing is stored", async () => {
     const { pluginSettings } = await import("./settings-store");
@@ -41,8 +54,6 @@ describe("plugin settings", () => {
   it("survives a fresh read of the settings file (values reach disk)", async () => {
     const { setPluginSetting } = await import("./settings-store");
     setPluginSetting("winamp", schema, "doubleSize", true);
-    // drop the memoised settings + module registry, re-inject the same dataDir:
-    // the value has to come back off disk, not out of the in-process cache.
     vi.resetModules();
     const { setEnv } = await import("../env");
     setEnv({ dataDir: dir, musicDir: join(root, "music"), ytdlpPath: "", osPrefersDark: true, appVersion: "test" });
@@ -54,8 +65,6 @@ describe("plugin settings", () => {
     const { loadSettings } = await import("../settings");
     setPluginSetting("winamp", schema, "notARealKey", 1);
     expect(pluginSettings("winamp", schema)).not.toHaveProperty("notARealKey");
-    // the read filter would hide it either way — the point is that it never
-    // reaches disk, so undeclared keys can't accumulate in the settings file
     expect(loadSettings().plugins.settings?.winamp ?? {}).not.toHaveProperty("notARealKey");
   });
   it("drops a stored key the schema no longer declares", async () => {
@@ -106,14 +115,12 @@ describe("plugin settings", () => {
   it("round-trips plugin grants", async () => {
     const { saveSettings, loadSettings } = await import("../settings");
     saveSettings({ plugins: { enabled: { winamp: true },
-      grants: { winamp: { ui: true, rawNetwork: false, intercept: ["play"], browserStorage: [], storageSeen: [] } } } });
+      grants: { winamp: { ui: true, rawNetwork: false, intercept: ["play"], browserStorage: [], storageSeen: [], scrobbling: true } } } });
     expect(loadSettings().plugins.grants?.winamp).toEqual(
-      { ui: true, rawNetwork: false, intercept: ["play"], browserStorage: [], storageSeen: [] });
+      { ui: true, rawNetwork: false, intercept: ["play"], browserStorage: [], storageSeen: [], scrobbling: true });
   });
 });
 
-// A value that does not fit its row is dropped, so a plugin cannot grow
-// settings.v2.json or store a type its own page cannot show.
 describe("plugin setting values", () => {
   const rows: SettingsField[] = [
     ...schema,
@@ -135,4 +142,118 @@ describe("plugin setting values", () => {
       setPluginSetting("winamp", rows, key as string, value);
       expect(pluginSettings("winamp", rows)[key as string]).toEqual(value);
     });
+});
+
+describe("a cleared setting", () => {
+  it("reads as empty again, and the other keys stay", async () => {
+    const { setPluginSetting, clearPluginSetting, pluginSettings } = await import("./settings-store");
+    const rows: SettingsField[] = [{ key: "server", type: "text", label: "Server" },
+                                   { key: "user", type: "text", label: "User" }];
+    setPluginSetting("p", rows, "server", "http://192.168.1.1");
+    setPluginSetting("p", rows, "user", "me");
+    clearPluginSetting("p", "server");
+    clearPluginSetting("q", "server");
+    expect(pluginSettings("p", rows)).toEqual({ user: "me" });
+  });
+});
+
+describe("a row kept for each profile", () => {
+  const rows: SettingsField[] = [
+    { key: "user", type: "text", label: "User" },
+    { key: "token", type: "secret", label: "User token", perProfile: true },
+    { key: "region", type: "text", label: "Region", default: "EU", perProfile: true },
+  ];
+
+  it("holds one value per account slot, and the page reads and writes the profile in use", async () => {
+    const { pluginSettings, setPluginSetting, profileSettings } = await import("./settings-store");
+    setPluginSetting("lb", rows, "token", "tok-a", "slotA");
+    setPluginSetting("lb", rows, "token", "tok-b", "slotB");
+    setPluginSetting("lb", rows, "user", "me");
+    expect(pluginSettings("lb", rows, "slotA")).toEqual({ user: "me", token: "tok-a", region: "EU" });
+    expect(pluginSettings("lb", rows, "slotB")).toEqual({ user: "me", token: "tok-b", region: "EU" });
+    expect(pluginSettings("lb", rows, "slotC")).toEqual({ user: "me", token: "", region: "EU" });
+    expect(profileSettings("lb", rows)).toEqual({
+      accounts: { slotA: { token: "tok-a" }, slotB: { token: "tok-b" } }, blank: { token: "", region: "EU" } });
+  });
+
+  it("a per-profile row with no slot is neither read nor written", async () => {
+    const { pluginSettings, setPluginSetting, profileSettings } = await import("./settings-store");
+    setPluginSetting("lb", rows, "token", "tok");
+    expect(pluginSettings("lb", rows)).toEqual({});
+    expect(profileSettings("lb", rows).accounts).toEqual({});
+  });
+
+  it("a slot that is not a slot is refused", async () => {
+    const { setPluginSetting, profileSettings } = await import("./settings-store");
+    setPluginSetting("lb", rows, "token", "tok", "../x");
+    setPluginSetting("lb", rows, "token", "tok", "a@b");
+    expect(profileSettings("lb", rows).accounts).toEqual({});
+  });
+});
+
+describe("a secret on Windows", () => {
+  it("is refused past 2560 bytes of UTF-8", async () => {
+    const { fitsField } = await import("./settings-store");
+    const f: SettingsField = { key: "token", type: "secret", label: "Token" };
+    expect(fitsField(f, "a".repeat(2560), "win32")).toBe(true);
+    expect(fitsField(f, "a".repeat(2561), "win32")).toBe(false);
+    expect(fitsField(f, "é".repeat(1281), "win32")).toBe(false);
+    expect(fitsField(f, "a".repeat(4096), "linux")).toBe(true);
+  });
+});
+
+describe("a list row", () => {
+  const shares: SettingsField[] = [{ key: "shares", type: "list", label: "Shares", items: [
+    { key: "address", type: "text", label: "Address" },
+    { key: "user", type: "text", label: "User" },
+    { key: "password", type: "secret", label: "Password" },
+  ] }];
+
+  it("holds entries, each keyed, with its secret per entry", async () => {
+    const { pluginSettings, setPluginSetting } = await import("./settings-store");
+    const { heldSecret } = await import("./secrets");
+    const v = setPluginSetting("share", shares, "shares", [
+      { address: "smb://a/m", user: "anna", password: "secret-a-7Q" },
+      { address: "smb://b/m", user: "", password: "secret-b-7Q" },
+    ]);
+    const list = v.shares as Record<string, string>[];
+    expect(list.map((e) => [e.address, e.user, e.password])).toEqual([["smb://a/m", "anna", "secret-a-7Q"], ["smb://b/m", "", "secret-b-7Q"]]);
+    expect(list[0].key).toMatch(/^[0-9a-z]{1,64}$/);
+    expect(list[0].key).not.toBe(list[1].key);
+    expect(heldSecret(`share/password@${list[1].key}`)).toBe("secret-b-7Q");
+    const { loadSettings } = await import("../settings");
+    expect(JSON.stringify(loadSettings().plugins?.settings?.share)).not.toContain("secret-b-7Q");
+    expect(pluginSettings("share", shares).shares).toEqual(list);
+  });
+
+  it("keeps an entry's secret when it is written without one, and clears a removed entry's", async () => {
+    const { pluginSettings, setPluginSetting } = await import("./settings-store");
+    const { heldSecret } = await import("./secrets");
+    const [a, b] = setPluginSetting("share", shares, "shares", [
+      { address: "smb://a/m", password: "secret-a-7Q" }, { address: "smb://b/m", password: "secret-b-7Q" }]).shares as Record<string, string>[];
+    setPluginSetting("share", shares, "shares", [{ key: a.key, address: "smb://a/m", user: "x" }]);
+    expect(pluginSettings("share", shares).shares).toEqual([{ key: a.key, address: "smb://a/m", user: "x", password: "secret-a-7Q" }]);
+    expect(heldSecret(`share/password@${b.key}`)).toBeUndefined();
+  });
+
+  it("takes today's single rows as its first entry", async () => {
+    const { pluginSettings, setPluginSetting } = await import("./settings-store");
+    const flat: SettingsField[] = [{ key: "address", type: "text", label: "Address" }, { key: "user", type: "text", label: "User" },
+                                   { key: "password", type: "secret", label: "Password" }];
+    setPluginSetting("share", flat, "address", "smb://nas/music");
+    setPluginSetting("share", flat, "user", "anna");
+    setPluginSetting("share", flat, "password", "pw");
+    expect(pluginSettings("share", shares).shares).toEqual([{ key: "", address: "smb://nas/music", user: "anna", password: "pw" }]);
+    setPluginSetting("share", shares, "shares", []);
+    expect(pluginSettings("share", shares).shares).toEqual([]);
+  });
+
+  it("refuses what is not a list of its entries", async () => {
+    const { settingRefused } = await import("./settings-store");
+    expect(settingRefused(shares, "shares", "")).toBe(true);
+    expect(settingRefused(shares, "shares", [{ address: 3 }])).toBe(true);
+    expect(settingRefused(shares, "shares", [{ key: "../x", address: "a" }])).toBe(true);
+    expect(settingRefused(shares, "shares", [{ key: "k", address: "a" }, { key: "k", address: "b" }])).toBe(true);
+    expect(settingRefused(shares, "shares", [{ address: "a" }])).toBe(false);
+  });
 });

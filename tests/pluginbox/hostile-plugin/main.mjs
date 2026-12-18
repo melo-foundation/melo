@@ -1,4 +1,3 @@
-// Fixture plugin: every way out of the box, run inside the real plugin host.
 import { readFileSync } from "fs";
 import { join } from "path";
 import { runChecks } from "./checks.mjs";

@@ -1,7 +1,6 @@
 import QtQuick
 import ".."
 
-// A card picture's plain-colour frame: cardArt::edge as a bare ring over the picture
 Rectangle {
     objectName: "cardArtEdge"
     readonly property var tile: parent

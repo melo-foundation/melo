@@ -1,0 +1,111 @@
+{
+ "data": [
+  {
+   "id": 66609426,
+   "title": "Get Lucky (Radio Edit - feat. Pharrell Williams and Nile Rodgers)",
+   "title_short": "Get Lucky",
+   "title_version": "(Radio Edit - feat. Pharrell Williams and Nile Rodgers)",
+   "isrc": "USQX91300809",
+   "duration": 248,
+   "rank": 954234,
+   "type": "track",
+   "artist": {
+    "id": 27,
+    "name": "Daft Punk",
+    "type": "artist"
+   },
+   "album": {
+    "id": 6516139,
+    "title": "Get Lucky (Radio Edit - feat. Pharrell Williams and Nile Rodgers)",
+    "cover_xl": "https://cdn-images.dzcdn.net/images/cover/bc49adb87758e0c8c4e508a9c5cce85d/1000x1000-000000-80-0-0.jpg",
+    "type": "album"
+   }
+  },
+  {
+   "id": 67238735,
+   "title": "Get Lucky (feat. Pharrell Williams and Nile Rodgers)",
+   "title_short": "Get Lucky",
+   "title_version": "(feat. Pharrell Williams and Nile Rodgers)",
+   "isrc": "USQX91300108",
+   "duration": 367,
+   "rank": 877635,
+   "type": "track",
+   "artist": {
+    "id": 27,
+    "name": "Daft Punk",
+    "type": "artist"
+   },
+   "album": {
+    "id": 6575789,
+    "title": "Random Access Memories",
+    "cover_xl": "https://cdn-images.dzcdn.net/images/cover/311bba0fc112d15f72c8b5a65f0456c1/1000x1000-000000-80-0-0.jpg",
+    "type": "album"
+   }
+  },
+  {
+   "id": 2271581007,
+   "title": "Get Lucky (feat. Pharrell Williams and Nile Rodgers)",
+   "title_short": "Get Lucky",
+   "title_version": "(feat. Pharrell Williams and Nile Rodgers)",
+   "isrc": "USQX91300108",
+   "duration": 369,
+   "rank": 615525,
+   "type": "track",
+   "artist": {
+    "id": 27,
+    "name": "Daft Punk",
+    "type": "artist"
+   },
+   "album": {
+    "id": 438167857,
+    "title": "Random Access Memories (10th Anniversary Edition)",
+    "cover_xl": "https://cdn-images.dzcdn.net/images/cover/d99e2c9df92886c5098af5973cb9298e/1000x1000-000000-80-0-0.jpg",
+    "type": "album"
+   }
+  },
+  {
+   "id": 120732276,
+   "title": "Get Lucky (Radio Edit - feat. Pharrell Williams and Nile Rodgers)",
+   "title_short": "Get Lucky",
+   "title_version": "(Radio Edit - feat. Pharrell Williams and Nile Rodgers)",
+   "isrc": "USQX91300809",
+   "duration": 248,
+   "rank": 217884,
+   "type": "track",
+   "artist": {
+    "id": 27,
+    "name": "Daft Punk",
+    "type": "artist"
+   },
+   "album": {
+    "id": 12599074,
+    "title": "Wedding Reception Party-Pleasers",
+    "cover_xl": "https://cdn-images.dzcdn.net/images/cover/7d000a21fec08a54bd6440882736d700/1000x1000-000000-80-0-0.jpg",
+    "type": "album"
+   }
+  },
+  {
+   "id": 68442677,
+   "title": "Get Lucky (Daft Punk Remix)",
+   "title_short": "Get Lucky",
+   "title_version": "(Daft Punk Remix)",
+   "isrc": "USQX91301322",
+   "duration": 631,
+   "rank": 285367,
+   "type": "track",
+   "artist": {
+    "id": 27,
+    "name": "Daft Punk",
+    "type": "artist"
+   },
+   "album": {
+    "id": 6703346,
+    "title": "Get Lucky (feat. Pharrell Williams & Nile Rodgers)",
+    "cover_xl": "https://cdn-images.dzcdn.net/images/cover/b1b2ac88710b0c721a680b9f9df947d7/1000x1000-000000-80-0-0.jpg",
+    "type": "album"
+   }
+  }
+ ],
+ "total": 93,
+ "next": "https://api.deezer.com/search?q=Daft%20Punk%20Get%20Lucky&limit=5&index=5"
+}

@@ -1,6 +1,3 @@
-// Shared preamble for the background shaders (concatenated by build-shaders.sh).
-// mulberry32 with the SAME fixed seed as src/vis/BackgroundItem.cpp — GPU and
-// CPU renderers generate identical layouts.
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 

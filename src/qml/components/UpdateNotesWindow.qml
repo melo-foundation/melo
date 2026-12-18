@@ -3,11 +3,6 @@ import QtQuick.Window
 import ".."
 import "errorui.js" as ErrorUi
 
-// An update, start to finish: the notes of every release above the running one,
-// newest first (Updater.notes), with Update, Skip this version and Later; then the
-// download's progress, Restart, or what failed with Try again. Closing it is Later
-// while it offers, and leaves a download running. The notes are Markdown that
-// loads nothing; a link opens in the browser. A security release is marked.
 MeloWindow {
     id: unw
     heading: "Update"
@@ -33,7 +28,7 @@ MeloWindow {
     }
     function answer(what) {
         if (!upd) return
-        if (what === "update") { upd.update(); return }   // the progress shows here
+        if (what === "update") { upd.update(); return }
         if (what === "retry") { upd.retry(); return }
         if (what === "restart") upd.restart()
         else if (what === "skip") upd.skip()
@@ -41,7 +36,6 @@ MeloWindow {
         visible = false
     }
     onCloseRequested: if (offer && upd) upd.later()
-    // the release went away (skipped elsewhere, or a newer check found nothing)
     onOfferChanged: if (!offer && upd && upd.state === "" && visible) visible = false
 
     Item {
@@ -85,7 +79,6 @@ MeloWindow {
                                 ink: "text"
                                 font { pixelSize: Theme.fs(15); weight: Font.DemiBold; family: Theme.fontFamily }
                             }
-                            // a release whose notes say "**Security update.**"
                             Rectangle {
                                 objectName: "notesSecurity_" + section.index
                                 visible: section.modelData.security === true
@@ -173,7 +166,6 @@ MeloWindow {
                 label: unw.phase === "ready" ? "Restart" : unw.phase === "failed" ? "Try again"
                      : unw.upd && unw.upd.opensPage === true ? "Download" : "Update"
                 accent: true
-                // as the error bars' main button
                 labelColor: ErrorUi.mainInk(Theme)
                 onClicked: unw.answer(unw.phase === "ready" ? "restart" : unw.phase === "failed" ? "retry" : "update")
             }

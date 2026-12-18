@@ -4,9 +4,6 @@ import "../../src/qml"
 import "../../src/qml/components"
 import "../../src/qml/components/nowplaying"
 
-// Titles, channel names and lyrics are shown as written: a string Qt would
-// guess is rich text (Text.AutoText) must not lose its tags, italicise or
-// fetch an <img src>. Real YouTube titles below; BlendText is in tst_blendmodes.
 Item {
     id: top
     width: 600; height: 400

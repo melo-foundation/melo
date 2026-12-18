@@ -2,7 +2,6 @@
 #include <QFileInfo>
 #include <QStringList>
 
-// A test of a built-in theme runs only when its folder is present in this tree.
 inline bool shippedTheme(const QString& id) {
     return QFileInfo::exists(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes/") + id + QStringLiteral("/theme.json"));
 }

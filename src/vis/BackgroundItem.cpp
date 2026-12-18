@@ -18,8 +18,6 @@ QTimer* BackgroundItem::s_tick = nullptr;
 std::vector<BackgroundItem*> BackgroundItem::s_instances;
 
 namespace {
-// mulberry32 — SAME fixed seed as ParticlesItem, so every instance
-// generates identical layouts
 constexpr quint32 kSeed = 0x1a2b3c4d;
 struct Rng {
     quint32 s;
@@ -32,15 +30,11 @@ struct Rng {
         return double((t ^ (t >> 14))) / 4294967296.0;
     }
 };
-// wall clock in AnimationClock's whole ticks: both instances render identical
-// frames even when they draw a few ms apart
 double absT() {
     if (auto* c = AnimationClock::instance()) return c->seconds();
     return double(QDateTime::currentMSecsSinceEpoch() / 33) * 0.033;
 }
 double wrap01(double v) { v = std::fmod(v, 1.0); return v < 0 ? v + 1 : v; }
-// what a picture of a visualizer draws in place of the live audio: a held
-// frame of music, loud in the lows and falling off
 const std::vector<float>& standInBins() {
     static const std::vector<float> bins = [] {
         std::vector<float> v(1024);
@@ -65,9 +59,6 @@ const std::vector<float>& standInWave() {
     }();
     return wave;
 }
-// scaling: sizes follow a GENTLE fourth-root area curve and
-// element counts follow sqrt(area) — per-background scaleMode picks which
-// (classic = both).
 constexpr double kRefArea = 1920.0 * 1080.0;
 double sizeScaleFor(const QString& mode, double w, double h) {
     if (mode == QLatin1String("count") || mode == QLatin1String("off")) return 1.0;
@@ -77,10 +68,8 @@ int countFor(const QString& mode, int base, double w, double h) {
     if (mode == QLatin1String("size") || mode == QLatin1String("off")) return base;
     return std::max(1, int(std::lround(base * std::sqrt((w * h) / kRefArea))));
 }
-// counts scale with area at draw time: seed a 4x pool ONCE and draw a prefix,
-// so resizes never re-layout
 constexpr int kPoolMult = 4;
-} // namespace
+}
 
 BackgroundItem::BackgroundItem(QQuickItem* parent) : QQuickItem(parent) {
     setFlag(ItemHasContents, true);
@@ -89,7 +78,6 @@ BackgroundItem::BackgroundItem(QQuickItem* parent) : QQuickItem(parent) {
     if (!s_tick) {
         s_tick = new QTimer(qApp);
         s_tick->setInterval(33);
-        // AnimationClock's tick when it runs, this timer only without one
         const auto step = [] {
             for (auto* it : s_instances)
                 if (it->wantsTick()) it->update();
@@ -145,13 +133,10 @@ bool BackgroundItem::animated() const {
         "waves", "starfield", "vis-bars", "vis-radial", "vis-oscilloscope"};
     if (!kAnimated.contains(type_)) return false;
     if (!live_ && type_.startsWith(QLatin1String("vis-"))) return false;
-    // Still: waves at speed 0, stars that neither drift nor twinkle
     if (type_ == QLatin1String("waves")) return opt("speed", 1) > 0;
     if (type_ == QLatin1String("starfield")) return opt("drift", 0.1) > 0 || optB("twinkle", true);
     return true;
 }
-// Colours as a list (`palette`), set only when the background has a Colours
-// choice; empty means the type draws its own colours.
 QList<QColor> BackgroundItem::paletteColours() const {
     QList<QColor> out;
     for (const QVariant& v : opts_.value(QStringLiteral("palette")).toList()) {
@@ -160,7 +145,6 @@ QList<QColor> BackgroundItem::paletteColours() const {
     }
     return out;
 }
-// the colour at t (0..1) along the list
 static QColor alongPalette(const QList<QColor>& pal, double t) {
     if (pal.size() == 1) return pal[0];
     const double f = std::clamp(t, 0.0, 1.0) * (pal.size() - 1);
@@ -179,7 +163,7 @@ void BackgroundItem::setConfig(const QVariantMap& c) {
     opts_ = c.value("options").toMap();
     reseed();
     syncTimer();
-    update();          // repaint immediately (also clears when type left)
+    update();
     emit configChanged();
 }
 
@@ -188,7 +172,7 @@ void BackgroundItem::setHold(bool h) {
     hold_ = h;
     heldT_ = -1;
     syncTimer();
-    if (!h) update();  // one repaint at the final size on release
+    if (!h) update();
     emit holdChanged();
 }
 
@@ -354,7 +338,6 @@ void BackgroundItem::draw(Sink& s, double w, double h, double T) {
 }
 
 namespace {
-// The painted reference's strokes and fills, for the reference picture
 struct PainterSink final : BackgroundItem::Sink {
     QPainter* p;
     explicit PainterSink(QPainter* painter) : p(painter) {}
@@ -382,19 +365,14 @@ struct PainterSink final : BackgroundItem::Sink {
     }
 };
 
-// Triangles with a one-device-pixel alpha ramp on every edge: the coverage QPainter's
-// antialiasing gives a straight edge, without a window-sized image behind it.
 struct MeshSink final : BackgroundItem::Sink {
     std::vector<QSGGeometry::ColoredPoint2D> v;
     std::vector<quint32> idx;
-    double aa;   // half the ramp, in item pixels
+    double aa;
     explicit MeshSink(double halfRamp) : aa(halfRamp) {}
 
     static QPointF unit(QPointF d) { const double l = std::hypot(d.x(), d.y()); return l > 0 ? d / l : QPointF(0, 0); }
-    // half the ramp across an edge: one device pixel whatever its slant, as QPainter's
-    // coverage measured (a slant-widened ramp moved 2.5% of a wave's pixels)
     double rampFor(QPointF) const { return aa; }
-    // the corner between two edges, each moved out by its own ramp
     QPointF corner(QPointF n1, QPointF n2) const {
         const double r1 = rampFor(n1), r2 = rampFor(n2);
         const double det = n1.x() * n2.y() - n1.y() * n2.x();
@@ -414,8 +392,6 @@ struct MeshSink final : BackgroundItem::Sink {
     void tri(quint32 a, quint32 b, quint32 c) { idx.push_back(a); idx.push_back(b); idx.push_back(c); }
     void quad(quint32 a, quint32 b, quint32 c, quint32 d) { tri(a, b, c); tri(a, c, d); }
 
-    // A convex outline, filled, its edge ramped. A shape thinner than the ramp keeps
-    // the coverage it has as alpha.
     void convex(const std::vector<QPointF>& pts, QPointF centre, const QColor& c) {
         const int n = int(pts.size());
         if (n < 3) return;
@@ -445,13 +421,11 @@ struct MeshSink final : BackgroundItem::Sink {
         }
     }
     static int segmentsFor(double r, double aa) {
-        // about a device pixel of arc a segment, as QPainter's own flattening
         return std::clamp(int(std::ceil(2 * M_PI * r / std::max(0.25, 4 * aa))), 8, 96);
     }
     void arc(std::vector<QPointF>& out, QPointF c, double r, double a0, double a1, bool areaTrue = false) {
         const int full = segmentsFor(r, aa);
         const int n = std::max(2, int(std::ceil(full * std::abs(a1 - a0) / (2 * M_PI))));
-        // a whole disc's polygon with the circle's area: chord-cut, a small one reads thin
         if (areaTrue) r *= std::sqrt(2 * M_PI / (full * std::sin(2 * M_PI / full)));
         for (int i = 0; i <= n; ++i) {
             const double a = a0 + (a1 - a0) * i / n;
@@ -469,7 +443,6 @@ struct MeshSink final : BackgroundItem::Sink {
             const QPointF m = i == 0 ? nrm[0] * rampFor(nrm[0]) : i == n - 1 ? nrm[n - 2] * rampFor(nrm[n - 2])
                                      : corner(nrm[i - 1], nrm[i]);
             QPointF in = top[i] - m, out = top[i] + m;
-            // the sides are the item's edges, where the picture ended
             if (i == 0 || i == n - 1) { in.setX(top[i].x()); out.setX(top[i].x()); }
             in.setY(std::min(in.y(), bottom)); out.setY(std::min(out.y(), bottom));
             vert(in, c, 1);
@@ -478,8 +451,8 @@ struct MeshSink final : BackgroundItem::Sink {
         }
         for (int i = 0; i + 1 < n; ++i) {
             const quint32 a = first + 3 * i, b = a + 3;
-            quad(a, b, b + 2, a + 2);       // body
-            quad(a + 1, b + 1, b, a);       // ramp
+            quad(a, b, b + 2, a + 2);
+            quad(a + 1, b + 1, b, a);
         }
     }
     void disc(QPointF c, double r, const QColor& col) override {
@@ -503,29 +476,25 @@ struct MeshSink final : BackgroundItem::Sink {
     void line(QPointF a, QPointF b, double width, const QColor& c) override {
         capsule(a, b, width / 2, c);
     }
-    // Where a pen of half-width hw along segment a-b covers column x: [lo, hi], or false
     static bool slice(QPointF a, QPointF b, double hw, double x, double& lo, double& hi) {
         lo = 1e18; hi = -1e18;
         const auto take = [&](double y) { lo = std::min(lo, y); hi = std::max(hi, y); };
-        for (QPointF e : {a, b}) {   // the round ends
+        for (QPointF e : {a, b}) {
             const double dx = x - e.x();
             if (std::abs(dx) <= hw) { const double r = std::sqrt(hw * hw - dx * dx); take(e.y() - r); take(e.y() + r); }
         }
         const QPointF d = unit(b - a), nn(-d.y() * hw, d.x() * hw);
         const QPointF q[4] = {a + nn, b + nn, b - nn, a - nn};
-        for (int i = 0; i < 4; ++i) {   // the body's sides
+        for (int i = 0; i < 4; ++i) {
             const QPointF u = q[i], w = q[(i + 1) % 4];
             if ((u.x() - x) * (w.x() - x) > 0 || u.x() == w.x()) continue;
             take(u.y() + (w.y() - u.y()) * (x - u.x()) / (w.x() - u.x()));
         }
         return lo <= hi;
     }
-    // A graph's stroke (x only grows along it), a column at a time: the union of the
-    // segments' pens, so where they overlap nothing is drawn twice.
     void polyline(const QPolygonF& pts, double width, const QColor& c) override {
         const int n = int(pts.size());
         if (n < 2) return;
-        // half a device pixel a column: the envelope bends between samples at a peak
         const double hw = width / 2, step = aa > 0 ? aa : 0.25;
         const double x0 = pts.first().x() - hw, x1 = pts.last().x() + hw;
         QPolygonF top, bot;
@@ -535,7 +504,6 @@ struct MeshSink final : BackgroundItem::Sink {
             double lo = 1e18, hi = -1e18;
             for (int i = seg; i + 1 < n && pts[i].x() <= x + hw; ++i) {
                 QPointF a = pts[i], b = pts[i + 1];
-                // square ends, as the pen's default cap: the end segments reach hw further
                 if (i == 0) a -= unit(b - a) * hw;
                 if (i + 2 == n) b += unit(b - a) * hw;
                 double l, h;
@@ -546,7 +514,6 @@ struct MeshSink final : BackgroundItem::Sink {
         }
         band(top, bot, c);
     }
-    // the region between two lines over the same columns, both edges ramped
     void band(const QPolygonF& top, const QPolygonF& bot, const QColor& c) {
         const int n = int(top.size());
         if (n < 2) return;
@@ -558,11 +525,11 @@ struct MeshSink final : BackgroundItem::Sink {
                 out[i] = i == 0 ? sn[0] * rampFor(sn[0]) : i == n - 1 ? sn[n - 2] * rampFor(sn[n - 2]) : corner(sn[i - 1], sn[i]);
         };
         std::vector<QPointF> mt, mb;
-        normals(top, 1, mt);     // up, away from the band
-        normals(bot, -1, mb);    // down
+        normals(top, 1, mt);
+        normals(bot, -1, mb);
         const quint32 first = quint32(v.size());
         for (int i = 0; i < n; ++i) {
-            const double room = (bot[i].y() - top[i].y()) / 2;   // a band thinner than its ramps meets in the middle
+            const double room = (bot[i].y() - top[i].y()) / 2;
             const double k = room >= aa ? 1.0 : std::max(0.0, room / std::max(aa, 1e-9));
             const QPointF mid((top[i].x() + bot[i].x()) / 2, (top[i].y() + bot[i].y()) / 2);
             vert(room >= aa ? top[i] - mt[i] : mid, c, k);
@@ -572,13 +539,13 @@ struct MeshSink final : BackgroundItem::Sink {
         }
         for (int i = 0; i + 1 < n; ++i) {
             const quint32 a = first + 4 * i, b = a + 4;
-            quad(a, b, b + 2, a + 2);           // body
-            quad(a + 1, b + 1, b, a);           // top ramp
-            quad(a + 2, b + 2, b + 3, a + 3);   // bottom ramp
+            quad(a, b, b + 2, a + 2);
+            quad(a + 1, b + 1, b, a);
+            quad(a + 2, b + 2, b + 3, a + 3);
         }
     }
 };
-} // namespace
+}
 
 double BackgroundItem::frameTime() {
     if (!hold_) return absT();

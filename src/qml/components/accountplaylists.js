@@ -1,18 +1,12 @@
 .pragma library
+.import "names.js" as Names
 .import "count.js" as Count
 
-// Library's playlist cards: melo's own, then the signed-in account's from
-// account/playlists. A card's `account` says where an edit goes; `editable`
-// false (History) takes none.
-
-// the account's list as the identity in use has it; none signed out or for another identity
 function shown(signedIn, reply, activeKey) {
     if (!signedIn || !reply || !activeKey || reply.signedIn !== true || reply.identity !== activeKey) return []
     return reply.playlists || []
 }
 
-// what an account playlist takes: History nothing, Liked a like, a saved one
-// only its removal from the library, Watch later and the account's own tracks
 function kindOf(p) {
     const id = String(p && p.playlistId || "")
     if (p && p.editable === false) return "history"
@@ -27,33 +21,37 @@ function localCard(p) {
              link: "https://www.youtube.com/playlist?list=" + String(p.playlistId || "") }
 }
 
-// YouTube's count when its line has one, else its line
 function accountCard(p) {
     const n = Number(p.count)
     const id = String(p.playlistId || "")
-    return { playlistId: id, title: String(p.title || ""), thumbnail: String(p.thumbnail || ""),
+    return { playlistId: id, title: id === "FEhistory" ? "YouTube history" : String(p.title || ""), thumbnail: String(p.thumbnail || ""),
              meta: n >= 0 ? Count.of(n, "track") : String(p.subtitle || ""), account: true, editable: p.editable !== false,
              kind: kindOf(p), empty: n === 0,
              link: id === "FEhistory" ? "https://www.youtube.com/feed/history" : "https://www.youtube.com/playlist?list=" + id }
 }
 
-// melo's own first, then the account's; a copy is a card of its own on each side
-function merged(local, account, filter) {
-    const needle = String(filter || "").toLowerCase()
-    const out = (local || []).map(localCard)
+function titleHas(title, needle) {
+    if (!needle.length) return true
+    const t = Names.fold(title)
+    return t.indexOf(needle) >= 0 || t.replace(/ /g, "").indexOf(needle.replace(/ /g, "")) >= 0
+}
+
+function merged(local, account, filter, history) {
+    const needle = Names.fold(filter)
+    const out = (history && titleHas(history.title, needle) ? [history] : []).concat((local || []).map(localCard))
     const have = {}
     for (const p of account || []) {
         const c = accountCard(p)
         if (!c.playlistId || have[c.playlistId]) continue
-        if (needle.length && c.title.toLowerCase().indexOf(needle) < 0) continue
+        if (!titleHas(c.title, needle)) continue
         have[c.playlistId] = true
         out.push(c)
     }
     return out
 }
 
-// the card's menu, as action ids; a copy or a profile needs tracks to take
 function cardActions(c, signedIn) {
+    if (c.kind === "history" && !c.account) return []
     const acts = ["play", "shuffle"]
     if (!c.account) {
         acts.push("download", "rename", "deleteLocal")
@@ -68,10 +66,9 @@ function cardActions(c, signedIn) {
     return acts
 }
 
-// Add to playlist's rows: melo's, then the account's Watch later and own ones; a header row parts them
 function targets(local, account, signedIn, filter) {
-    const needle = String(filter || "").toLowerCase()
-    const hit = (t) => !needle.length || t.toLowerCase().indexOf(needle) >= 0
+    const needle = Names.fold(filter)
+    const hit = (t) => !needle.length || Names.fold(t).indexOf(needle) >= 0
     const mine = []
     for (const p of account || []) {
         const k = kindOf(p)
@@ -88,7 +85,6 @@ function targets(local, account, signedIn, filter) {
     return out.concat(shown)
 }
 
-// what the X on a row of this open list does: on YouTube, as an unlike, or melo's own
 function removal(entry, inLibrary) {
     const k = entry ? kindOf(entry) : ""
     if (k === "own" || k === "watchLater") return "youtube"
@@ -96,20 +92,18 @@ function removal(entry, inLibrary) {
     return inLibrary ? "library" : "hide"
 }
 
-// a track's YouTube video: its id, or an imported file's linked video; "" for a file with none
 function videoIdOf(t) {
-    const id = String(t && t.id || "")
-    if (id.length && id.lastIndexOf("local-", 0) !== 0) return id
-    return String(t && t.youtubeId || "")
+    if (!t) return ""
+    const src = t.source ? String(t.source) : ""
+    const id = String(t.id || "")
+    if (!(src.length && src !== "youtube") && id.length && id.lastIndexOf("local-", 0) !== 0) return id
+    return String((!src.length || src === "youtube" ? t.youtubeId : "") || t.songVideoId || "")
 }
-
-// ---- the list as an edit leaves it, shown before YouTube answers ----
 
 function withPlaylists(reply, list) {
     return Object.assign({}, reply, { playlists: list })
 }
 
-// the reply after req, or null when nothing shown changes
 function edited(reply, req) {
     if (!reply || !reply.playlists) return null
     const id = req.playlistId
@@ -126,7 +120,6 @@ function edited(reply, req) {
     return null
 }
 
-// a playlist YouTube just made, where YouTube lists it: after Watch later, Liked videos and History
 function created(reply, entry) {
     const list = (reply.playlists || []).slice()
     let at = 0
@@ -140,7 +133,6 @@ function same(a, b) {
     return true
 }
 
-// rows into a ListModel in place: changed rows set, the tail added or cut, never a reset
 function sync(model, rows) {
     const n = Math.min(model.count, rows.length)
     for (let i = 0; i < n; i++)

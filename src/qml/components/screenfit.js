@@ -1,12 +1,5 @@
 .pragma library
 
-// A popup window's place on the screen. Wayland's compositor keeps a popup on
-// screen itself; X11 puts it exactly where it is asked, so there a popup that
-// would cross the work area's edge opens on the other side of its anchor
-// (QMenu's rule), then is held inside the work area.
-//   ctl: WindowCtl; host: the window it opens from; x, y, w, h: the asked
-//   global rect; flipX, flipY: the coordinate its far edge moves to when it
-//   does not fit (the pointer, or the anchor's other edge); undefined clamps.
 function fit(ctl, host, x, y, w, h, flipX, flipY) {
     if (Qt.platform.pluginName === "wayland" || !ctl || !host) return { x: x, y: y }
     const a = ctl.availableGeometry(host)

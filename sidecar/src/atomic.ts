@@ -1,23 +1,16 @@
 import { writeFileSync, renameSync, existsSync, copyFileSync, unlinkSync, mkdirSync, openSync, closeSync,
-         fsyncSync } from "fs";
+         fsyncSync, statSync } from "fs";
 import { dirname, basename, join } from "path";
 
-/**
- * Write a file so that an interrupted write cannot destroy the old one.
- *
- * writeFileSync truncates in place, and a truncated library or settings file
- * loads as empty/defaults, which the next save makes permanent. The sidecar is
- * SIGKILLed at shutdown, so a normal quit can interrupt a write. The temp file
- * sits in the same directory because rename is only atomic within a
- * filesystem, and is flushed first so a power loss cannot rename an empty file
- * into place. Same contract as ThemeStore::writeUserTheme (QSaveFile).
- */
+export function ensureDir(dir: string, mkdir: (dir: string, o: { recursive: true; mode: number }) => unknown = mkdirSync): void {
+  if (!statSync(dir, { throwIfNoEntry: false })?.isDirectory()) mkdir(dir, { recursive: true, mode: 0o700 });
+}
+
 export function writeFileAtomic(path: string, data: string | Uint8Array, mode = 0o600): void {
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  ensureDir(dirname(path));
   const tmp = join(dirname(path), `.${basename(path)}.${process.pid}.tmp`);
   try {
-    // a temp file left by a crashed run with this pid would keep its old mode
-    try { unlinkSync(tmp); } catch { /* none */ }
+    try { unlinkSync(tmp); } catch { }
     const fd = openSync(tmp, "wx", mode);
     try {
       writeFileSync(fd, data);
@@ -27,34 +20,27 @@ export function writeFileAtomic(path: string, data: string | Uint8Array, mode = 
     }
     renameReplacing(tmp, path);
   } catch (e) {
-    try { if (existsSync(tmp)) unlinkSync(tmp); } catch { /* nothing to clean */ }
+    try { if (existsSync(tmp)) unlinkSync(tmp); } catch { }
     throw e;
   }
   syncDir(dirname(path));
 }
 
-// Node's permission model (the plugin box) refuses fsync: the rename alone still keeps the old file whole
 function flush(fd: number): void {
   try { fsyncSync(fd); }
   catch (e) { if ((e as { code?: string })?.code !== "ERR_ACCESS_DENIED") throw e; }
 }
 
-// the rename itself reaches the disk with the folder's entry; Windows cannot open a folder
 function syncDir(dir: string): void {
   if (process.platform === "win32") return;
   let fd = -1;
-  try { fd = openSync(dir, "r"); fsyncSync(fd); } catch { /* best effort */ }
-  finally { if (fd >= 0) try { closeSync(fd); } catch { /* closed */ } }
+  try { fd = openSync(dir, "r"); fsyncSync(fd); } catch { }
+  finally { if (fd >= 0) try { closeSync(fd); } catch { } }
 }
 
 const HELD = new Set(["EPERM", "EACCES", "EBUSY"]);
 const sleepCell = new Int32Array(new SharedArrayBuffer(4));
 
-/**
- * rename over an existing file. Windows' MoveFileEx replaces it but fails while
- * another process holds it open (yt-dlp reading a jar, a virus scanner), so a
- * held target is retried for about a second.
- */
 export function renameReplacing(from: string, to: string, platform: NodeJS.Platform = process.platform,
                                 rename: (a: string, b: string) => void = renameSync): void {
   for (let attempt = 0; ; attempt++) {
@@ -67,17 +53,11 @@ export function renameReplacing(from: string, to: string, platform: NodeJS.Platf
   }
 }
 
-/**
- * Keep one generation back, so a file that is corrupt for a reason a rename
- * cannot prevent — a disk error, a second instance writing concurrently — is
- * still recoverable rather than silently replaced by an empty one.
- */
 export function backupOnce(path: string): void {
   if (!existsSync(path)) return;
-  try { copyFileSync(path, path + ".bak"); } catch { /* best effort */ }
+  try { copyFileSync(path, path + ".bak"); } catch { }
 }
 
-/** True when a .bak exists to fall back to. */
 export function backupPath(path: string): string | null {
   const b = path + ".bak";
   return existsSync(b) ? b : null;

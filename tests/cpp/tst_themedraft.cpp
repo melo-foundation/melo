@@ -14,9 +14,6 @@
 #include "ThemeAssets.h"
 #include "ThemeStore.h"
 
-// The draft: every look edit is an edit of the active theme, Save keeps it,
-// a switch drops it, Export carries it; size and behaviour are never in it.
-// A real ThemeStore over a temp MELO_CONFIG_DIR.
 class TestThemeDraft : public QObject {
     Q_OBJECT
 
@@ -30,7 +27,6 @@ class TestThemeDraft : public QObject {
         QFile f(path);
         if (!f.open(QIODevice::ReadOnly)) return {};
         const QByteArray bytes = f.readAll();
-        // an export is an archive; read its theme.json
         return ThemeAssets::looksLikeArchive(bytes) ? ThemeAssets::readArchive(bytes).theme
                                                     : QJsonDocument::fromJson(bytes).object();
     }
@@ -45,7 +41,7 @@ class TestThemeDraft : public QObject {
                            {"settings", settings}};
     }
     static constexpr const char* kEditorKeys[] = { "radii", "typeRamp", "tabularFigures", "motion", "focusRingWidth",
-        "focusRingOffset", "toggleTrackHeight", "toggleKnobSize", "menuRowHeight", "selectedWeight", "tabLineHeight",
+        "focusRingOffset", "focusRingRadius", "toggleTrackHeight", "toggleKnobSize", "menuRowHeight", "selectedWeight", "tabLineHeight",
         "tabLineInset", "tabLineRadius", "inputFocus", "pageActions" };
     QVariant live(const char* key) const { return store_->settings().value(QLatin1String(key)); }
 
@@ -59,7 +55,6 @@ private slots:
                                                         {"cardArtCorners", "square"}}));
         write(themes() + "/probed.json", theme("probed", {{"x-probe", 7}, {"probeUnknown", 3}}));
         write(themes() + "/radii.json", theme("radii", {{"radii", QJsonObject{{"card", 4}, {"medium", 5}}}}));
-        // a theme of its own per editor key and test: the store reads the folder once
         for (const char* k : kEditorKeys) {
             write(themes() + "/e-" + QLatin1String(k) + ".json", theme(QStringLiteral("e-") + QLatin1String(k), {}));
             write(themes() + "/u-" + QLatin1String(k) + ".json", theme(QStringLiteral("u-") + QLatin1String(k), {}));
@@ -104,7 +99,6 @@ private slots:
         const QJsonObject f = read(path);
         QCOMPARE(f["palette"].toObject()["text"].toString(), QStringLiteral("#ff0000"));
         QCOMPARE(f["settings"].toObject()["glassContrast"].toDouble(), 1.4);
-        // the saved file is untouched and it imports
         QCOMPARE(read(themes() + "/bare.json")["palette"].toObject()["text"].toString(), QStringLiteral("#eeeeee"));
         QVERIFY(!store_->importTheme(path).isEmpty());
     }
@@ -128,14 +122,11 @@ private slots:
         QCOMPARE(live("cardArtCorners").toString(), QStringLiteral("square"));
         store_->setActive(QStringLiteral("bare"));
         QCOMPARE(live("cardArtCorners").toString(), QStringLiteral("round"));
-        // glassContrast was an edit on bare, never saved: the default again
         store_->setActive(QStringLiteral("sized"));
         QCOMPARE(live("glassContrast").toDouble(), 1.0);
         QVERIFY(!store_->dirty());
     }
 
-    // An arrangement's edit, undo, redo and clear each tell what draws a slot once,
-    // and never re-key the themes' tiles: themesChanged costs 90 ms a scrub change
     void anArrangementMovesTheLayoutsNotTheThemes() {
         store_->setActive(QStringLiteral("bare"));
         const QString slot = QStringLiteral("barNp");
@@ -158,13 +149,12 @@ private slots:
         store_->clearLayoutOverride(slot);
         QVERIFY(!store_->hasLayoutOverride(slot));
         QCOMPARE(layouts.count(), 5);
-        store_->clearLayoutOverride(slot);   // nothing to clear moves nothing
+        store_->clearLayoutOverride(slot);
         QCOMPARE(layouts.count(), 5);
         QCOMPARE(themes.count(), 0);
         store_->discard();
     }
 
-    // An arranged bar identical to its layout is no edit.
     void anIdenticalArrangementIsNoEdit() {
         store_->setActive(QStringLiteral("bare"));
         const QString slot = QStringLiteral("barMain");
@@ -175,7 +165,6 @@ private slots:
         store_->clearLayoutOverride(slot);
     }
 
-    // Player's Theme's own drops the arranged bars along with the slot keys.
     void discardingThePlayerDropsArrangedBars() {
         store_->setActive(QStringLiteral("bare"));
         QVariantMap doc = store_->layoutDoc(QStringLiteral("rows"));
@@ -189,7 +178,6 @@ private slots:
         QVERIFY(!store_->dirty());
     }
 
-    // Reset: the theme's own layout for one slot, in one undo step.
     void resettingASlotIsOneStep() {
         store_->setActive(QStringLiteral("bare"));
         const QString slot = QStringLiteral("barMain");
@@ -211,7 +199,6 @@ private slots:
         QVERIFY(!store_->dirty());
     }
 
-    // a pick of what the slot already draws is no undo step
     void anUnchangedSlotPickIsNoStep() {
         store_->setActive(QStringLiteral("bare"));
         const QString slot = QStringLiteral("barMain");
@@ -220,7 +207,7 @@ private slots:
         store_->resetLayoutSlot(slot);
         store_->setSlotLayout(slot, QStringLiteral("rows"));
         store_->undo();
-        QVERIFY(!store_->dirty());   // the one undo took the corners edit, not an empty step
+        QVERIFY(!store_->dirty());
     }
 
     void sizeAndBehaviourAreNotTheTheme() {
@@ -234,7 +221,6 @@ private slots:
         QVERIFY(!store_->partsOfTheme(QStringLiteral("sized")).contains(QStringLiteral("size")));
     }
 
-    // an x- key reaches the drawn settings, from the theme and from ui; another unknown key does not
     void anXKeyReachesTheDrawnSettings() {
         store_->setActive(QStringLiteral("probed"));
         QCOMPARE(live("x-probe").toInt(), 7);
@@ -247,7 +233,6 @@ private slots:
         QVERIFY(!store_->settings().contains(QStringLiteral("x-probe")));
     }
 
-    // radii is the window part's; a theme without it draws none, so no tile key moves
     void radiiReachTheDrawnSettings() {
         store_->setActive(QStringLiteral("radii"));
         const QVariantMap r = live("radii").toMap();
@@ -258,7 +243,6 @@ private slots:
         QVERIFY(!store_->settings().contains(QStringLiteral("radii")));
     }
 
-    // typeRamp and tabularFigures are the type part's; a theme without them draws none
     void typeRampReachesTheDrawnSettings() {
         store_->setActive(QStringLiteral("ramp"));
         QCOMPARE(live("typeRamp").toMap().value("body").toMap().value("size").toInt(), 14);
@@ -270,7 +254,6 @@ private slots:
         QVERIFY(!store_->settings().contains(QStringLiteral("tabularFigures")));
     }
 
-    // each key an editor row writes is an edit, and Save puts it in its part
     void editorKeysSaveIntoTheirParts_data() {
         QTest::addColumn<QString>("key");
         QTest::addColumn<QVariant>("value");
@@ -281,6 +264,7 @@ private slots:
         QTest::newRow("motion") << "motion" << QVariant(QVariantMap{{"fast", 90}}) << "controls";
         QTest::newRow("focusRingWidth") << "focusRingWidth" << QVariant(3) << "controls";
         QTest::newRow("focusRingOffset") << "focusRingOffset" << QVariant(2) << "controls";
+        QTest::newRow("focusRingRadius") << "focusRingRadius" << QVariant(0) << "controls";
         QTest::newRow("toggleTrackHeight") << "toggleTrackHeight" << QVariant(14) << "controls";
         QTest::newRow("toggleKnobSize") << "toggleKnobSize" << QVariant(10) << "controls";
         QTest::newRow("menuRowHeight") << "menuRowHeight" << QVariant(32) << "controls";
@@ -306,7 +290,6 @@ private slots:
         QCOMPARE(s.value(key).toVariant(), QJsonValue::fromVariant(value).toVariant());
         QVERIFY(store_->partsOfTheme(id).contains(part));
     }
-    // a key put back to unset is no edit, and Save writes nothing for it
     void anUnsetKeyPutBackIsNoEdit_data() { editorKeysSaveIntoTheirParts_data(); }
     void anUnsetKeyPutBackIsNoEdit() {
         QFETCH(QString, key);
@@ -324,7 +307,6 @@ private slots:
         QVERIFY2(!s.contains(key), QJsonDocument(s).toJson(QJsonDocument::Compact).constData());
     }
 
-    // null on a key the theme sets is an edit of it, kept as an override
     void nullOnASetKeyStaysAnOverride() {
         store_->setActive(QStringLiteral("sized"));
         QVERIFY(!store_->dirty());
@@ -334,14 +316,12 @@ private slots:
         store_->setActive(QStringLiteral("bare"));
         store_->setActive(QStringLiteral("sized"));
     }
-    // a key only the defaults set is left as written
     void nullOnADefaultsKeyIsLeftAlone() {
         store_->setActive(QStringLiteral("u-radii"));
         store_->setThemeSetting(QStringLiteral("glassContrast"), QVariant());
         QVERIFY(settings_->uiHas(QStringLiteral("glassContrast")));
         store_->setActive(QStringLiteral("bare"));
     }
-    // a shadow of no layers is "none" and ends the chain; null drops the edit
     void aShadowOfNoLayersIsNone() {
         store_->setActive(QStringLiteral("shadowed"));
         auto layers = [this](const char* k) { return store_->palette().value(QLatin1String(k)).toMap().value("layers").toList().size(); };
@@ -349,17 +329,14 @@ private slots:
         store_->setNode(QStringLiteral("card"), {}, QStringLiteral("shadow"), QVariantMap{{"layers", QVariantList{}}});
         QCOMPARE(layers("card::shadow"), 0);
         QCOMPARE(layers("cardHover::shadow"), 0);
-        // a null override removes the key it names: here, the theme's own shadow
         store_->setNode(QStringLiteral("card"), {}, QStringLiteral("shadow"), QVariant());
         QVERIFY(!store_->palette().contains(QStringLiteral("card::shadow")));
-        // dropping the edit gives the theme's back
         store_->discardRoles({QStringLiteral("card::shadow")}, false);
         QCOMPARE(layers("card::shadow"), 1);
         QVERIFY(!store_->dirty());
         store_->setActive(QStringLiteral("bare"));
     }
 
-    // ownSettingKeys names what the theme or ui sets, not what the defaults fill
     void ownKeysAreTheThemesAndUis() {
         store_->setActive(QStringLiteral("sized"));
         const QVariantMap own = store_->ownSettingKeys();
@@ -385,7 +362,6 @@ private slots:
         QVERIFY(!f["settings"].toObject().contains("fadeMode"));
     }
 
-    // a rename keeps the id, the file, the worn theme and its unsaved edits
     void renameKeepsTheWornThemeAndItsEdits() {
         store_->setActive(QStringLiteral("sized"));
         store_->setPaletteColor(QStringLiteral("text"), QStringLiteral("#00ff00"));
@@ -406,7 +382,6 @@ private slots:
         store_->discard();
     }
 
-    // QML bindings hear themesChanged before C++ connections: the list they read is already new
     void aBindingReadsTheRenamedList() {
         QQmlEngine engine;
         QQmlComponent c(&engine);

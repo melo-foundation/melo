@@ -10,8 +10,6 @@
 #include <QJSEngine>
 #include <QQmlEngine>
 
-// SubscriptionStore over subs/list, subs/feed and flow replies handed in
-// directly; the sidecar never starts.
 class TstSubscriptionStore : public QObject {
     Q_OBJECT
     QTemporaryDir dir_;
@@ -29,7 +27,6 @@ class TstSubscriptionStore : public QObject {
     }
 
 private slots:
-    // a ui plugin's JS must not subscribe or unsubscribe on the user's account
     void pluginJsCannotSubscribe() {
 #ifndef MELO_HAVE_QML_PRIVATE
         QSKIP("built without Qt6::QmlPrivate: the guard is compiled out");
@@ -68,7 +65,6 @@ private slots:
         QCOMPARE(m->get(2)["origin"].toString(), QStringLiteral("melo"));
     }
 
-    // an artist's Topic id finds its OAC subscription; a hidden one reads unsubscribed
     void stateUnderAnyId() {
         SubscriptionStore s(sidecar_);
         s.applyList(list());
@@ -82,7 +78,6 @@ private slots:
         QVERIFY(!s.isSubscribed(QString()));
     }
 
-    // a menu opened again before the list reloads reads the press: Unsubscribe, not Subscribe
     void pressReadsAtOnce() {
         SubscriptionStore s(sidecar_);
         s.applyList(list());
@@ -93,12 +88,10 @@ private slots:
         QVERIFY(changed.count() >= 1);
         QVERIFY(s.isSubscribed(ch(8)));
         QVERIFY(s.isSubscribed(ch(9)));
-        // done: it holds until the list that has it lands
         s.applyFlow(c, true, {{"ok", true}, {"where", "add"}});
         QVERIFY(s.isSubscribed(ch(9)));
         s.applyList(list());
-        QVERIFY(!s.isSubscribed(ch(9)));   // this list stands in without it
-        // asked where, or refused: back as it was at once
+        QVERIFY(!s.isSubscribed(ch(9)));
         s.unsubscribe({{"id", ch(4)}});
         QVERIFY(!s.isSubscribed(ch(4)));
         s.applyFlow({{"id", ch(4)}}, false, {{"ask", true}});
@@ -108,7 +101,6 @@ private slots:
         QVERIFY(!s.isSubscribed(ch(8)));
     }
 
-    // the list after a done press does not come back: the press stops showing
     void pressClearsWhenItsListFails() {
         SubscriptionStore s(sidecar_);
         s.applyList(list());
@@ -122,7 +114,6 @@ private slots:
         QVERIFY(!s.isSubscribed(ch(8)));
     }
 
-    // a press made on one account does not show on the next
     void pressStaysWithItsIdentity() {
         SubscriptionStore s(sidecar_);
         s.applyList(list());
@@ -135,7 +126,6 @@ private slots:
         QVERIFY(!s.isSubscribed(ch(8)));
     }
 
-    // two presses on one channel: the first one's answer leaves the second standing
     void laterPressOutlivesEarlierAnswer() {
         SubscriptionStore s(sidecar_);
         s.applyList(list());
@@ -173,7 +163,6 @@ private slots:
         QCOMPARE(s.failedCount(), 1);
     }
 
-    // Ask answers with askWhere; a done flow announces itself; a refusal says why
     void flowAnswers() {
         SubscriptionStore s(sidecar_);
         QSignalSpy ask(&s, &SubscriptionStore::askWhere);
@@ -190,7 +179,6 @@ private slots:
         QCOMPARE(failed.count(), 1);
     }
 
-    // a list arriving refreshes what is due, once per identity; so does a new subscription
     void refreshesWhatIsDue() {
         SubscriptionStore s(sidecar_);
         s.applyList(list());
@@ -205,7 +193,6 @@ private slots:
         QCOMPARE(s.refreshAsksForTest(), 3);
         s.applyFlow({{"id", ch(7)}}, false, {{"ok", true}, {"where", "remove"}});
         QCOMPARE(s.refreshAsksForTest(), 3);
-        // an empty list has nothing to read
         SubscriptionStore e(sidecar_);
         e.applyList({{"identity", QJsonObject{{"kind", "guest"}, {"key", "guest:C"}}}, {"rows", QJsonArray{}}});
         QCOMPARE(e.refreshAsksForTest(), 0);

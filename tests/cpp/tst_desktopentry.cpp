@@ -3,9 +3,6 @@
 #include <QTemporaryDir>
 #include "DesktopEntry.h"
 
-// The AppImage's applications-menu entry: written, followed to a new path,
-// removed, and never written beside another integrator's entry.
-
 static QByteArray readAll(const QString& path) {
     QFile f(path);
     return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
@@ -30,7 +27,6 @@ class TstDesktopEntry : public QObject {
 
 private slots:
     void initTestCase() {
-        // no update-desktop-database: nothing runs outside the scratch dir
         qputenv("PATH", "");
     }
     void init() {
@@ -78,7 +74,6 @@ private slots:
         QCOMPARE(readAll(DesktopEntry::iconFile()), readAll(":/melo/desktop/melo.png"));
         QVERIFY(!readAll(DesktopEntry::iconFile()).isEmpty());
 
-        // a later start sees it as on
         DesktopEntry again(appImage_);
         QVERIFY(again.available());
         QVERIFY(again.integrated());
@@ -92,12 +87,29 @@ private slots:
         const QByteArray tmpl = readAll(QStringLiteral(MELO_SOURCE_DIR "/resources/melo.desktop"));
         QCOMPARE(readAll(":/melo/desktop/melo.desktop"), tmpl);
         const QByteArray out = DesktopEntry::render(tmpl, QStringLiteral("/home/u/Apps/melo.AppImage"));
-        // one owner key, in the main group, before the first action
         QCOMPARE(out.count("X-Melo-AppImage=true"), 1);
         QVERIFY(out.indexOf("X-Melo-AppImage=true") < out.indexOf("[Desktop Action"));
         QCOMPARE(out.count("TryExec="), 1);
         QCOMPARE(out.count("Exec=\"/home/u/Apps/melo.AppImage\""), 4);
         QCOMPARE(DesktopEntry::render(out, QStringLiteral("/home/u/Apps/melo.AppImage")).count("X-Melo-AppImage"), 1);
+    }
+
+    void previewHasItsOwnEntry() {
+        QCOMPARE(QFileInfo(DesktopEntry::entryFile(false)).fileName(), QStringLiteral("melo.desktop"));
+        QCOMPARE(QFileInfo(DesktopEntry::entryFile(true)).fileName(), QStringLiteral("melo-preview.desktop"));
+        QCOMPARE(QFileInfo(DesktopEntry::iconFile(false)).fileName(), QStringLiteral("melo-appimage.png"));
+        QCOMPARE(QFileInfo(DesktopEntry::iconFile(true)).fileName(), QStringLiteral("melo-preview-appimage.png"));
+        const QByteArray tmpl = readAll(QStringLiteral(MELO_SOURCE_DIR "/resources/melo.desktop"));
+        const QByteArray release = DesktopEntry::render(tmpl, QStringLiteral("/a/melo.AppImage"), false);
+        QVERIFY(release.contains("\nName=melo\n"));
+        QVERIFY(release.contains("Icon=melo-appimage\n"));
+        QVERIFY(release.contains("StartupWMClass=melo\n"));
+        const QByteArray preview = DesktopEntry::render(tmpl, QStringLiteral("/a/melo-preview.AppImage"), true);
+        QVERIFY(preview.contains("\nName=melo preview\n"));
+        QVERIFY(preview.contains("Icon=melo-preview-appimage\n"));
+        QVERIFY(preview.contains("StartupWMClass=melo-preview\n"));
+        QVERIFY(preview.contains("Name=Play/Pause"));
+        QCOMPARE(DesktopEntry::entryFile(), DesktopEntry::entryFile(false));
     }
 
     void followsAMove() {
@@ -114,7 +126,6 @@ private slots:
         QVERIFY(!entry.contains("x86_64\\"));
         QCOMPARE(entry.count("Exec=" + DesktopEntry::quoteExec(moved).toUtf8()), 4);
         QVERIFY(entry.contains("TryExec=" + moved.toUtf8() + "\n"));
-        // an entry already on the path is left byte for byte
         const QDateTime stamp = QFileInfo(DesktopEntry::entryFile()).lastModified();
         QTest::qWait(20);
         DesktopEntry same(moved);
@@ -137,7 +148,6 @@ private slots:
         const QString plain = makeAppImage(QStringLiteral("melo.AppImage"));
         QVERIFY(DesktopEntry::runs("[Desktop Entry]\nExec=env QT_SCALE_FACTOR=1 " + plain.toUtf8() + " %U\n", plain));
         QVERIFY(!DesktopEntry::runs("[Desktop Entry]\nExec=/usr/bin/melo %U\n", plain));
-        // an action's Exec is not the entry's
         QVERIFY(!DesktopEntry::runs("[Desktop Entry]\nExec=other\n[Desktop Action X]\nExec=" + plain.toUtf8() + "\n", plain));
     }
 

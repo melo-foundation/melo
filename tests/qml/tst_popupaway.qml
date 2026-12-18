@@ -2,14 +2,10 @@ import QtQuick
 import QtTest
 import "../../src/qml/components"
 
-// The visualizer settings and the playlist flyout close on a press in any other
-// melo window and when the window they hang off changes size or place: X11 may
-// never make them the focus window, so losing activation never closes them.
 Item {
     id: root
     width: 400; height: 300
 
-    // stands in for UiActivity.windowPressed, which qmltestrunner does not have
     QtObject { id: pressSource; signal windowPressed(var window) }
     Window { id: host; width: 300; height: 200; visible: true }
 
@@ -68,7 +64,6 @@ Item {
             }
         }
 
-        // the press on the gear closes it before the click: that click must not reopen it
         function test_the_gear_click_that_closed_it_does_not_reopen_it() {
             show(vis)
             pressSource.windowPressed(root.Window.window)

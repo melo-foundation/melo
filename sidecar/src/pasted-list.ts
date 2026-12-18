@@ -1,5 +1,3 @@
-// A YouTube link typed or pasted into search: only what it names, never
-// YouTube's search results for the link's text.
 import type { CookieSource } from "./settings";
 import { captureResponseCookies } from "./guest-cookies";
 import { localePref } from "./settings";
@@ -11,17 +9,15 @@ import { webClientVersion } from "./client-version";
 export type ListKind = "playlist" | "album" | "mix" | "account";
 
 export interface PastedLink {
-  videoId: string;     // "" when the link names no video
-  playlistId: string;  // "" when the link names no list
-  kind?: ListKind;     // the list's
+  videoId: string;
+  playlistId: string;
+  kind?: ListKind;
 }
 export type PastedList = PastedLink & { kind: ListKind };
 
 const LIST_ID = /^[A-Za-z0-9_-]{2,}$/;
 const HOSTS = new Set(["youtube.com", "music.youtube.com", "youtu.be", "youtube-nocookie.com"]);
 
-/** What a list id is: an album's OLAK5uy_ list, a mix (RD… other than a
- *  curated RDCLAK5uy_ list), an account's own list, or a playlist. */
 export function listKind(id: string): ListKind {
   if (id === "LL" || id === "WL" || id === "LM") return "account";
   if (id.startsWith("OLAK5uy_")) return "album";
@@ -29,9 +25,6 @@ export function listKind(id: string): ListKind {
   return "playlist";
 }
 
-/** The video and list a YouTube or YouTube Music link names, or null for
- *  anything else: any host, with or without a scheme; a `list=` on any path,
- *  a browse/VL… page, or any video link parseYoutubeId reads. */
 export function parsePastedLink(input: string): PastedLink | null {
   const s = String(input ?? "").trim();
   if (!s || /\s/.test(s)) return null;
@@ -41,7 +34,6 @@ export function parsePastedLink(input: string): PastedLink | null {
   const browse = u.pathname.match(/^\/browse\/VL([A-Za-z0-9_-]+)/);
   const list = browse ? browse[1] : u.searchParams.get("list") ?? "";
   const playlistId = LIST_ID.test(list) ? list : "";
-  // embed/videoseries is a list player, not a video
   const named = parseYoutubeId(u.href) ?? "";
   const videoId = named === "videoseries" ? "" : named;
   if (!playlistId && !videoId) return null;
@@ -62,7 +54,6 @@ async function webNext(body: Record<string, unknown>, who: Who): Promise<any | n
   return res.ok ? res.json() : null;
 }
 
-/** A playlist's or mix's row from its watch panel: the title, owner, count and first video's art. */
 export function parsePanelCard(data: any, playlistId: string): it.SearchPlaylistResult | null {
   const p = data?.contents?.twoColumnWatchNextResults?.playlist?.playlist;
   const title = typeof p?.title === "string" ? p.title : it.textOf(p?.title);
@@ -73,8 +64,6 @@ export function parsePanelCard(data: any, playlistId: string): it.SearchPlaylist
            thumbnail: it.pickThumb(first?.thumbnail?.thumbnails), ...(channelId ? { channelId } : {}) };
 }
 
-/** The MPRE page of an album's OLAK5uy_ list: the album its own track shelf's
- *  album column links to most, never another album the page shows. */
 export function albumPageOf(data: any): string {
   const shelf = it.findKey(data?.contents?.twoColumnBrowseResultsRenderer?.secondaryContents
                            ?? data?.contents?.singleColumnBrowseResultsRenderer, "musicPlaylistShelfRenderer");
@@ -102,7 +91,6 @@ async function albumCard(playlistId: string, who: Who): Promise<it.SearchPlaylis
            browseId, ...(a.year ? { year: a.year } : {}), ...(a.channelId ? { channelId: a.channelId } : {}) };
 }
 
-/** The row a pasted list shows as, or null when it cannot be shown. */
 export async function listCard(link: PastedList, who: Who): Promise<it.SearchPlaylistResult | null> {
   if (link.kind === "album") {
     const a = await albumCard(link.playlistId, who).catch(() => null);
@@ -112,7 +100,6 @@ export async function listCard(link: PastedList, who: Who): Promise<it.SearchPla
   return parsePanelCard(data, link.playlistId);
 }
 
-/** A video's row from its /player details; null when YouTube gives none (private, removed). */
 export function parseVideoRow(data: any): it.SearchResult | null {
   const d = data?.videoDetails;
   if (!d || !it.VIDEO_ID.test(d.videoId ?? "") || !d.title) return null;
@@ -122,7 +109,6 @@ export function parseVideoRow(data: any): it.SearchResult | null {
            ...(channelId ? { channelId } : {}) };
 }
 
-// /player answers a video's details with no identity, ~10 KB
 export async function videoRow(videoId: string): Promise<it.SearchResult | null> {
   const origin = "https://www.youtube.com";
   const res = await fetch(`${origin}/youtubei/v1/player?prettyPrint=false`, {
@@ -140,9 +126,6 @@ export interface PastedDeps {
   signedIn: () => Promise<boolean>;
 }
 
-/** Search for a pasted link, or null when the text is not one: the list's
- *  row, then the video's, and nothing else. An account's own list shows only
- *  when signed in. */
 export async function searchPasted(query: string, deps: PastedDeps): Promise<it.InnerTubeSearchResult | null> {
   const link = parsePastedLink(query);
   if (!link) return null;

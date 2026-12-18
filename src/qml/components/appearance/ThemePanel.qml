@@ -5,11 +5,8 @@ import "../.."
 import "presetrows.js" as PresetRows
 import "editorwin.js" as W
 
-// The whole theme: its colour and transparency presets, advanced entries, tints,
-// the shift over every colour, and its splash and startup sound.
 Flickable {
     id: tp
-    // a Find choice's row: scrolled to and marked
     Connections { target: ThemeEdit; function onRevealGenChanged() { if (tp.visible) ThemeEdit.flash(W.reveal(tp, ThemeEdit.reveal)) } }
     property var ed: null
     objectName: "panel:theme"
@@ -20,7 +17,6 @@ Flickable {
 
     readonly property bool allShifted: { const s = ThemeBackend.allShift; return s.hmode === "set" || s.l !== 0 || s.c !== 1 || s.h % 360 !== 0 }
 
-    // ---- presets: the worn one's acts ----
     function presetOf(list, id) {
         for (const p of list) if (p.id === id) return p
         return null
@@ -42,7 +38,6 @@ Flickable {
             const kinds = kind === "light" ? ["Light", "Dark", "Desktop"]
                         : kind === "desktop" ? ["Desktop", "Light", "Dark"]
                         : ["Dark", "Light", "Desktop"]
-            // after the key that accepted the name, or it answers this too
             Qt.callLater(() => tp.ed.dlg.ask("Preset mode?", kinds.concat(["Cancel"]), (i) => {
                 if (i < 3) tp.afterPreset(ThemeBackend.saveColourPreset(n, kinds[i].toLowerCase()), n) }))
         }) }]
@@ -79,7 +74,6 @@ Flickable {
                    : ThemeBackend.colourMode === "light" ? "light" : "dark"
         ThemeBackend.pickColour(mode, id)
     }
-    // ---- custom palette keys (own.*) ----
     property bool ownExpanded: false
     readonly property var ownKeys: (ThemeBackend.revision, ThemeBackend.palette,
                                     typeof ThemeBackend.ownKeys === "function" ? ThemeBackend.ownKeys() : [])
@@ -117,7 +111,6 @@ Flickable {
         rows.push({ label: "Delete", rule: true, act: () => ThemeBackend.removeOwnKey(key) })
         tp.ed.openAt(from, rows)
     }
-    // the colour list's Custom, as Settings shows it among the swatches
     readonly property var colourCustom: PresetRows.wornCustom(ThemeBackend, ThemeBackend.colourPresets)
     function presetSelect(from, kind) {
         const list = kind === "transparency" ? ThemeBackend.transparencyPresets : ThemeBackend.colourPresets
@@ -131,7 +124,6 @@ Flickable {
         tp.ed.openAt(from, rows)
     }
 
-    // ---- startup: the splash and the startup sound (theme-format.md, startup) ----
     readonly property var splash: { const v = ThemeBackend.authoredSettings.splash; return v && typeof v === "object" ? v : ({}) }
     readonly property var startSound: { const v = ThemeBackend.authoredSettings.startSound; return v && typeof v === "object" ? v : ({}) }
     function fileName(ref) { return decodeURIComponent(String(ref).split("/").pop()) }
@@ -142,12 +134,10 @@ Flickable {
         if (typeof tp.splash.image === "string" && tp.splash.image.length) return tp.fileName(tp.splash.image)
         return "melo's"
     }
-    // Custom: the lockup in a copy of the theme's entries now, each then the user's to change
     function colourLook() {
         const p = ThemeBackend.palette
         return { name: "theme", cut: true, parts: { tile: p.accent || "#3060ff", glyph: p.text || "#ffffff", wordmark: p.text || "#ffffff" } }
     }
-    // Theme colours: the parts name palette roles and follow them
     readonly property var themeParts: ({ tile: "accent", glyph: "text", wordmark: "text" })
     function themeLook() {
         const parts = {}
@@ -160,7 +150,6 @@ Flickable {
         const ks = Object.keys(l.parts)
         return ks.length > 0 && ks.every((k) => l.parts[k] && l.parts[k].role === tp.themeParts[k])
     }
-    // an own look: its parts' entries and masks (SplashScene.qml)
     readonly property var ownLook: tp.splash.look && typeof tp.splash.look === "object" ? tp.splash.look : null
     readonly property var splashParts: [{ id: "tile", label: "Tile" }, { id: "glyph", label: "Glyph" },
                                         { id: "wordmark", label: "Wordmark" }, { id: "top", label: "Top" }]
@@ -173,7 +162,6 @@ Flickable {
     }
     function partEntry(part) {
         const e = tp.ownLook && tp.ownLook.parts ? tp.ownLook.parts[part] : undefined
-        // a part naming a role draws that role's entry
         if (e && typeof e === "object" && typeof e.role === "string") return (ThemeBackend.palette, Theme.entryOf(e.role))
         return e !== undefined ? e : part === "top" ? "#00000000" : "#ffffff"
     }
@@ -216,10 +204,8 @@ Flickable {
                                                                  act: () => AppearanceDraft.setKey("splash", tp.sized({ look: n })) }))
         tp.ed.openAt(from, rows)
     }
-    // the splash's size: 100% is the picture at half its pixels, a look at 560x200
     readonly property var splashScales: [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4]
     readonly property real splashScale: typeof tp.splash.scale === "number" && tp.splash.scale > 0 ? tp.splash.scale : 1
-    // a new splash keeps the size picked
     function sized(o) {
         if (tp.literal) o.size = JSON.parse(JSON.stringify(tp.literal))
         else if (tp.splash.size === "actual" && o.image) o.size = "actual"
@@ -235,7 +221,6 @@ Flickable {
                 if (k === 1) delete sp.scale; else sp.scale = k
                 AppearanceDraft.setKey("splash", sp)
             } }))
-        // a picture one picture pixel to a device pixel, as image viewers' actual size
         if (tp.isPicture) rows.push({ label: "Actual pixels", rule: true, check: tp.actual, act: () => {
             const sp = JSON.parse(JSON.stringify(tp.splash))
             delete sp.scale
@@ -244,8 +229,6 @@ Flickable {
         } })
         tp.ed.openAt(from, rows)
     }
-    // A literal size, in logical px (before the display scale) or device px (after it):
-    // it takes the place of scale. The natural size: a picture's half pixels, a look's 560 x 200.
     Image { id: natImg; visible: false; asynchronous: false; source: typeof tp.splash.image === "string" ? tp.splash.image : "" }
     readonly property bool isPicture: typeof tp.splash.image === "string" && tp.splash.image.length > 0 && !tp.splash.look
     readonly property size pictureSize: natImg.status === Image.Ready && natImg.implicitWidth > 0
@@ -254,7 +237,6 @@ Flickable {
     readonly property var literal: { const v = tp.splash.size; return v && typeof v === "object" && v.w > 0 && v.h > 0 ? v : null }
     readonly property bool actual: tp.splash.size === "actual" && tp.isPicture
     readonly property real dpr: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
-    // the unit the fields show: the literal size's, else the one last picked
     property string unitPick: "px"
     readonly property string sizeUnit: tp.literal ? (tp.literal.unit === "device" ? "device" : "px") : tp.unitPick
     readonly property size shownSize: {
@@ -263,7 +245,6 @@ Flickable {
         if (tp.actual) return Qt.size(Math.round(tp.pictureSize.width / tp.dpr * k), Math.round(tp.pictureSize.height / tp.dpr * k))
         return Qt.size(Math.round(tp.natural.width * tp.splashScale * k), Math.round(tp.natural.height * tp.splashScale * k))
     }
-    // W and H move together until unlinked; a size off the natural aspect starts unlinked
     property bool sizeLinked: true
     onLiteralChanged: if (tp.literal) tp.sizeLinked = Math.abs(tp.literal.w / tp.literal.h - tp.natural.width / tp.natural.height) < 0.02
     function writeSize(w, h, unit) {
@@ -282,7 +263,6 @@ Flickable {
         tp.writeSize(w, h, tp.sizeUnit)
         return true
     }
-    // the same size in the other unit
     function setUnit(unit) {
         if (unit === tp.sizeUnit) return
         const k = unit === "device" ? tp.dpr : 1 / tp.dpr
@@ -400,7 +380,6 @@ Flickable {
             width: body.width
             ed: tp.ed
         }
-        // custom palette keys (`own.<name>`)
         ARow {
             objectName: "rowOwnKeys"
             label: "Custom keys"
@@ -461,7 +440,6 @@ Flickable {
                 }
             }
         }
-        // over every colour, tinted or not
         ARow {
             objectName: "tint:All colours"
             label: "All colours"
@@ -538,6 +516,7 @@ Flickable {
                             TextInput {
                                 id: sideIn
                                 objectName: "editorSplash" + (sideRow.modelData === "w" ? "W" : "H")
+                                activeFocusOnTab: true
                                 anchors.fill: parent
                                 anchors.leftMargin: Theme.gap(6); anchors.rightMargin: Theme.gap(6)
                                 verticalAlignment: TextInput.AlignVCenter
@@ -566,7 +545,9 @@ Flickable {
                     active: tp.sizeLinked
                     hovered: linkHit.containsMouse
                     pressed: linkHit.pressed
-                    MouseArea { id: linkHit; anchors.fill: parent; hoverEnabled: true; onClicked: tp.sizeLinked = !tp.sizeLinked }
+                    activeFocusOnTab: true
+                    onActivated: tp.sizeLinked = !tp.sizeLinked
+                    MouseArea { id: linkHit; anchors.fill: parent; hoverEnabled: true; onClicked: parent.activated() }
                 }
                 SelectHead {
                     id: unitSel
@@ -581,7 +562,7 @@ Flickable {
                     id: scaleSel
                     objectName: "editorSplashSize"
                     width: Theme.ctl(22); height: Theme.sp(22); pad: 0
-                    label: Theme.mark("caret"); fontSize: 10
+                    label: Theme.mark("caret"); glyph: Theme.markOwn("caret") ? "" : "down"; fontSize: 10
                     onClicked: tp.scaleMenu(scaleSel)
                 }
             }

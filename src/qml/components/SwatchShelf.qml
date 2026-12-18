@@ -3,34 +3,24 @@ import QtQuick.Window
 import ".."
 import "screenfit.js" as ScreenFit
 
-// Saved entries, by name. A swatch click writes a copy into the role, so a theme
-// file is complete on its own. Theme swatches stamp the entry with `from: id`;
-// editing the swatch rewrites every stamped role, and a deleted swatch's stamp is
-// inert. Personal swatches are never stamped.
 MeloWindow {
     id: shelf
     property var picker: null
     heading: "Swatches"
     title: "melo swatches"
-    // a popup beside the key that opened it, as the dropdowns are: the compositor places it there, and
-    // a pick, Esc or a press anywhere else closes it
     flags: Qt.Popup | Qt.FramelessWindowHint
     minimumWidth: Theme.sp(340)
     minimumHeight: Theme.ctl(64)
 
-    // the body's edge: the tool-window inset, `pad` the vertical one for the height sums
     readonly property real pad: Theme.inset("tool", "top")
     readonly property real padB: Theme.inset("tool", "bottom")
     readonly property real gap: Theme.gap(6)
 
-    // [{ id, name, entry }], oldest first
     property var swatches: []
     readonly property bool themeSection: shelf.visible || shelf.themeSwatches.length > 0
-    // The theme's own swatches: roles using one are stamped and follow its edits,
-    // and they travel with the theme. The personal shelf below applies by value.
-    property int themeSwatchRev: 0   // themeSwatchesChanged: no appearance key moves, so Theme.p does not fire
+    property int themeSwatchRev: 0
     readonly property var themeSwatches: {
-        const dep = Theme.p   // re-read when the theme does; both come from themeChanged
+        const dep = Theme.p
         const rev = shelf.themeSwatchRev
         if (typeof ThemeBackend === "undefined") return []
         const v = ThemeBackend.themeSwatches()
@@ -43,8 +33,6 @@ MeloWindow {
         target: typeof ThemeBackend !== "undefined" ? ThemeBackend : null
         function onThemeSwatchesChanged() { shelf.themeSwatchRev++ }
     }
-    // the picker's current entry, named, on the theme — and the role being
-    // edited uses it from now on
     function addToTheme(name) {
         if (!picker || typeof ThemeBackend === "undefined") return
         const n = String(name).trim()
@@ -53,16 +41,11 @@ MeloWindow {
         Theme.setThemeSwatch(id, n, picker.currentValue())
         picker.entryFrom = id
     }
-    // The picker's current entry becomes the swatch's and lands on each role
-    // stamped with its id — the one being edited included, which is why the picker
-    // keeps the stamp rather than letting go of it as an edit would.
     function updateTheme(id) {
         if (!picker || typeof ThemeBackend === "undefined") return
         Theme.setThemeSwatch(id, "", picker.currentValue())
         picker.entryFrom = String(id)
     }
-    // The desktop's own colours, written as sentinels so a role keeps following
-    // the desktop; the accent carries its current colour for where there is none.
     readonly property var desktopSwatches: Theme.desktopRoles.map(d => ({ name: d.name,
         entry: d.role === "accent" ? "systemaccent:" + Theme.desktop.highlight.toString().slice(0, 7) : "system:" + d.role }))
     function stamped(entry, id) { return Theme.stamped(entry, id) }
@@ -72,8 +55,6 @@ MeloWindow {
     }
     function withoutId(list, id) { return list.filter(s => s.id !== id) }
     function promote(sw) {
-        // a copy, under an id of its own: editing it later must not look like
-        // editing the theme's
         const list = swatches.slice()
         list.push(({ id: newId(), name: sw.name, entry: sw.entry }))
         store(list)
@@ -106,17 +87,13 @@ MeloWindow {
         store(list)
     }
     function drop(id) { store(withoutId(swatches, id)) }
-    // a personal swatch takes the picker's entry; nothing placed changes
     function update(id) {
         if (!picker) return
         store(swatches.map(s => s.id === id ? ({ id: s.id, name: s.name, entry: picker.currentValue() }) : s))
     }
 
-    // beside `key` (the picker's Swatches key): to its right, its foot on the key's, so it never
-    // covers the key; a second press on the key closes it
     function openBeside(key) {
         if (visible) { close(); return }
-        // the press on the key that closed it: the key's click closes, it does not reopen
         if (dismissed && Date.now() - dismissedAt < 1000) { dismissed = false; return }
         load()
         width = Math.max(minimumWidth, Math.round(Theme.sp(380)))
@@ -139,7 +116,6 @@ MeloWindow {
     function close() { visible = false }
     property bool dismissed: false
     property double dismissedAt: 0
-    // a press in another window closes it; on the key, the key's own click then does not reopen it
     property QtObject presses: typeof UiActivity !== "undefined" ? UiActivity : null
     Connections {
         target: shelf.presses
@@ -148,7 +124,6 @@ MeloWindow {
             if (shelf.dismissed) { shelf.dismissedAt = Date.now(); shelf.close() }
         }
     }
-    // a swatch picked is the shelf's job done
     function picked(id, entry, stamp) {
         if (picker) picker.applySwatch(id, entry, stamp)
         close()
@@ -160,7 +135,6 @@ MeloWindow {
         height = Math.max(minimumHeight, Math.round(chromeHeight + shelfBody.implicitHeight + pad + padB))
     }
     Connections {
-        // one size while open: the first layout only
         target: shelf.visible && shelf.settling ? shelfBody : null
         function onImplicitHeightChanged() { shelf.fitHeight() }
     }
@@ -173,7 +147,6 @@ MeloWindow {
         id: shelfBody
         objectName: "swatchShelfBody"
         parent: shelf.body
-        // Esc closes it, from a name field too: a popup's keys reach its items, not window shortcuts
         Keys.onEscapePressed: shelf.close()
         anchors.left: parent.left; anchors.right: parent.right
         anchors.top: parent.top
@@ -229,8 +202,6 @@ MeloWindow {
                 }
             }
         }
-        // the theme's — shown while the shelf is open even when it carries
-        // none, so one can be put there
         InkText {
             width: parent.width
             visible: shelf.themeSection
@@ -276,13 +247,12 @@ MeloWindow {
                             component TTool: Rectangle {
                                 id: tool
                                 property string glyph
-                                property bool pressed: false   // its MouseArea is the instance's
+                                property bool pressed: false
                                 property bool hovered: false
                                 width: Theme.ctl(22); height: Theme.ctl(22)
                                 radius: 2
                                 color: Theme[Theme.faceOf("button", tool.hovered, tool.pressed)]
                                 border.color: tool.hovered ? Theme.borderStrong : Theme.border
-                                // the theme's glyph, as every key draws one
                                 Icon { anchors.centerIn: parent; name: tool.glyph; size: Theme.glyph(12); ink: Theme.btnInk("text")
                                        anchors.horizontalCenterOffset: Theme.pressShift(tool.pressed)
                                        anchors.verticalCenterOffset: Theme.pressShift(tool.pressed) }
@@ -322,7 +292,6 @@ MeloWindow {
                 }
             }
         }
-        // the current entry, named, onto the theme
         Row {
             width: parent.width
             spacing: Theme.gap(6)
@@ -401,14 +370,13 @@ MeloWindow {
                             component Tool: Rectangle {
                                 id: tool
                                 property string glyph
-                                property bool pressed: false   // its MouseArea is the instance's
+                                property bool pressed: false
                                 property bool hovered: false
                                 signal go()
                                 width: Theme.ctl(22); height: Theme.ctl(22)
                                 radius: 2
                                 color: Theme[Theme.faceOf("button", tool.hovered, tool.pressed)]
                                 border.color: tool.hovered ? Theme.borderStrong : Theme.border
-                                // the theme's glyph, as every key draws one
                                 Icon { anchors.centerIn: parent; name: tool.glyph; size: Theme.glyph(12); ink: Theme.btnInk("text")
                                        anchors.horizontalCenterOffset: Theme.pressShift(tool.pressed)
                                        anchors.verticalCenterOffset: Theme.pressShift(tool.pressed) }
@@ -442,7 +410,6 @@ MeloWindow {
             }
         }
 
-        // the current entry, saved under a name
         Row {
             width: parent.width
             spacing: Theme.gap(6)

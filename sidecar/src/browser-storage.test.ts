@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, utimesSync, existsSync } from "fs";
-import { tmpdir } from "os";
+import { mkdirSync, writeFileSync, rmSync, utimesSync, existsSync } from "fs";
 import { join } from "path";
 import {
   decodeMozLz4, lz4Block, sessionValueFromJson, firefoxSessionStorage, firefoxLocalStorageFile, readBrowserStorage,
@@ -11,13 +10,13 @@ import {
   isRefusedStorageSite, registrableDomain, storageSiteOf, validatePermissions,
 } from "./plugins/permissions";
 import * as fx from "./browser-storage-fixtures";
+import { tempDir } from "./test-temp";
 
 const ORIGIN = "https://soundcloud.com";
 let dir: string;
-beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "melo-bs-test-")); });
+beforeEach(() => { dir = tempDir("melo-bs-test-"); });
 afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
 
-// Firefox sessionStorage lives in mozLz4-compressed session-restore files.
 describe("Firefox session restore", () => {
   it("round-trips mozLz4 and reads the value out of the JSON", () => {
     const json = fx.sessionRestoreJson(ORIGIN, "token", "abc123");
@@ -27,8 +26,6 @@ describe("Firefox session restore", () => {
   });
 
   it("picks the value from the most recently used tab, not the first", () => {
-    // two tabs on one origin with the same key: the live (later lastAccessed)
-    // tab wins, so a stale tab never shadows it
     const json = JSON.stringify({
       windows: [{ tabs: [
         { lastAccessed: 100, storage: { [ORIGIN]: { token: "stale" } } },
@@ -46,7 +43,6 @@ describe("Firefox session restore", () => {
   });
 
   it("decodes an LZ4 block that contains a back-reference (match)", () => {
-    // literal "A", then an 8-byte match at offset 1 -> nine A's
     expect(lz4Block(Buffer.from([0x14, 0x41, 0x01, 0x00]), 9).toString()).toBe("AAAAAAAAA");
   });
 
@@ -67,7 +63,6 @@ describe("Firefox session restore", () => {
   });
 
   it("reads a Firefox sessionStorage value through the full copy path", () => {
-    // the copy keeps recovery.jsonlz4's name: the reader looks it up by name
     const ff = join(dir, ".mozilla", "firefox", "abcd.default-release");
     const backups = join(ff, "sessionstore-backups");
     mkdirSync(backups, { recursive: true });
@@ -87,8 +82,6 @@ describe("Firefox session restore", () => {
   });
 });
 
-// browserStorageAll returns every candidate, so a plugin can pick (e.g. the
-// unexpired token when another tab's has gone stale).
 describe("browserStorageAll (every candidate)", () => {
   it("collects every distinct value across tabs, where single-value picks the newest", () => {
     const json = JSON.stringify({
@@ -98,11 +91,11 @@ describe("browserStorageAll (every candidate)", () => {
       ] }],
       _closedWindows: [{ tabs: [
         { lastAccessed: 50, storage: { [ORIGIN]: { token: "closed" } } },
-        { lastAccessed: 60, storage: { [ORIGIN]: { token: "fresh" } } },   // duplicate -> deduped
+        { lastAccessed: 60, storage: { [ORIGIN]: { token: "fresh" } } },
       ] }],
     });
     expect(sessionValuesFromJson(json, ORIGIN, "token").sort()).toEqual(["closed", "fresh", "stale"]);
-    expect(sessionValueFromJson(json, ORIGIN, "token")).toBe("fresh");   // single still the newest tab
+    expect(sessionValueFromJson(json, ORIGIN, "token")).toBe("fresh");
     expect(sessionValuesFromJson(json, "https://evil.test", "token")).toEqual([]);
   });
 
@@ -123,7 +116,7 @@ describe("browserStorageAll (every candidate)", () => {
       fx.chromeSessionMap("2", "token", "tab-two", 13),
     ]));
     expect(chromiumSessionStorageAll(db, ORIGIN, "token").sort()).toEqual(["tab-one", "tab-two"]);
-    expect(chromiumSessionStorage(db, ORIGIN, "token")?.value).toBe("tab-two");   // newest seq
+    expect(chromiumSessionStorage(db, ORIGIN, "token")?.value).toBe("tab-two");
     expect(chromiumSessionStorageAll(db, "https://evil.test", "token")).toEqual([]);
   });
 
@@ -146,7 +139,6 @@ describe("browserStorageAll (every candidate)", () => {
   });
 });
 
-// Firefox localStorage is a SQLite file.
 describe("Firefox localStorage data.sqlite", () => {
   it("reads a UTF-8 value and a UTF-16 value", () => {
     const utf8 = join(dir, "u8.sqlite"), utf16 = join(dir, "u16.sqlite");
@@ -159,7 +151,6 @@ describe("Firefox localStorage data.sqlite", () => {
   });
 });
 
-// Chromium stores are LevelDB; the newest writes sit in the .log.
 describe("Chromium LevelDB", () => {
   it("decodes a type-prefixed string (0=utf16, 1=latin1)", () => {
     expect(decodeChromiumString(Buffer.concat([Buffer.from([1]), Buffer.from("hi", "latin1")]))).toBe("hi");
@@ -187,7 +178,6 @@ describe("Chromium LevelDB", () => {
     writeFileSync(join(db, "000006.log"), fx.leveldbLog([fx.chromeSessionMap("1", "token", "new-in-log", 20)]));
     expect(chromiumSessionStorage(db, ORIGIN, "token")?.value).toBe("new-in-log");
 
-    // table newer than log: table wins
     const db2 = join(dir, "sess3"); mkdirSync(db2);
     writeFileSync(join(db2, "000006.log"), fx.leveldbLog([
       fx.chromeSessionNamespace(ORIGIN, "1", 2),
@@ -223,8 +213,6 @@ describe("origin normalisation", () => {
   });
 });
 
-// The permission model: per-site grant, sites limited to the plugin's network
-// hosts, a refuse-list that can never be granted.
 describe("browserStorage permission", () => {
   const perms = (p: object) => validatePermissions(p);
 
@@ -232,16 +220,13 @@ describe("browserStorage permission", () => {
     const r = perms({ network: ["api.soundcloud.com"], browserStorage: ["soundcloud.com"] });
     expect(r.error).toBeNull();
     expect(r.permissions.browserStorage).toEqual(["soundcloud.com"]);
-    // the exact host is a valid site too
     expect(perms({ network: ["api.soundcloud.com"], browserStorage: ["api.soundcloud.com"] }).error).toBeNull();
-    // a wildcard host maps to its registrable domain
     expect(perms({ network: ["*.soundcloud.com"], browserStorage: ["soundcloud.com"] }).error).toBeNull();
   });
 
   it("refuses a site no network host plays from", () => {
     const r = perms({ network: ["soundcloud.com"], browserStorage: ["bandcamp.com"] });
     expect(r.error).toMatch(/is not a site this plugin's network hosts play from/);
-    // and a plugin with no network at all cannot request any
     expect(perms({ browserStorage: ["soundcloud.com"] }).error).toMatch(/network hosts play from/);
   });
 
@@ -258,7 +243,6 @@ describe("browserStorage permission", () => {
     expect(perms({ network: ["x.com"], browserStorage: "x.com" }).error).toMatch(/must be an array/);
   });
 
-  // A public suffix as a site would grant every site under it.
   it("refuses a public suffix as a site", () => {
     for (const [network, site] of [["*.net", "net"], ["*.co.uk", "co.uk"], ["*.github.io", "github.io"],
                                    ["*.com.au", "com.au"], ["*.s3.amazonaws.com", "s3.amazonaws.com"],
@@ -279,8 +263,6 @@ describe("browserStorage permission", () => {
     expect(registrableDomain("soundcloud.com")).toBe("soundcloud.com");
   });
 
-  // The gate a plugin's read passes through: only a granted site, and its
-  // subdomains, resolve; anything else is refused.
   it("resolves an origin to a granted site, and only a granted one", () => {
     expect(storageSiteOf("soundcloud.com", ["soundcloud.com"])).toBe("soundcloud.com");
     expect(storageSiteOf("api.soundcloud.com", ["soundcloud.com"])).toBe("soundcloud.com");

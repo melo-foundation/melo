@@ -2,8 +2,6 @@ import QtQuick
 import QtTest
 import "../../src/qml/components/appearance/stylepick.js" as StylePick
 
-// A preset exports under the name it is shown by; a failed write leaves a notice.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_presetexport.qml
 TestCase {
     name: "PresetExport"
     QtObject {

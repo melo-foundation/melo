@@ -1,6 +1,5 @@
 import QtQuick
 
-// Light · Dark · Auto. Reports a pick; the owner saves it and sets `value`.
 SegmentPick {
     key: "mode"
     value: "auto"

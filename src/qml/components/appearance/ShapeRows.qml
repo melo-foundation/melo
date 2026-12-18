@@ -2,14 +2,11 @@ import QtQuick
 import ".."
 import "../.."
 
-// Window › the window's shape: none, its four corners, a path or a picture,
-// the last two drawn and nine-sliced in ShapeEditor (WindowShapeItem.h).
 Column {
     id: sr
     width: parent ? parent.width : 300
     property var menu: null
     property var hostWindow: null
-    // what the rows read and where they write; tests swap both
     property var settings: typeof ThemeBackend !== "undefined" ? ThemeBackend.authoredSettings : ({})
     property var theirs: (sr.settings, typeof ThemeBackend !== "undefined" ? ThemeBackend.themeValue("windowShape") : undefined)
     property var writer: (k, v) => AppearanceDraft.setKey(k, v)
@@ -45,7 +42,6 @@ Column {
         cs[i][key] = value
         sr.withKey("corners", cs)
     }
-    // numbers typed with spaces or commas, exactly n of them, or null
     function nums(text, n) {
         const a = String(text).trim().split(/[\s,]+/).map(Number)
         return a.length === n && a.every(x => isFinite(x) && x >= 0) ? a : null
@@ -122,7 +118,6 @@ Column {
             }
         }
     }
-    // a path or a picture, drawn with its slice guides
     Item {
         width: sr.width
         visible: sr.kind === "path" || sr.kind === "image"
@@ -138,7 +133,6 @@ Column {
             onChanged: (next) => sr.write(next)
         }
     }
-    // a list of numbers typed in one field: the box, the slices, the scale
     component NumsRow: ARow {
         id: nr
         property var host: null

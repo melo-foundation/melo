@@ -1,5 +1,4 @@
 #pragma once
-// Test melos start through a link named melo-test, so System Monitor tells them from the user's melo.
 #include <QFile>
 #include <QFileInfo>
 #include <QString>

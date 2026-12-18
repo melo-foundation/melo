@@ -3,10 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// The shared text field: face and edge by focus as each site drew them; `inputFocus`
-// underline grows a line from the middle, ring falls back to the edge without a
-// focusRing; `selection` and `textOnSelection` replace Qt's colours only when set.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_inputfield.qml
 Item {
     id: root
     width: 400; height: 200
@@ -18,6 +14,8 @@ Item {
     InputField { id: own; x: 10; y: 90; width: 200; height: 28; textInput: ownIn
         TextInput { id: ownIn; anchors.fill: parent; selectionColor: "#123456"; selectedTextColor: "#654321" } }
     TextInput { id: plain; x: 10; y: 130; width: 200; height: 20 }
+    InputField { id: long; x: 10; y: 160; width: 80; height: 28; textInput: longIn
+        TextInput { id: longIn; anchors.fill: parent; clip: true; text: "http://192.168.1.10:8096" } }
     Item { id: elsewhere; x: 300; width: 10; height: 10; focus: true }
 
     TestCase {
@@ -43,7 +41,6 @@ Item {
             return null
         }
 
-        // edge (default): input → inputFocus face, border → borderStrong edge, no lines
         function test_edge_is_todays_field() {
             compare(Theme.inputFocusStyle, "edge")
             compare(f.role, "input"); compare(f.borderRole, "border"); compare(f.borderWidth, 1)
@@ -54,12 +51,23 @@ Item {
             elsewhere.forceActiveFocus()
             compare(f.role, "input"); compare(f.borderRole, "border")
         }
-        // a site whose face does not change on focus keeps it
         function test_a_still_face_stays() {
             stillIn.forceActiveFocus()
             compare(still.role, "button"); compare(still.borderRole, "borderStrong")
         }
-        // the focus outline takes inputFocus::edge where the theme sets one
+        function test_a_disabled_field_takes_inputDisabled() {
+            f.enabled = false; still.enabled = false; wait(20)
+            try {
+                compare(f.role, "inputDisabled")
+                compare(still.role, "button")
+                compare(Theme.roleColour("inputDisabled"), Theme.roleColour("input"))
+                setP("inputDisabled", "#123456")
+                compare(f.role, "inputDisabled"); compare(still.role, "inputDisabled")
+                compare(Theme.roleColour("inputDisabled").toString(), "#123456")
+            } finally { f.enabled = true; still.enabled = true }
+            wait(20)
+            compare(f.role, "input"); compare(still.role, "button")
+        }
         function test_the_focus_edge_is_inputFocus_edge() {
             Theme.p["@parts"] = true
             setP("inputFocus::edge", "#00ff00")
@@ -68,7 +76,6 @@ Item {
             stillIn.forceActiveFocus(); wait(20)
             compare(still.role, "button")
             compare(still.borderColor, Qt.color("#00ff00"))
-            // the face's own ::edge does not hide it
             setP("button::edge", "#ff0000")
             setP("input::edge", "#ff0000")
             compare(still.borderColor, Qt.color("#00ff00"))
@@ -82,7 +89,6 @@ Item {
             compare(still.borderColor, Qt.color("#ff0000"), "unset: as before")
         }
 
-        // underline: the edge stays at rest; a 2 px line grows from the middle over motion.move
         function test_underline_grows_from_the_middle() {
             setTs("inputFocus", "underline")
             compare(Theme.inputFocusStyle, "underline")
@@ -101,7 +107,6 @@ Item {
             elsewhere.forceActiveFocus()
             tryCompare(line, "width", 0, Theme.motionMove + 500)
         }
-        // the focus line is the accent until inputFocusLine is set
         function test_the_focus_line_follows_the_accent() {
             setTs("inputFocus", "underline")
             setP("accent", "#cc3333")
@@ -112,7 +117,6 @@ Item {
             setP("inputFocusLine", "#3366ff")
             compare(line.color, Qt.color("#3366ff"))
         }
-        // the 1 px rest line is drawn only while inputLine is set, under any focus style
         function test_the_rest_line_is_set_or_none() {
             setTs("inputFocus", "underline")
             verify(find(f, "inputLine") === null, "unset: not built")
@@ -127,7 +131,6 @@ Item {
             verify(find(f, "inputFocusLine") === null)
         }
 
-        // ring without a focusRing role: the edge's borderStrong
         function test_ring_falls_back_to_the_edge() {
             setTs("inputFocus", "ring")
             fIn.forceActiveFocus()
@@ -135,7 +138,6 @@ Item {
             verify(find(f, "inputFocusLine") === null)
         }
 
-        // ring with a focusRing: the ring on any focus, the edge stays at rest
         function test_ring_draws_the_focus_ring() {
             setTs("inputFocus", "ring")
             setP("focusRing", "#ff8800")
@@ -151,7 +153,36 @@ Item {
             verify(!ring.visible)
         }
 
-        // selection: Qt's own until the palette sets it
+        function test_unfocused_shows_the_start() {
+            const startShown = () => Math.abs(longIn.positionToRectangle(0).x) < 1
+            const caretShown = () => longIn.cursorRectangle.x >= 0 && longIn.cursorRectangle.x <= longIn.width
+            verify(longIn.contentWidth > longIn.width)
+            verify(startShown(), "at load")
+            longIn.text = "http://192.168.1.10:8096/a/long/path"; wait(10)
+            verify(startShown(), "after its text is set")
+            longIn.forceActiveFocus()
+            keyClick(Qt.Key_End); wait(10)
+            compare(longIn.cursorPosition, longIn.text.length)
+            verify(caretShown(), "End shows the caret")
+            for (const ch of "xyz") keyClick(ch)
+            compare(longIn.text, "http://192.168.1.10:8096/a/long/pathxyz")
+            verify(caretShown(), "typing keeps the caret in view")
+            keyClick(Qt.Key_Home); wait(10)
+            verify(startShown() && caretShown())
+            keyClick(Qt.Key_End); wait(10)
+            elsewhere.forceActiveFocus(); wait(10)
+            verify(startShown(), "on leaving the box")
+            compare(longIn.cursorPosition, longIn.text.length, "the caret stays where it was")
+            longIn.forceActiveFocus(); wait(10)
+            verify(caretShown(), "on coming back")
+            elsewhere.forceActiveFocus(); wait(10)
+            const at = longIn.positionToRectangle(3)
+            mouseClick(longIn, at.x + 1, longIn.height / 2); wait(10)
+            verify(longIn.activeFocus)
+            verify(longIn.cursorPosition === 3 || longIn.cursorPosition === 4, "clicked at " + longIn.cursorPosition)
+            longIn.text = "http://192.168.1.10:8096"
+        }
+
         function test_selection_is_qts_until_set() {
             compare(fIn.selectionColor, plain.selectionColor)
             compare(fIn.selectedTextColor, plain.selectedTextColor)
@@ -162,7 +193,6 @@ Item {
             delete Theme.p.selection; delete Theme.p.textOnSelection; Theme.pChanged(); wait(20)
             compare(fIn.selectionColor, plain.selectionColor)
         }
-        // a site's own selection colours stay until the palette sets them
         function test_a_sites_own_selection_stays() {
             compare(ownIn.selectionColor, Qt.color("#123456"))
             compare(ownIn.selectedTextColor, Qt.color("#654321"))

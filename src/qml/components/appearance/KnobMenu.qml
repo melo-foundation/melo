@@ -2,8 +2,6 @@ import QtQuick
 import ".."
 import "../.."
 
-// An arranger knob of a list too long for chips: the current one on a head, the list in a menu.
-// The head is named `menu:<tag>`
 ARow {
     id: km
     property var arranger: null

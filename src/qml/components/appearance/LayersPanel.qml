@@ -7,12 +7,6 @@ import "../barkeys.js" as K
 import "../stackedit.js" as S
 import "../shortcuts.js" as SC
 
-// Layers: each bar a root, then its stacks and items, a button's glyphs under it.
-// A row's press is the bar's pick; a pick anywhere opens and scrolls to its row.
-// A row dragged moves its item, previewed on the bar; a shelf element dropped on
-// a row adds one; the eye hides it; a stack's double-click renames it, a button's
-// picks its glyph; a right-click picks the row and opens its menu. The pin in
-// its header puts it beside the open panel.
 Item {
     id: lyr
     property var ed: null
@@ -61,24 +55,19 @@ Item {
         }
     }
 
-    // the disclosure of each row by key; see layertree.js rows
     property var open: ({})
     readonly property real rowH: Theme.ctl(24)
-    // the rows as a drag began: held while it is in flight, as the bar's handles are
     property var held: null
     readonly property var list: lyr.held !== null ? lyr.held
                               : lyr.arranger && lyr.arranger.roots ? L.rows(lyr.arranger.roots, lyr.open, lyr.arranger.labelOf, lyr.glyphsOf) : []
     function glyphsOf(c) { return L.glyphsOf(c, Theme.glyphNames) }
     readonly property string pickedKey: lyr.keyOfPick(lyr.arranger ? lyr.arranger.pickedPath : null, ThemeEdit.inGlyph, ThemeEdit.glyph)
-    // the picked row's key; read afresh in handlers, where pickedKey may not have followed yet
     function keyOfPick(path, inGlyph, glyph) {
         if (!path) return ""
         const k = L.rowKey(Theme.arrangeSlot, path)
         return inGlyph && path.length ? L.glyphKey(k, glyph) : k
     }
 
-    // a row's pick: keyed in its own document, then its root arranged; a key
-    // finds its item there even where the arranged root is a narrow variant
     function pickRow(row) {
         if (!lyr.arranger) return
         const r = (lyr.arranger.roots || []).find(x => x.id === row.root)
@@ -87,14 +76,12 @@ Item {
         lyr.arranger.setPick(key)
         if (row.glyph && lyr.arranger.pickGlyph) lyr.arranger.pickGlyph(row.glyph)
     }
-    // a button's double-click: its glyph rows shown, the one it draws now picked
     function drill(row) {
         if (row.box || !row.kids || row.glyph || !lyr.arranger || !lyr.arranger.pickGlyph) return
         if (!row.open) lyr.toggle(row)
         lyr.pickRow(row)
         lyr.arranger.pickGlyph("")
     }
-    // a row's item as the arranged root holds it: picked first under another root
     function arrangedPath(row) {
         if (Theme.arrangeSlot === row.root) return row.path
         lyr.pickRow(row)
@@ -105,13 +92,11 @@ Item {
         const path = lyr.arrangedPath(row)
         if (path) lyr.arranger.setHidden(path, !row.hides)
     }
-    // the stack is found again by its pick key at Save: gone or under another slot by then, nothing is renamed
     function rename(row) {
         if (!lyr.arranger || !row.box || !row.path.length || !lyr.ed) return
         const path = lyr.arrangedPath(row), it = path ? S.itemAt(lyr.arranger.root, path) : null
         if (!it) return
         const slot = Theme.arrangeSlot, key = K.pickAt(lyr.arranger.root, path)
-        // the keys come back to the tree: the closed dialog's field would keep Ctrl+Z
         lyr.ed.dlg.prompt("Rename", L.stackName(it), name => {
             keys.forceActiveFocus()
             if (name === null || !lyr.arranger || Theme.arrangeSlot !== slot) return
@@ -120,8 +105,6 @@ Item {
         })
     }
 
-    // ---- the row menu, its entries by layertree.js menuFor. Each act finds the
-    // row again by its pick: an edit while the menu was up moves it or drops it
     function menuRowNow(slot, key) {
         if (!lyr.arranger || Theme.arrangeSlot !== slot) return null
         const path = K.pathOfPick(lyr.arranger.root, key)
@@ -131,7 +114,6 @@ Item {
     function menuActs(row) {
         if (row.glyph) return lyr.glyphActs(row)
         const ar = lyr.arranger
-        // picked already by its press
         const doc = ((ar.roots || []).find(x => x.id === row.root) || { doc: ar.root }).doc
         if (Theme.arrangeSlot !== row.root || ar.picked !== K.pickAt(doc, row.path)) lyr.pickRow(row)
         const path = ar.pickedPath
@@ -156,7 +138,6 @@ Item {
             case "row": a = { label: "Add row", act: now(x => lyr.addRow(x)) }; break
             case "remove": a = { label: "Remove", keys: rm, act: now(x => lyr.remove(x)) }; break
             }
-            // a hairline between the groups: the row itself, add, remove
             const g = L.MENU_GROUPS[e]
             a.rule = group >= 0 && g !== group
             group = g
@@ -164,7 +145,6 @@ Item {
         }
         return acts
     }
-    // a glyph row's menu: the Glyphs panel cell's, through its rows; picked by its press
     function glyphActs(row) {
         const gr = lyr.ed ? lyr.ed.glyphRows : null, n = row.glyph
         if (!gr) return []
@@ -172,32 +152,26 @@ Item {
             ? { label: "Import…", act: () => gr.startImport(n) }
             : { label: "Built-in", act: () => gr.setGlyph(n, undefined) })
     }
-    // the row's menu at a point in its window
     function openMenu(row, wx, wy) {
         if (!lyr.arranger || !lyr.ed || !lyr.ed.rowMenu) return
         const acts = lyr.menuActs(row)
         if (acts.length) lyr.ed.rowMenu.open(wx, wy, acts, lyr.Window.window)
     }
-    // an element added for a row (layertree.js addAt), picked; the open stacks follow
     function addTo(row, entry) {
         const r = lyr.arranger.addAt(entry, L.addAt(row))
         if (r) lyr.open = L.remapOpen(lyr.open, Theme.arrangeSlot, null, r.put, r.moved)
     }
-    // a new empty row after the row's own, picked
     function addRow(row) {
         const at = lyr.arranger.rowPlaceAfter(row.path)
         const r = at ? lyr.arranger.addAt({ type: "panel" }, at) : null
         if (r) lyr.open = L.remapOpen(lyr.open, Theme.arrangeSlot, null, r.put, r.moved)
     }
-    // as the remove key: the pick goes
     function remove(row) { if (row.path.length) lyr.arranger.removeItem(row.path) }
 
-    // ---- the drag: past 6 px a press on an item's row takes it; each move
-    // previews the place under the pointer (layertree.js zone, dropAt)
     property bool treeDragging: false
-    property var dragFrom: null          // { root, path } of the item in flight
-    property var treeAt: null            // { path, i } it drops at, or null: back where it was
-    property var treeMark: null          // { y, x, inside, top } the mark, in the rows' space
+    property var dragFrom: null
+    property var treeAt: null
+    property var treeMark: null
     readonly property bool inFlight: (lyr.treeDragging && !!lyr.arranger && lyr.arranger.dragItem !== null && lyr.arranger.dragDriver === "tree")
                                      || (lyr.shelfOver && !!lyr.arranger && lyr.arranger.dragItem !== null)
     function beginTreeDrag(row) {
@@ -211,7 +185,6 @@ Item {
         lyr.treeAt = null; lyr.treeMark = null
         lyr.treeDragging = true
     }
-    // the place under `y` for a drag from `from`, marked; returns it or null
     function markAt(y, from) {
         const i = Math.floor(y / lyr.rowH), to = i >= 0 && i < lyr.list.length ? lyr.list[i] : null
         const z = to ? L.zone(y - i * lyr.rowH, lyr.rowH, to.box) : ""
@@ -228,17 +201,14 @@ Item {
     }
     function endTreeDrag(drop) {
         const from = lyr.dragFrom, at = lyr.treeAt
-        // the press still held moves nothing more
         rowsMa.row = null
         lyr.treeDragging = false; lyr.held = null; lyr.dragFrom = null; lyr.treeAt = null; lyr.treeMark = null
         if (lyr.ed) lyr.ed.springAt(null)
         if (!lyr.arranger || lyr.arranger.dragItem === null) return
         if (!drop || !at) { lyr.arranger.cancelDrag(); return }
         const r = lyr.arranger.endDrag()
-        // the open stacks follow the edit
         if (r) lyr.open = L.remapOpen(lyr.open, from.root, from.path, r.put, r.moved)
     }
-    // Esc in the arranger ends the drag
     Connections {
         target: lyr.arranger
         function onDragItemChanged() {
@@ -253,8 +223,6 @@ Item {
         o[row.key] = !row.open
         lyr.open = o
     }
-    // the marks and the pick at each undo step, by document (layertree.js remember):
-    // an Undo or Redo puts back those that went with what it brings back
     property var memo: new Map()
     Connections {
         target: typeof ThemeBackend !== "undefined" ? ThemeBackend : null
@@ -270,15 +238,12 @@ Item {
         if (o !== lyr.open) lyr.open = o
         const p = L.recallPick(lyr.memo, lyr.arranger.roots, Theme.arrangeSlot)
         if (p !== null && p !== lyr.arranger.picked && (!p.length || K.pathOfPick(lyr.arranger.root, p) !== null)) lyr.arranger.setPick(p)
-        // the pick opens and scrolls into view in the marks put back
         lyr.revealed = ""
         lyr.reveal()
     }
-    // the rows by key: an edit or a pick changes only the rows it touches (layertree.js syncRows)
     ListModel { id: rowModel }
     onListChanged: L.syncRows(rowModel, lyr.list)
     Component.onCompleted: L.syncRows(rowModel, lyr.list)
-    // the picked row opened to and scrolled into view, once per pick, slot or place
     property string revealed: ""
     function reveal() {
         const path = lyr.arranger ? lyr.arranger.pickedPath : null
@@ -295,7 +260,6 @@ Item {
         if (top < lyr.contentY) lyr.contentY = Math.min(top, max)
         else if (top + lyr.rowH > lyr.contentY + flick.height) lyr.contentY = Math.min(top + lyr.rowH - flick.height, max)
     }
-    // the arranger's path is read after it follows the pick, the slot or the document
     Connections {
         target: lyr.arranger
         function onPickedPathChanged() { lyr.reveal() }
@@ -303,7 +267,6 @@ Item {
     onPickedKeyChanged: lyr.reveal()
     property int hoverIndex: rowsMa.containsMouse ? Math.floor(rowsMa.mouseY / lyr.rowH) : -1
 
-    // ---- a shelf element dragged across windows: a row of the arranged bar takes it, previewed on the bar
     property bool shelfOver: false
     function shelfEnter(entry, y) {
         if (!lyr.arranger || !entry || !lyr.arranger.dndEnter(entry)) return false
@@ -312,7 +275,6 @@ Item {
         lyr.shelfMove(y)
         return true
     }
-    // a shelf element's from: no path, so only the arranged root's rows take it
     function shelfMove(y) { if (lyr.shelfOver) lyr.arranger.previewAt(lyr.markAt(y, { root: Theme.arrangeSlot, path: null })) }
     function shelfLeave() {
         lyr.shelfOver = false; lyr.held = null; lyr.treeAt = null; lyr.treeMark = null
@@ -384,7 +346,6 @@ Item {
                     InkText {
                         objectName: "layerLabel"
                         anchors.left: glyphMark.right; anchors.leftMargin: Theme.gap(2)
-                        // a row without an eye runs to the edge
                         anchors.right: eyeMark.visible ? eyeMark.left : parent.right
                         anchors.rightMargin: eyeMark.visible ? Theme.gap(4) : Theme.gap(6)
                         anchors.verticalCenter: parent.verticalCenter
@@ -396,12 +357,9 @@ Item {
                     InkText {
                         id: eyeMark
                         objectName: "eye:" + row.key
-                        // a root has no eye, nor a glyph; depth 0 is a root
                         visible: row.depth > 0 && !row.glyph
                         anchors.right: parent.right; anchors.rightMargin: Theme.gap(6)
                         anchors.verticalCenter: parent.verticalCenter
-                        // sized by its own text: a width bound to implicitWidth loops when a hidden
-                        // row's text is laid out late, as it shows
                         text: Theme.mark(row.hides ? "hidden" : "shown")
                         ink: Theme.selInk(row.hidden ? "textDim" : "text", row.picked)
                         font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
@@ -415,8 +373,6 @@ Item {
                 }
             }
         }
-        // presses, drags and double-clicks on the rows: one area under them, so a
-        // slot switch that rebuilds the rows keeps the press
         MouseArea {
             id: rowsMa
             z: -1
@@ -440,7 +396,6 @@ Item {
                 row = rowAt(m.y); px = m.x; py = m.y
                 if (row) lyr.pickRow(row)
             }
-            // the menu opens on the click, as melo's other right-clicks do
             onClicked: (m) => {
                 if (m.button !== Qt.RightButton || lyr.treeDragging) return
                 const r = rowAt(m.y), p = rowsMa.mapToItem(null, m.x, m.y)
@@ -453,11 +408,9 @@ Item {
                     lyr.beginTreeDrag(row)
                     if (!lyr.treeDragging) { row = null; return }
                 }
-                // a place only under the shown rows: elsewhere it goes back where it was
                 const v = rowsMa.mapToItem(flick, m.x, m.y)
                 const over = v.x >= 0 && v.x < flick.width && v.y >= 0 && v.y < flick.height
                 if (lyr.arranger.dragItem !== null) lyr.moveTreeDrag(over ? m.y : -1)
-                // pinned, the tree stays shown whatever panel a held rail icon opens
                 if (lyr.ed && ThemeEdit.pinned) lyr.ed.springAt(rowsMa.mapToItem(null, m.x, m.y))
             }
             onReleased: (m) => { if (m.button === Qt.RightButton) return; row = null; if (lyr.treeDragging) lyr.endTreeDrag(true) }
@@ -488,7 +441,6 @@ Item {
             }
         }
 
-        // ---- where the drag lands: a line between rows at the target's depth, or the stack it goes into outlined
         Rectangle {
             objectName: "treeLine"
             readonly property var mk: lyr.treeMark
@@ -516,7 +468,6 @@ Item {
                 PathLine { x: 0.5; y: 0.5 }
             }
         }
-        // the tree's keys: the arranger's, melo's bare-key shortcuts held off while it has them
         Item {
             id: keys
             objectName: "layerKeys"

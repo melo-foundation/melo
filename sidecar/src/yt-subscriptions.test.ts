@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from "vitest";
-import { readFileSync, mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 vi.mock("./settings", async (orig) => ({
@@ -15,8 +14,8 @@ import {
   fetchYoutubeList, fetchYoutubeFeed, setYoutubeSubscription, storeYoutubeList, cachedYoutubeList, patchYoutubeList,
   forgetYoutubeListsForTest,
 } from "./yt-subscriptions";
+import { tempDir } from "./test-temp";
 
-// Hand-built in YouTube.js's shapes, every value fake (test-fixtures/signed-in/README.txt)
 const fx = (n: string) => JSON.parse(readFileSync(join(__dirname, "..", "test-fixtures", "signed-in", n + ".json"), "utf-8"));
 const A = "UCaaaaaaaaaaaaaaaaaaaaaa", B = "UCbbbbbbbbbbbbbbbbbbbbbb", C = "UCcccccccccccccccccccccc", T = "UCtttttttttttttttttttttt";
 const who: ["browser", string, string] = ["browser", "firefox", ""];
@@ -26,7 +25,6 @@ describe("signed-in parsing", () => {
     const p = parseChannelsPage(fx("channels"));
     expect(p.channels.map((c) => [c.id, c.name])).toEqual([[A, "Fake Artist"], [B, "Fake Science"]]);
     expect(p.channels[0].avatar).toMatch(/a88/);
-    // FEchannels sends avatars protocol-relative
     expect(p.channels[1].avatar).toBe("https://example.invalid/b88.jpg");
     expect(p.continuation).toBe("CHANNELS_PAGE_2");
     expect(parseChannelsPage(fx("channels-cont")).channels.map((c) => c.id)).toEqual([C]);
@@ -60,7 +58,7 @@ describe("signed-in requests", () => {
   let answers: Record<string, () => { status: number; data: any }> = {};
   beforeEach(() => {
     sent.length = 0;
-    const dir = mkdtempSync(join(tmpdir(), "melo-yt-"));
+    const dir = tempDir("melo-yt-");
     setEnv({ dataDir: dir, musicDir: dir, ytdlpPath: "", osPrefersDark: false, appVersion: "test" });
     forgetYoutubeListsForTest();
     answers = {
@@ -89,7 +87,6 @@ describe("signed-in requests", () => {
     expect(sent.map((s) => s.body.browseId ?? s.body.continuation)).toEqual(["FEchannels", "CHANNELS_PAGE_2", "FEmusic_library_corpus_artists"]);
   });
 
-  // a constructed page: whether the signed-in list carries this toggle is unverified
   it("an artist's SUBSCRIBE toggle links it to its OAC by id, whatever its name", async () => {
     const U = "UCuuuuuuuuuuuuuuuuuuuuuu";
     expect(parseLibraryArtists(fx("library-artists-toggle")).artists).toEqual([{ id: U, name: "Another Name", avatar: "", oac: B }]);

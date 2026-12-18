@@ -1,6 +1,3 @@
-// A creator's content beyond its artist page: a whole discography list and
-// the YouTube channel tabs (videos, shorts, live, releases, playlists,
-// podcasts), each paged by continuation.
 import {
   textOf, decodeTitle, findKey, pickThumb, parseLockupVideo, parseLockupPlaylist, extractContinuationToken, parseDuration,
   firstChannelId,
@@ -10,7 +7,6 @@ import {
   type CreatorItem, type ChannelTabKey,
 } from "./creators";
 
-/** An MPAD… "All" page: every album (or single), newest first as YouTube Music orders it. */
 export function parseDiscography(data: any): CreatorRelease[] {
   const grid = findKey(data?.contents, "gridRenderer");
   const out: CreatorRelease[] = [];
@@ -33,7 +29,6 @@ function badgeTexts(lvm: any): { texts: string[]; styles: string[] } {
   return { texts, styles };
 }
 
-/** A tab's video lockup, with what its badges say: live now, upcoming, members only. */
 export function tabVideo(lvm: any, channelId: string, channel: string): CreatorVideo | null {
   const v = parseLockupVideo(lvm);
   if (!v?.id) return null;
@@ -107,7 +102,6 @@ function sortsOf(header: any): TabSort[] {
   return out;
 }
 
-/** The selected tab of a channel browse: its items, its next page and its sort chips. */
 export function parseChannelTab(data: any, channelId: string): TabPage {
   const web = parseWebChannelPage(data);
   const name = web.musicArtistName || web.name;
@@ -126,7 +120,6 @@ export function parseChannelTab(data: any, channelId: string): TabPage {
   return { items: [], continuation: "", sorts: [] };
 }
 
-/** A tab's next page, or the page a sort chip reloads. */
 export function parseChannelTabContinuation(data: any, channelId: string, channel: string): TabPage {
   const items: CreatorItem[] = [];
   let continuation = "";
@@ -144,8 +137,6 @@ export function parseChannelTabContinuation(data: any, channelId: string, channe
   return { items, continuation, sorts };
 }
 
-/** A whole discography list (Albums or Singles & EPs), from the section's more link. */
-/** lang: the creator's own language (Creator.lang); the titles come from it, the kinds stay the user's. */
 export async function discography(browseId: string, params: string, who: Ident, lang = ""): Promise<CreatorRelease[]> {
   const body = { browseId, ...(params ? { params } : {}) };
   const [mine, orig] = await Promise.all([net.music(body, who),
@@ -156,7 +147,6 @@ export async function discography(browseId: string, params: string, who: Ident, 
   return list.map((r) => ({ ...r, title: title.get(r.browseId || r.playlistId) || r.title }));
 }
 
-/** One YouTube channel tab, first page. */
 export async function channelTab(id: string, tab: ChannelTabKey, who: Ident): Promise<TabPage> {
   const r = await resolveFull(id, who);
   const params = r.web?.tabs[tab];
@@ -164,7 +154,6 @@ export async function channelTab(id: string, tab: ChannelTabKey, who: Ident): Pr
   return parseChannelTab(await net.web({ browseId: r.webId, params }, who), r.webId);
 }
 
-/** The page after a tab's token, or what a sort chip's token reloads. */
 export async function channelTabMore(id: string, token: string, who: Ident): Promise<TabPage> {
   const r = await resolveFull(id, who);
   return parseChannelTabContinuation(await net.web({ continuation: token }, who), r.webId, r.creator.name);

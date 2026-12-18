@@ -4,8 +4,6 @@ import "../.."
 import "elements.js" as E
 import "reach.js" as Reach
 
-// The worn colour preset's exceptions (advanced entries): one row each, by element and key,
-// with its `when` and Remove in its ⋯. Record as exceptions makes the editor's edits entries.
 Column {
     id: adv
     objectName: "advancedEntries"
@@ -16,7 +14,6 @@ Column {
 
     readonly property var entries: (ThemeBackend.revision, ThemeBackend.dirty, ThemeBackend.wornColour,
                                     ThemeBackend.wornTransparency, ThemeBackend.advancedEntries())
-    // collapsed unless the worn preset has entries; a toggle after that
     property bool expanded: false
     property string expandedFor: ""
     property var openEntries: ({})
@@ -55,7 +52,7 @@ Column {
         } else if (segs[0] === "settings") { head = adv.settingLabel(segs[1] || ""); rest = segs.slice(2) }
         else if (segs[0] === "tints") { head = "Tints"; rest = [] }
         else { head = segs[0]; rest = segs.slice(1) }
-        return [head].concat(rest).join(" › ")
+        return [head].concat(rest).join(" " + Theme.mark("forward") + " ")
     }
     function entryPointers(e) {
         const out = []
@@ -100,7 +97,6 @@ Column {
         if (effects === true || effects === false) w.effects = effects
         ThemeBackend.setAdvancedWhen(e.index, w, e)
     }
-    // a checklist: ticking keeps it open; Remove closes it
     function entryRows(e) {
         const w = e.when || {}, ids = adv.idsOf(w), mode = w.mode === "light" || w.mode === "dark" ? String(w.mode) : ""
         const fx = typeof w.effects === "boolean" ? w.effects : null
@@ -128,7 +124,6 @@ Column {
     }
     function entryMenu(from, e) {
         const p = from.mapToItem(null, 0, from.height + 2)
-        // after a tick, the entry as it now stands
         const fresh = () => adv.entryRows(ThemeBackend.advancedEntries().find((x) => x.index === e.index) || e)
         adv.menu.openAt(adv.hostWindow, p.x, p.y, adv.entryRows(e), from)
         adv.menu.rowsOf = fresh
@@ -182,7 +177,7 @@ Column {
                     controlWidth: Theme.ctl(22)
                     PushButton {
                         anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                        width: Theme.ctl(22); height: Theme.sp(22); pad: 0; label: "×"; fontSize: 11
+                        width: Theme.ctl(22); height: Theme.sp(22); pad: 0; glyph: "close"; label: "Remove"; fontSize: 11
                         onClicked: ThemeBackend.removeAdvancedPointer(entryGroup.modelData.index, ptrRow.modelData.op,
                                                                       ptrRow.modelData.ptr, entryGroup.modelData)
                     }
@@ -190,7 +185,6 @@ Column {
             }
         }
     }
-    // under the list it records into
     ARow {
         objectName: "rowAdvancedRecord"
         label: "Record as exceptions"

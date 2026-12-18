@@ -1,8 +1,5 @@
 #version 440
 
-// Image placement shares the fill's mask, coordinate space and layer blend.
-// Fit 0 is the 800px tile with the inverse-scale convention.
-// Built twice: imagedrive.frag.qsb with DRIVE, for a picture layer that has a drive.
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 layout(binding = 1) uniform sampler2D mask;
@@ -12,27 +9,22 @@ layout(std140, binding = 0) uniform buf {
     mat4 qt_Matrix;
     float qt_Opacity;
     vec4 colourA;
-    vec4 pal0, pal1, pal2, pal3, pal4, pal5;   // a picture's drive: pal0 its shape, pal1 its value now
-    vec4 geo0;     // origin.xy, item size.xy
-    vec4 geo1;     // tile unit.xy, hasMask, aspect (h/w)
-    vec4 par;      // line height, inverse zoom, angle, speed
+    vec4 pal0, pal1, pal2, pal3, pal4, pal5;
+    vec4 geo0;
+    vec4 geo1;
+    vec4 par;
     float time;
     float palN;
-    vec4 msk;      // mask mode, band, phase, field reach
-    vec4 par2;     // fit, anchor (3x3), focus x/y (-1 follows anchor)
-    vec4 par3;     // source cuts: left, top, right, bottom
+    vec4 msk;
+    vec4 par2;
+    vec4 par3;
     vec4 rad;
-    vec4 imageGeometry; // decoded source size.xy, coordinate-space box.zw
-    vec4 par4;     // pixels (1 sharp), scale (px per source px; 0 keeps the tile unit), repeat (0 both, 1 across, 2 down), device pixel ratio
+    vec4 imageGeometry;
+    vec4 par4;
 };
 
 #ifdef DRIVE
-// pal0: effect (1 turn, 2 round, 3 across, 4 move, 5 frames, 6 cells), frame count, direction or axis
-// pal1: turn degrees; round's two ends in degrees; across share; move offset; frame; cells' share
 const int TURN = 1, ROUND = 2, ACROSS = 3, MOVE = 4, FRAMES = 5, CELLS = 6;
-// cells: a nine-slice strip of frames (empty, full, head) down; its caps at the item's ends,
-// (Theme.cellsAt maps a pointer back the same way)
-// between them as many whole cells as fit, scaled together to fill; t in the strip
 vec2 cellAt(vec2 uv, vec2 source, float box) {
     float frames = max(pal0.y, 1.0);
     float frameH = source.y / frames;
@@ -48,7 +40,6 @@ vec2 cellAt(vec2 uv, vec2 source, float box) {
     else if (x > box - caps.y) sx = source.x - (box - x) / zoom;
     else {
         float c = (x - caps.x) / cellW, i = floor(c);
-        // the head is the cell the value falls in, (i/n, (i+1)/n]: nothing lit at 0, all at 1
         float k = ceil(clamp(pal1.x, 0.0, 1.0) * n - 0.0001) - 1.0;
         sx = cuts.x + clamp(fract(c), 0.5 / cellSrc, 1.0 - 0.5 / cellSrc) * cellSrc;
         frame = i < k ? 1.0 : (i == k ? 2.0 : 0.0);
@@ -58,17 +49,14 @@ vec2 cellAt(vec2 uv, vec2 source, float box) {
     return vec2(sx / max(source.x, 1.0), (frame * frameH + sy) / max(source.y, 1.0));
 }
 int effect() { return int(pal0.x + 0.5); }
-// a frame strip runs down unless it is wider than it is tall
 bool stripDown(vec2 source) {
     int axis = int(pal0.z + 0.5);
     return axis == 2 || (axis == 0 && source.y >= source.x);
 }
-// share of `q` (0 … 1 along `size` px) up to `f`, antialiased
 float revealed(float q, float f, float size) {
     if (f >= 1.0) return 1.0;
     return f <= 0.0 ? 0.0 : clamp((f - q) * size + 0.5, 0.0, 1.0);
 }
-// clockwise from 12 o'clock, from pal1.x to pal1.y degrees about p (px from the focus)
 float arc(vec2 p) {
     float sweep = pal1.y - pal1.x;
     if (sweep >= 360.0) return 1.0;
@@ -98,16 +86,11 @@ float edgeDistance(vec2 uv) {
     return min(min(d.x, d.y), reach - 0.5);
 }
 
-// A stretched patch samples its own texels, not its neighbour's half texel.
-// Otherwise a one-pixel border bleeds several pixels into a wide centre.
 float inSlice(float pixel, float start, float end) {
     float middle = (start + end) * 0.5;
     return clamp(pixel, min(start + 0.5, middle), max(end - 0.5, middle));
 }
 
-// Clamp opposing cuts together, not independently: a tiny source or target
-// must not invert the centre or make the corners overlap. Keep one source
-// pixel for the centre even if the saved cuts exceed the picture's size.
 float sliceCoord(float p, float box, float source, vec2 cuts) {
     cuts = max(cuts, vec2(0.0));
     cuts *= min(1.0, max(source - 1.0, 0.0) / max(cuts.x + cuts.y, 0.0001));
@@ -135,7 +118,6 @@ void main() {
     int fx = effect();
     float frames = max(pal0.y, 1.0);
     bool down = stripDown(source);
-    // one frame of the strip is the picture
     if (fx == FRAMES && fit != 5) {
         source /= down ? vec2(1.0, frames) : vec2(frames, 1.0);
         aspect = source.y / max(source.x, 1.0);
@@ -146,8 +128,6 @@ void main() {
     else
 #endif
     if (fit == 5) {
-        // Only the straight edges and centre stretch. Rotation, scrolling and
-        // focal placement do not apply to a frame attached to a control.
         t = vec2(sliceCoord(uv.x * geo0.z, geo0.z, source.x, par3.xz),
                  sliceCoord(uv.y * geo0.w, geo0.w, source.y, par3.yw));
     } else {
@@ -165,22 +145,17 @@ void main() {
         vec2 anchor = vec2(mod(par2.y, 3.0), floor(par2.y / 3.0)) * 0.5;
         vec2 focus = vec2(par2.z < 0.0 ? anchor.x : par2.z, par2.w < 0.0 ? anchor.y : par2.w);
         vec2 origin = anchor * box - focus * draw;
-        // Cover never pans beyond the available picture. Contain stays inside
-        // its spare space; at larger zoom it obeys the same crop constraint.
         if (fit == 1 || fit == 2)
             origin = clamp(origin, min(vec2(0.0), box - draw), max(vec2(0.0), box - draw));
 #ifdef DRIVE
         if (fx == MOVE) origin += pal1.xy * box;
 #endif
-        // Sharp: the picture starts on a whole device pixel and each device pixel
-        // samples at its centre, so integer factors give square pixels
         if (sharp) origin = floor(origin * dpr + 0.5) / dpr;
         vec2 at = geo0.xy + uv * geo0.zw;
         if (sharp) at = (floor(at * dpr) + 0.5) / dpr;
         vec2 p = at - (origin + focus * draw);
         float turn = par.z;
 #ifdef DRIVE
-        // the shader turns the lookup, so the picture turns the other way
         if (fx == TURN) turn -= pal1.x;
         if (fx == ROUND) content = arc(p);
 #endif
@@ -195,14 +170,12 @@ void main() {
         } else content *= step(0.0, t.x) * step(t.x, 1.0) * step(0.0, t.y) * step(t.y, 1.0);
         if (sharp) t = (floor(t * source) + 0.5) / max(source, vec2(1.0));
 #ifdef DRIVE
-        // across a fitted picture, along its own edges
         if (fx == ACROSS && fit != 0) {
             int dir = int(pal0.z + 0.5);
             content *= dir == 0 ? revealed(t.x, pal1.x, draw.x) : dir == 1 ? revealed(1.0 - t.x, pal1.x, draw.x)
                      : dir == 2 ? revealed(t.y, pal1.x, draw.y) : revealed(1.0 - t.y, pal1.x, draw.y);
         }
         if (fx == FRAMES) {
-            // the frame's own texels, never its neighbour's edge
             vec2 inset = 0.5 / max(source, vec2(1.0));
             t = clamp(t, inset, 1.0 - inset);
             if (down) t.y = (pal1.x + t.y) / frames; else t.x = (pal1.x + t.x) / frames;
@@ -210,7 +183,6 @@ void main() {
 #endif
     }
 #ifdef DRIVE
-    // across a tile or a nine-slice frame: along the item
     if (fx == ACROSS && (fit == 0 || fit == 5)) {
         int dir = int(pal0.z + 0.5);
         content *= dir == 0 ? revealed(uv.x, pal1.x, geo0.z) : dir == 1 ? revealed(1.0 - uv.x, pal1.x, geo0.z)

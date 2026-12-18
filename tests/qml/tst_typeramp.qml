@@ -4,9 +4,6 @@ import "../../src/qml"
 import "../../src/qml/components"
 import "../../src/qml/components/barcells"
 
-// The type ramp: size steps move fs() literals by bucket, element steps set an
-// element's size, line, weight, tracking and case; unset, every text keeps its literal size.
-// Run: QML_IMPORT_PATH=tests/qml/stubs QT_QPA_PLATFORM=offscreen qmltestrunner -input tests/qml/tst_typeramp.qml
 // ctest: melo stubs
 Item {
     id: root
@@ -18,7 +15,6 @@ Item {
     ScrollText { id: twinHost; x: 0; y: 300; width: 200; text: "Twin"; ink: "text"; step: Theme.typeOn ? "rowTitle@13" : ""
                  font { pixelSize: Theme.fs(13, "rowTitle"); family: Theme.fontFamily } }
     Component { id: tileC; MediaTile { width: 160; title_: "Late"; meta_: "meta" } }
-    // stepped text first laid out empty, then given words: the shape of a card coming out of loading
     Component {
         id: steppedRowsC
         Item {
@@ -56,7 +52,6 @@ Item {
     TestCase {
         name: "TypeRamp"
         when: windowShown
-        // every literal fs() is called with (the census), and the computed sizes' values
         readonly property var literals: [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 22, 24, 26, 30, 44]
 
         function initTestCase() { Theme.held = true }
@@ -70,9 +65,8 @@ Item {
         function texts() {
             let block = null
             for (const c of tile.children) if (c.live !== undefined) block = c
-            return block.children[0].children   // title, meta
+            return block.children[0].children
         }
-        // the Text a SkeletonText draws through
         function inner(st) {
             for (const c of st.children) if (c.scrollX !== undefined)
                 for (const d of c.children) if (d.lineHeightMode !== undefined && d.text !== undefined) return d
@@ -145,7 +139,6 @@ Item {
             const ti = inner(texts()[0])
             compare(ti.font.weight, 600)
             compare(ti.lineHeightMode, Text.FixedHeight)
-            // drawn at 2x: 20px at the step's 10px is 40 at 20
             compare(ti.font.pixelSize, 20)
             compare(ti.lineHeight, 40)
             const em = Theme.fmCur.height / Theme.fmCur.font.pixelSize
@@ -153,7 +146,6 @@ Item {
             compare(GridUi.captionBand, Theme.sp(53) + GridUi.captionDelta)
         }
 
-        // card meta sets no weight of its own: the step's reaches it, and clears with the ramp
         function test_card_meta_takes_the_step_weight() {
             set("typeRamp", { cardMeta: { weight: 700 } })
             compare(inner(texts()[1]).font.weight, 700)
@@ -162,7 +154,6 @@ Item {
             compare(texts()[1].step, "", "an unset ramp names no step")
         }
 
-        // a size-only ramp grows the card's text, and the caption band with it
         function test_a_size_only_ramp_grows_the_caption_band() {
             compare(GridUi.captionDelta, 0)
             set("typeRamp", { caption: { size: 13 } })
@@ -176,21 +167,18 @@ Item {
             compare(GridUi.captionDelta, 0, "a ramp that leaves the card's steps alone adds nothing")
         }
 
-        // one element at two literals takes each literal's bucket
         function test_an_element_takes_its_sites_bucket() {
             set("typeRamp", { body: { tracking: 1, weight: 600 } })
             compare(Theme.step("label@12").tracking, 1, "12 is body")
             compare(Theme.step("label@11").tracking, 0, "11 is small")
             compare(Theme.fw(400, "label@12"), 600)
             compare(Theme.fw(400, "label@11"), 400)
-            // PushButton draws its label at 11, a tab at 12
             tryCompare(btnLabel().font, "letterSpacing", 0)
             const t = inkChild(tab12)
             tryCompare(t.font, "letterSpacing", 1)
             compare(t.font.weight, 600)
         }
 
-        // a styled ink draws through a twin, which takes the step's fixed line
         function test_a_twin_takes_the_steps_line() {
             set("typeRamp", { rowTitle: { line: 24 } })
             Theme.p.text = ({ colour: "#3060ff", source: "opal", params: ({ speed: 0 }) })
@@ -209,7 +197,6 @@ Item {
             }
         }
 
-        // a card built while a ramp is set takes its steps at once
         function test_a_tile_built_under_a_ramp() {
             set("typeRamp", { cardTitle: { line: 20, "case": "upper" }, cardMeta: { tracking: 1 } })
             const late = createTemporaryObject(tileC, root)
@@ -232,7 +219,6 @@ Item {
         function test_tracking_without_a_binding_loop() {
             failOnWarning(/Binding loop/)
             set("typeRamp", { cardMeta: { tracking: 1 }, label: { tracking: -0.5 } })
-            // 1px at the step's 9px, drawn at 18
             tryCompare(inner(texts()[1]).font, "letterSpacing", 2)
             tryCompare(btnLabel().font, "letterSpacing", -0.5)
             set("typeRamp", { cardMeta: { tracking: 2 } })
@@ -241,8 +227,6 @@ Item {
             tryCompare(inner(texts()[1]).font, "letterSpacing", 0)
         }
 
-        // Tracking follows the font size, not fontInfo: fontInfo changes inside Qt's own layout,
-        // and a binding on it re-lays the Text there, which crashes unpatched Qt 6.12 (positionInlineImages)
         function test_tracking_set_when_text_arrives() {
             failOnWarning(/Binding loop/)
             set("typeRamp", { cardMeta: { tracking: 2 } })
@@ -292,8 +276,6 @@ Item {
             compare(btnLabel().font.features["tnum"], undefined)
             compare(inner(texts()[0]).font.features["tnum"], undefined)
         }
-        // upper case changes only letters that have case: CJK and emoji draw as they do
-        // unchanged, through the same font fallback
         function test_upper_case_leaves_uncased_scripts() {
             const capped = createTemporaryQmlObject('import QtQuick; Text { font.pixelSize: 20; font.capitalization: Font.AllUppercase }', root)
             const plain = createTemporaryQmlObject('import QtQuick; Text { font.pixelSize: 20 }', root)
@@ -309,7 +291,6 @@ Item {
             compare(inner(texts()[0]).text, "夜の光")
             tile.title_ = "A title"
         }
-        // barTime: a time cell's size, weight and case; unset, its own
         function test_time_cells_take_the_bar_time_step() {
             const t = timesLabel(), px = t.font.pixelSize, w = t.font.weight
             set("typeRamp", ({ barTime: { size: 20, weight: 800, "case": "upper" } }))

@@ -1,21 +1,13 @@
-// Looking up a channel's other ids (its OAC and Topic id) on YouTube Music:
-// one artist page each, no cookies. A song's unknown creator, asked for when
-// its menu opens, goes first; the sweep of a list's unlinked or unnamed rows waits while
-// something plays. 5-10 s apart, 200 an hour; a refusal (429) or a bot page
-// backs off from 2 min, doubling to a day; a failure comes back after 1-2 h.
 import { net as creatorNet, parseArtistIds, parseMusicArtistPage, namesLanguage } from "./creators";
 
 export interface ArtistIds {
   header: string; subscribeId: string; topicId: string;
-  name?: string;       // the page's own title
-  lang?: string;       // the creator's own script when the page's names are in another
+  name?: string;
+  lang?: string;
 }
-/** One request: a channel, in a language when the request is the own-script re-ask. */
 export interface LinkItem { id: string; lazy: boolean; hint?: string; hl?: string }
-/** What a page asks for next: the same channel in its own language. */
 export type Found = (asked: string, ids: ArtistIds | null, item: LinkItem) => { reask?: string } | void;
 export interface LinkNet {
-  /** null when YouTube Music has no page for the id; throws when it was not reached */
   lookup: (id: string, hl?: string) => Promise<ArtistIds | null>;
   sleep: (ms: number) => Promise<void>;
   now: () => number;
@@ -39,7 +31,6 @@ export const lookupArtistIds = async (id: string, hl?: string): Promise<ArtistId
     if (status >= 400 && status < 500) return null;
     throw e;
   }
-  // a reply with neither header nor contents is a consent or bot page
   if (!data?.header && !data?.contents) throw new Refused("no page");
   const page = parseMusicArtistPage(data);
   return { ...parseArtistIds(data), name: page.name.trim(), lang: namesLanguage(page) };
@@ -56,9 +47,9 @@ const realNet: LinkNet = {
 export class LinkQueue {
   private queue: LinkItem[] = [];
   private retryAt = new Map<string, number>();
-  private asked = new Set<string>();      // lazy ids asked this session
-  private recent: number[] = [];           // request times within the hour
-  private nextAt = 0;               // the gap after the last request
+  private asked = new Set<string>();
+  private recent: number[] = [];
+  private nextAt = 0;
   private backoff = 0;
   private pausedUntil = 0;
   private playing = false;
@@ -67,7 +58,6 @@ export class LinkQueue {
 
   constructor(private found: Found, private net: LinkNet = realNet) {}
 
-  /** The rows' ids in shuffled order, behind any song's; hints: the names their lists hold. */
   sweep(ids: string[], hints: Record<string, string> = {}): Promise<void> {
     const now = this.net.now();
     const todo = ids.filter((id) => (this.retryAt.get(id) ?? 0) <= now && !this.queue.some((q) => q.id === id));
@@ -79,7 +69,6 @@ export class LinkQueue {
     return this.run();
   }
 
-  /** A song's creator, looked up once a session, ahead of the sweep. */
   learn(ids: string[]): Promise<void> {
     const fresh = ids.filter((id) => !this.asked.has(id));
     for (const id of fresh) {
@@ -93,7 +82,6 @@ export class LinkQueue {
 
   setPlaying(on: boolean): void { this.playing = on; this.poke(); }
 
-  /** @internal tests */
   get pending(): string[] { return this.queue.map((q) => q.id); }
 
   private poke(): void { const w = this.wake; this.wake = null; w?.(); }
@@ -126,7 +114,6 @@ export class LinkQueue {
         const ids = await this.net.lookup(item.id, item.hl);
         this.backoff = 0;
         const next = this.found(item.id, ids, item);
-        // the re-ask is a request like any other: it waits its gap and counts in the hour
         if (next?.reask && !item.hl) this.queue.unshift({ ...item, hl: next.reask });
       } catch (e) {
         if (e instanceof Refused) {
@@ -141,7 +128,6 @@ export class LinkQueue {
   }
 }
 
-/** The ids a page names besides the one asked: { oac, topic, artist }; {} for a plain channel. */
 export function linksOf(asked: string, p: ArtistIds | null): { oac?: string; topic?: string; artist?: string } {
   if (!p || p.header !== "immersive") return {};
   const out: { oac?: string; topic?: string; artist?: string } = {};

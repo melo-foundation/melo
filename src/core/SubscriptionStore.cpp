@@ -44,7 +44,6 @@ void SubscriptionStore::reload(bool fresh) {
 }
 
 void SubscriptionStore::applyListFailed() {
-    // a done press is not held past its list: the list there is stays the truth
     bool any = false;
     for (auto it = pending_.begin(); it != pending_.end();)
         if (it->settled) { it = pending_.erase(it); any = true; } else ++it;
@@ -52,7 +51,6 @@ void SubscriptionStore::applyListFailed() {
 }
 
 void SubscriptionStore::refreshFeed(bool force) {
-    // a forced refresh always runs; one for what is due waits for the reply to say
     if (force && !refreshing_) {
         refreshing_ = true;
         emit feedChanged();
@@ -66,7 +64,6 @@ void SubscriptionStore::refreshFeed(bool force) {
 void SubscriptionStore::applyList(const QJsonObject& o) {
     const QString was = identityKey();
     identity_ = o["identity"].toObject();
-    // another identity: no press made on the last one shows here
     if (!was.isEmpty() && identityKey() != was) pending_.clear();
     signedIn_ = o["signedIn"].toBool();
     rows_ = o["rows"].toArray();
@@ -85,7 +82,6 @@ void SubscriptionStore::applyList(const QJsonObject& o) {
     for (auto it = pending_.begin(); it != pending_.end();)
         if (it->settled) it = pending_.erase(it); else ++it;
     emit listChanged();
-    // each identity's feed is read for what is due once its list is known
     if (!rows_.isEmpty() && refreshedFor_ != identityKey()) {
         refreshedFor_ = identityKey();
         refreshFeed(false);
@@ -168,8 +164,6 @@ QStringList SubscriptionStore::idsOf(const QVariantMap& channel) {
     return out;
 }
 
-// keepUntilList: the flow is done, so the next list has it; otherwise it is undone now
-// only the press it answers: a later press on the same channel stands
 void SubscriptionStore::settle(const QVariantMap& channel, int seq, bool keepUntilList) {
     bool undone = false;
     for (const QString& id : idsOf(channel)) {
@@ -200,6 +194,5 @@ void SubscriptionStore::applyFlow(const QVariantMap& channel, bool on, const QJs
     settle(channel, seq, true);
     emit done(channel, on, r["where"].toString());
     reloadSoon_.start();
-    // a new channel's uploads now, not at the next timed refresh
     if (on) refreshFeed(false);
 }

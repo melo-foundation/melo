@@ -4,10 +4,6 @@ import "../../src/qml"
 import "../../src/qml/components"
 import "../../src/qml/components/barcells"
 
-// Words that act: an ink's `underline` effect, the chosen tab's weight,
-// separators between the tabs and chips of a strip, title-bar and page-tool
-// keys drawn as their words, and bar cells that show their word.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_textbuttons.qml
 Item {
     id: scene
     width: 900; height: 300
@@ -91,7 +87,6 @@ Item {
             return out
         }
 
-        // ---- the underline effect ----
         function test_an_ink_without_the_effect_is_not_underlined() {
             verify(!plain.font.underline)
             verify(!lined.font.underline)
@@ -109,8 +104,6 @@ Item {
             underline("textSoft@under", "#0000ee")
             verify(words().font.underline)
         }
-        // built under an underlined ink, a text starts underlined; a site's own
-        // underline stays while its ink's effect moves
         function test_a_text_built_under_an_underline_has_it() {
             underline("textSoft@under", "#0000ee")
             const t = lateC.createObject(scoped)
@@ -149,7 +142,6 @@ Item {
             compare(Theme.effectStyle(Theme.effectOf({ effect: { kind: "underline" } })), Text.Normal)
         }
 
-        // ---- tabActiveWeight ----
         function label(t) { for (const c of t.children) if (c.text === t.label && c.visible) return c; return null }
         function test_the_chosen_tab_is_medium_unless_the_theme_sets_its_weight() {
             compare(label(tab).font.weight, Theme.weightMedium)
@@ -162,7 +154,6 @@ Item {
             compare(label(tab).font.weight, 900, "clamped")
         }
 
-        // ---- separators ----
         function marks() { return all(seg, c => c.objectName === "stripSeparator") }
         function test_no_separator_builds_nothing() {
             compare(marks().length, 0)
@@ -174,8 +165,6 @@ Item {
             const tabs = sepRow.children.filter(c => c.label !== undefined)
             for (let i = 0; i < 2; ++i) {
                 compare(m[i].text, "|")
-                // midway between the neighbours' drawn words, not their boxes: a box sized for the
-                // chosen weight leaves its words air the mark would otherwise count on one side only
                 const mid = seg.mapFromItem(sepRow, (tabs[i].x + tabs[i].inkRight + tabs[i + 1].x + tabs[i + 1].inkLeft) / 2, 0).x
                 fuzzyCompare(m[i].x + m[i].width / 2, mid, 1)
             }
@@ -184,19 +173,16 @@ Item {
             seg.separator = "none"; wait(20)
             compare(marks().length, 0)
         }
-        // a relayout moves the marks; it does not build them again
         function test_a_relayout_moves_the_same_separators() {
             seg.separator = "|"; wait(20)
             const first = marks()[0], x0 = first.x
             const tabs = sepRow.children.filter(c => c.label !== undefined)
             tabs[0].width = tabs[0].implicitWidth + 40; wait(20)
             verify(marks()[0] === first, "the same mark")
-            // its words move half the 40 (centred in it), the next tab's the whole 40: the mark goes midway
             fuzzyCompare(first.x, x0 + 30, 1)
             tabs[0].width = Qt.binding(() => tabs[0].implicitWidth)
             seg.separator = "none"
         }
-        // a hidden tab takes no mark: one sits between its neighbours
         function test_a_hidden_tab_takes_no_separator() {
             seg.separator = "|"; wait(20)
             const tabs = sepRow.children.filter(c => c.label !== undefined)
@@ -230,7 +216,6 @@ Item {
             seg.separator = "none"
         }
 
-        // ---- title-bar keys as words ----
         function words(root) { return all(root, c => c.objectName === "textKey") }
         function glyphs(root) { return all(root, c => c.objectName === "titleButton" && c.visible) }
         function test_title_keys_are_glyphs_by_default() {
@@ -244,7 +229,6 @@ Item {
             verify(w.indexOf("close") >= 0 && w.indexOf("minimise") >= 0, "window keys follow titleButtons: " + w.join(","))
             compare(glyphs(title).length, 0)
         }
-        // windowButtonWords: unset, the default words; set, the theme's; maximised, the restore word
         function test_window_key_words() {
             Theme.ts.windowButtons = "text"; Theme.tsChanged(); wait(30)
             let w = words(title).map(k => k.word)
@@ -253,7 +237,6 @@ Item {
             w = words(title).map(k => k.word)
             verify(w.indexOf("[_]") >= 0 && w.indexOf("[□]") >= 0 && w.indexOf("[x]") >= 0, w.join(","))
             compare(w.indexOf("minimise"), -1)
-            // maximised, the key is restore (TitleBar picks the glyph from the window)
             const mx = all(title, c => c.a11yName !== undefined && c.glyph === "maximize")[0]
             mx.glyph = "restore"; wait(30)
             w = words(title).map(k => k.word)
@@ -295,7 +278,6 @@ Item {
             mouseRelease(k.parent, k.parent.width / 2, k.parent.height / 2)
         }
 
-        // ---- the layout toggle as words ----
         function test_text_tools_show_their_words_with_no_face() {
             compare(words(toggle).length, 0)
             Theme.ts.toolButtons = "text"; Theme.tsChanged(); wait(30)
@@ -311,9 +293,8 @@ Item {
             mouseMove(scene, 890, 290)
         }
 
-        // a page's refresh: the round glyph, or its word beside the layout words
         function test_refresh_takes_tool_words() {
-            const glyph = find(refresh, it => it.label === "↻")
+            const glyph = find(refresh, it => it.glyph === "refresh")
             verify(glyph && glyph.visible)
             compare(words(refresh).length, 0)
             Theme.ts.toolButtons = "text"; Theme.tsChanged(); wait(30)
@@ -339,7 +320,6 @@ Item {
             mouseMove(scene, 890, 290)
         }
 
-        // ---- word cells ----
         function host(type, doc, bar) {
             return { type: type, doc: Object.assign({ type: type, show: "word" }, doc || {}), bar: bar || null,
                      inkOr: (d) => d, fmt: (v) => "" }

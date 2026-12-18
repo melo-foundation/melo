@@ -17,27 +17,22 @@ namespace ThemeFormat {
 
 
 
-// format 12 and older: the surfaces Amount scaled, for folding those files
 static const char* kSurfaceRoles[] = {
     "window", "page", "chrome", "title", "player", "panel", "dialog", "menu", "card", "button", "input",
     "hover", "buttonHover", "buttonPress", "closeFace", "closeFaceHover", "selected", "cardSelected", "toast", "scrollbar", "tooltip", "skeleton", "panelHeader",
     "sliderTrack", "toggleOff", "buttonActive", "scrubberTrack",
 };
-// format 12 and older: the surfaces opacityScale left alone
 static bool legacyFloating(const QString& k) {
     for (const char* r : {"panel", "dialog", "menu", "toast", "tooltip"}) if (k == QLatin1String(r)) return true;
     return false;
 }
 
-// one number per surface role
 QJsonObject opacityJson(double content) {
     return QJsonObject{
         {"window", 1.0}, {"chrome", 1.0}, {"player", content},
         {"panel", 1.0}, {"dialog", 1.0}, {"menu", 0.75},
         {"card", content}, {"button", content}, {"hover", content}, {"selected", content},
         {"toast", 0.92}, {"scrollbar", content}, {"tooltip", 1.0},
-        // ink: its own opacity, never the master's — the window fade already
-        // handles "everything dimmer"
         {"text", 1.0}, {"textSoft", 1.0}, {"textDim", 1.0}, {"textFaint", 1.0},
         {"textOverArt", 1.0},
     };
@@ -79,8 +74,6 @@ QJsonObject normalisedBuiltIn(const QJsonObject& in, QStringList* problems) {
     return t;
 }
 
-// A preset entry's `set` in the current format: an artTone pointer sets the media filter it reads as;
-// artDark and artLight set the tint layer's ends.
 QJsonObject migratePresetSet(const QJsonObject& set) {
     QJsonObject out;
     for (auto it = set.begin(); it != set.end(); ++it) {
@@ -134,7 +127,6 @@ QJsonValue mediaFilterFromArtTone(const QString& tone, const QJsonValue& dark, c
 }
 
 QJsonObject migrateSettings(const QJsonObject& settings, const QStringList& partKeys) {
-    // artTone, artDark and artLight: the media filter's one grey or tint layer
     const QString tone = QStringLiteral("artTone"), dk = QStringLiteral("artDark"), lt = QStringLiteral("artLight");
     if (settings.contains(tone) || settings.contains(dk) || settings.contains(lt)) {
         QJsonObject out = settings;
@@ -275,7 +267,6 @@ QJsonObject builtInLayout(const QString& id) {
 }
 QStringList builtInLayoutIds() { return {"rows", "centre", "strip", "ministrip"}; }
 QString builtInLayoutName(const QString& id) {
-    // Modern Classic's two-row bar
     if (id == QLatin1String("rows")) return QStringLiteral("Modern Classic");
     if (id == QLatin1String("centre")) return QStringLiteral("Centre");
     if (id == QLatin1String("strip")) return QStringLiteral("Strip");
@@ -290,7 +281,6 @@ QString faceKey(const QJsonValue& v) {
     return isInlineValue(v) ? inlineKey(v) : QLatin1Char('~') + v.toString();
 }
 QString inlineKey(const QJsonValue& v) {
-    // compact JSON writes 100.0 as 100, so a value read back from QML keeps its key
     const QByteArray j = QJsonDocument(QJsonArray{v}).toJson(QJsonDocument::Compact);
     return QLatin1Char('~') + QString::fromLatin1(QCryptographicHash::hash(j, QCryptographicHash::Sha1).toHex().left(16));
 }
@@ -355,7 +345,6 @@ static const char* kBackingKeys[] = { "backing", "backingPad", "backingShape", "
 static const char* kRowLookKeys[] = { "role", "radius", "roleTop", "roleBottom", "roleLeft", "roleRight", "ink" };
 static QJsonArray panelRows(const QJsonArray& rows);
 
-// A run of cells sharing a `backing`: one panel, the plate its look
 static QJsonObject backingPanel(const QJsonArray& run, const QJsonObject& row) {
     const QJsonObject first = run.first().toObject(), last = run.last().toObject();
     const QString shape = first.value(QLatin1String("backingShape")).toString();
@@ -397,7 +386,6 @@ static QJsonObject backingPanel(const QJsonArray& run, const QJsonObject& row) {
 }
 
 static QJsonObject panelRow(QJsonObject row) {
-    // the cells: backing runs as panels, panels' rows read the same way
     QJsonArray cells;
     QJsonArray run;
     const auto endRun = [&] { if (!run.isEmpty()) cells << backingPanel(run, row); run = {}; };
@@ -419,7 +407,6 @@ static QJsonObject panelRow(QJsonObject row) {
         for (const char* k : kRowLookKeys) row.remove(QLatin1String(k));
         return row;
     }
-    // the row's look and ink are a panel round its cells
     QJsonObject p{{"type", "panel"}, {"flex", 1}};
     if (edge) p["h"] = "fill";
     if (row.contains("role")) p["look"] = row.value(QLatin1String("role"));
@@ -466,24 +453,20 @@ QJsonObject panelLayout(const QJsonObject& doc) {
     return out;
 }
 
-// ---- rows as stacks (docs/bar-layout.md) --------------------------------------
 static bool isEdgeRow(const QJsonObject& r) { return r.value(QLatin1String("at")).toString() == QLatin1String("bottom"); }
 static double numOf(const QJsonObject& o, const char* k, double d) {
     const QJsonValue v = o.value(QLatin1String(k));
     return v.isDouble() ? v.toDouble() : d;
 }
-// a row's own side pad (padLeft/padRight, else pad), or `fallback`
 static double ownSide(const QJsonObject& r, const char* k, double fallback, bool* has = nullptr) {
     if (has) *has = r.value(QLatin1String(k)).isDouble() || r.value(QLatin1String("pad")).isDouble();
     return numOf(r, k, numOf(r, "pad", fallback));
 }
-// a row's padTop/padBottom: a negative one is none
 static double rowPad(const QJsonObject& r, const char* k) { return std::max(0.0, numOf(r, k, 0)); }
 
 static QJsonArray stackCells(const QJsonArray& cells);
 static void stackPanelRows(QJsonObject& p);
 
-// flex is a share of the leftover, gap the space before; a negative gap is the row's
 static QJsonObject stackCell(QJsonObject c) {
     if (c.contains("flex")) {
         const double n = c.take(QLatin1String("flex")).toDouble();
@@ -507,17 +490,14 @@ static QJsonArray stackCells(const QJsonArray& cells) {
     return out;
 }
 
-// a panel as tall as its row: format 12 gave it no say in the row's height
 static bool fillsRow(const QJsonObject& c) {
     return c.value(QLatin1String("type")).toString() == QLatin1String("panel") && c.value(QLatin1String("h")) == QJsonValue("fill");
 }
-// every cell a fill panel: nothing measures, so the row is its stated height
 static bool onlyFills(const QJsonArray& cells) {
     for (const QJsonValue& v : cells) if (!fillsRow(v.toObject())) return false;
     return !cells.isEmpty();
 }
 
-// a stacked row: an across container, its height at most (exactly, when only fill panels are in it)
 static QJsonObject acrossRow(const QJsonObject& r, bool root, double levelL, double levelR) {
     const QJsonArray cells = r.value(QLatin1String("cells")).toArray();
     QJsonObject o{{"type", "panel"}, {"dir", "across"}, {"gap", numOf(r, "gap", 8)},
@@ -531,30 +511,27 @@ static QJsonObject acrossRow(const QJsonObject& r, bool root, double levelL, dou
     return o;
 }
 
-// An edge row, or a row of a full-height panel: where its line sits above the
-// level's bottom, and the band drawn there
 struct EdgeLine {
     double d = 0, top = 0, bottom = 0, h = 0;
     bool fit = false;
     double fitMax = 0;
     double padL = 0, padR = 0;
     QJsonObject row;
-    int panel = -1;     // the full-height panel it is drawn in
-    bool whole = false; // a cell as tall as the bar: the band is the bar's height
+    int panel = -1;
+    bool whole = false;
 };
 struct FullPanel {
-    QJsonObject cell;   // the panel, its rows gone
-    QJsonObject row;    // the edge row it fills
+    QJsonObject cell;
+    QJsonObject row;
     double rowL = 0, rowR = 0, padL = 0, padR = 0;
-    int group = 0;      // the panels of one row share a band
-    bool alone = true;  // the only cell of its row
+    int group = 0;
+    bool alone = true;
 };
 static EdgeLine edgeLine(const QJsonObject& r, double lift, double padL, double padR) {
     EdgeLine e;
     e.row = r; e.padL = padL; e.padR = padR;
     const double H = numOf(r, "height", 24), pT = rowPad(r, "padTop"), pB = rowPad(r, "padBottom");
     if (pT + pB < H) {
-        // as tall as its cells, up to the room its pads leave, standing on padBottom
         e.fit = true; e.fitMax = H - pT - pB;
         e.bottom = lift + pB; e.top = e.bottom + e.fitMax; e.d = (e.top + e.bottom) / 2;
     } else {
@@ -572,7 +549,6 @@ static QJsonObject bandOf(const EdgeLine& e) {
     return b;
 }
 struct Placed { double top, bottom; QJsonObject obj; };
-// one after another down, each gap what puts every band back where it was
 static QJsonArray downRun(const QList<Placed>& run) {
     QJsonArray out;
     for (int i = 0; i < run.size(); ++i) {
@@ -583,9 +559,6 @@ static QJsonArray downRun(const QList<Placed>& run) {
     return out;
 }
 
-// A level's edge rows as one group on its bottom: bands down, the highest first.
-// docH > 0 is the bar's own level, where a full-height panel's rows join and a
-// row with a cell the bar's height is a band the bar's height.
 static QJsonObject edgeGroup(const QList<QJsonObject>& rows, double levelL, double levelR, double docH) {
     QList<EdgeLine> lines;
     QList<FullPanel> panels;
@@ -593,7 +566,6 @@ static QJsonObject edgeGroup(const QList<QJsonObject>& rows, double levelL, doub
     for (const QJsonObject& r : rows) {
         const double l = ownSide(r, "padLeft", levelL), rr = ownSide(r, "padRight", levelR);
         const QJsonArray cells = r.value(QLatin1String("cells")).toArray();
-        // rule 5: every cell a fill panel whose rows are all edge rows
         bool full = docH > 0 && !cells.isEmpty();
         bool fills = false;
         for (const QJsonValue& v : cells) {
@@ -604,7 +576,6 @@ static QJsonObject edgeGroup(const QList<QJsonObject>& rows, double levelL, doub
             full = full && fillsRow(c) && edges;
             fills = fills || fillsRow(c);
         }
-        // a full-height panel that is not rule 5's: a band the bar's height
         if (!full && fills && docH > 0) {
             EdgeLine e;
             e.row = r; e.padL = l; e.padR = rr; e.whole = true;
@@ -632,27 +603,23 @@ static QJsonObject edgeGroup(const QList<QJsonObject>& rows, double levelL, doub
         ++groups;
     }
     std::stable_sort(lines.begin(), lines.end(), [](const EdgeLine& a, const EdgeLine& b) { return a.d > b.d; });
-    // a band is as tall as the nearer neighbouring line leaves it; the last reaches no lower than the bottom
-    QList<int> near;
-    for (int i = 0; i < lines.size(); ++i) if (!lines[i].whole) near << i;
-    for (int n = 0; n < near.size(); ++n) {
-        EdgeLine& e = lines[near[n]];
+    QList<int> partial;
+    for (int i = 0; i < lines.size(); ++i) if (!lines[i].whole) partial << i;
+    for (int n = 0; n < partial.size(); ++n) {
+        EdgeLine& e = lines[partial[n]];
         if (e.fit) continue;
-        double h = n == near.size() - 1 ? 2 * e.d : qInf();
-        if (n > 0 && lines[near[n - 1]].d - e.d > 0) h = std::min(h, lines[near[n - 1]].d - e.d);
-        if (n + 1 < near.size() && e.d - lines[near[n + 1]].d > 0) h = std::min(h, e.d - lines[near[n + 1]].d);
+        double h = n == partial.size() - 1 ? 2 * e.d : qInf();
+        if (n > 0 && lines[partial[n - 1]].d - e.d > 0) h = std::min(h, lines[partial[n - 1]].d - e.d);
+        if (n + 1 < partial.size() && e.d - lines[partial[n + 1]].d > 0) h = std::min(h, e.d - lines[partial[n + 1]].d);
         e.h = std::isfinite(h) ? h : 2 * e.d;
-        // whole-pixel edges: the bar's scale rounds every length, so a half would move the line
         const double twice = 2 * e.d;
         if (twice == std::floor(twice)) {
             const int odd = int(std::fmod(twice, 2.0) != 0);
             e.h = std::max<double>(2 - odd, 2 * std::floor((e.h - odd) / 2) + odd);
         }
         e.top = e.d + e.h / 2; e.bottom = e.d - e.h / 2;
-        // a line below the bottom (padTop past the row's height): its band stands on the bottom
         if (e.bottom < 0) { e.top -= e.bottom; e.d -= e.bottom; e.bottom = 0; }
     }
-    // a band inside a panel's span, with the panel row's pads, is drawn in the panel when it is its row's only one
     for (int p = 0; p < panels.size(); ++p) {
         if (!panels[p].alone) continue;
         double top = -qInf(), bottom = qInf();
@@ -672,7 +639,6 @@ static QJsonObject edgeGroup(const QList<QJsonObject>& rows, double levelL, doub
         const int g = panels[e.panel].group;
         if (done[g]) continue;
         done[g] = true;
-        // each panel's bands, and the span of the row's panels together
         QList<int> members;
         QList<QList<Placed>> ins;
         double top = -qInf(), bottom = qInf();
@@ -696,9 +662,7 @@ static QJsonObject edgeGroup(const QList<QJsonObject>& rows, double levelL, doub
             box["dir"] = "down";
             if (p.cell.contains("pad") || p.cell.contains("padTop")) box["padTop"] = 0;
             if (p.cell.contains("pad") || p.cell.contains("padBottom")) box["padBottom"] = 0;
-            // one of several: the row's span tall, its bands on their lines
             if (!p.alone) { box["justify"] = "end"; box["padBottom"] = ins[i].last().bottom - bottom; }
-            // its look still reaches the bar's top and bottom
             const double inset = numOf(p.cell, "inset", 0);
             box["insetTop"] = numOf(p.cell, "insetTop", inset) - (docH - top);
             box["insetBottom"] = numOf(p.cell, "insetBottom", inset) - bottom;
@@ -711,13 +675,11 @@ static QJsonObject edgeGroup(const QList<QJsonObject>& rows, double levelL, doub
                                {"items", boxes}};
         run << Placed{top, bottom, band};
     }
-    // top to bottom by where each band starts: a band the bar's height comes first, under the rest
     std::stable_sort(run.begin(), run.end(), [](const Placed& a, const Placed& b) { return a.top > b.top; });
     return QJsonObject{{"type", "panel"}, {"dir", "down"}, {"padBottom", run.isEmpty() ? 0 : std::max(0.0, run.last().bottom)},
                        {"items", downRun(run)}};
 }
 
-// a level's rows as items: stacked rows across, its edge rows one group on the bottom
 static QJsonArray levelItems(const QJsonArray& rows, bool root, double levelL, double levelR, double docH) {
     QJsonArray items;
     QList<QJsonObject> edges;
@@ -729,7 +691,6 @@ static QJsonArray levelItems(const QJsonArray& rows, bool root, double levelL, d
     if (edges.isEmpty()) return items;
     QJsonObject group = edgeGroup(edges, levelL, levelR, root ? docH : 0);
     if (root) {
-        // the bar's whole height, as an edge row was: its mask is the window's corners
         group["reach"] = "bottom"; group["height"] = "fill"; group["justify"] = "end";
     } else if (!items.isEmpty()) {
         items << QJsonObject{{"type", "spacer"}, {"height", "fill"}};
@@ -738,7 +699,6 @@ static QJsonArray levelItems(const QJsonArray& rows, bool root, double levelL, d
     return items;
 }
 
-// a panel's rows: one row is the panel across, several stack down
 static void stackPanelRows(QJsonObject& p) {
     const QJsonArray rows = p.take(QLatin1String("rows")).toArray();
     const QJsonValue rowGap = p.take(QLatin1String("rowGap"));
@@ -749,7 +709,6 @@ static void stackPanelRows(QJsonObject& p) {
         const double pad = numOf(p, "pad", 0);
         p["dir"] = "across";
         p["gap"] = numOf(r0, "gap", 8);
-        // a panel with a height of its own is that height, not its row's
         if (!p.contains("height"))
             p[onlyFills(r0.value(QLatin1String("cells")).toArray()) ? "height" : "maxH"] = numOf(r0, "height", 24) + numOf(p, "padTop", pad) + numOf(p, "padBottom", pad);
         const struct { const char* key; double add; } sides[] = {
@@ -767,7 +726,6 @@ static void stackPanelRows(QJsonObject& p) {
     p["items"] = levelItems(rows, false, 0, 0, 0);
 }
 
-// a document's or a variant's rows and keys as the root container
 static QJsonObject stackRoot(const QJsonObject& src, double docH) {
     const QJsonArray rows = src.value(QLatin1String("rows")).toArray();
     const double padL = numOf(src, "padLeft", numOf(src, "pad", 12)), padR = numOf(src, "padRight", numOf(src, "pad", 12));
@@ -778,7 +736,6 @@ static QJsonObject stackRoot(const QJsonObject& src, double docH) {
     const QJsonObject r0 = rows.size() == 1 ? rows[0].toObject() : QJsonObject{};
     bool rowPads = false;
     for (const char* k : {"pad", "padLeft", "padRight", "padTop", "padBottom"}) rowPads = rowPads || r0.contains(QLatin1String(k));
-    // one centred row is the bar itself
     if (rows.size() == 1 && !isEdgeRow(r0) && vcenter && vOffset == 0 && !rowPads) {
         o["dir"] = "across";
         o["gap"] = numOf(r0, "gap", 8);
@@ -794,20 +751,16 @@ static QJsonObject stackRoot(const QJsonObject& src, double docH) {
 }
 
 static const char* kRowsRootKeys[] = { "rows", "pad", "padLeft", "padRight", "rowGap", "top", "vcenter", "vOffset" };
-// the root keys a variant may differ in, and their value when it does not set one
 static const struct { const char* key; const char* none; } kStackRootKeys[] = {
     {"justify", "start"}, {"offset", nullptr}, {"padTop", nullptr} };
 
-// a child's keys as format 13 names them, at any depth
 static QJsonArray currentItems(const QJsonArray& items, QSet<QString>& ids, bool older);
-// `from` moved to `to`; dropped when the child has its own `to`
 static void fold(QJsonObject& c, const char* from, const char* to) {
     if (!c.contains(QLatin1String(from))) return;
     if (!c.contains(QLatin1String(to))) c[QLatin1String(to)] = c.value(QLatin1String(from));
     c.remove(QLatin1String(from));
 }
 static QJsonObject currentItem(QJsonObject c, QSet<QString>& ids, bool older) {
-    // an id is unique in its tree: a later copy takes <id>#<n>, the first n free from 2
     const QString id = c.value(QLatin1String("id")).toString();
     if (!id.isEmpty()) {
         QString fresh = id;
@@ -817,7 +770,6 @@ static QJsonObject currentItem(QJsonObject c, QSet<QString>& ids, bool older) {
     }
     if (c.value(QLatin1String("items")).isArray()) c[QLatin1String("items")] = currentItems(c.value(QLatin1String("items")).toArray(), ids, older);
     if (!older) return c;
-    // a leaf's box is width and height; a key's disc is discW and discH; a corner is corners
     const QString type = c.value(QLatin1String("type")).toString();
     if (type == QLatin1String("prev") || type == QLatin1String("play") || type == QLatin1String("playdisc") || type == QLatin1String("next")) {
         fold(c, "w", "discW");
@@ -841,10 +793,6 @@ static QJsonArray currentItems(const QJsonArray& items, QSet<QString>& ids, bool
     for (const QJsonValue& v : items) out << (v.isObject() ? QJsonValue(currentItem(v.toObject(), ids, older)) : v);
     return out;
 }
-// A stacked document as format 13 has it: the id and name are the file's, not
-// the document's; an id is unique in its tree. An older one also takes the
-// renames: Centre and its edits carry centreScrub; each child's keys as
-// currentItem has them
 static QJsonObject current(QJsonObject doc, bool older) {
     if (older && doc.value(QLatin1String("id")).toString() == QLatin1String("centre") && !doc.contains(QLatin1String("centreScrub")))
         doc[QLatin1String("centreScrub")] = QStringLiteral("auto");
@@ -856,7 +804,7 @@ static QJsonObject current(QJsonObject doc, bool older) {
         QJsonArray vs;
         for (const QJsonValue& v : doc.value(QLatin1String("variants")).toArray()) {
             QJsonObject o = v.toObject();
-            QSet<QString> variantIds;   // a variant is a tree of its own
+            QSet<QString> variantIds;
             if (o.value(QLatin1String("items")).isArray()) o[QLatin1String("items")] = currentItems(o.value(QLatin1String("items")).toArray(), variantIds, older);
             vs << o;
         }
@@ -868,13 +816,11 @@ static QJsonObject stacked(const QJsonObject& doc);
 QJsonObject stackLayout(const QJsonObject& doc, int format) {
     return current(stacked(doc), format < kLayoutFormat || doc.contains("rows"));
 }
-// format 12's lengths and weights; its QML read "30" as 30
 static const char* kRowsNumberKeys[] = {
     "height", "gap", "rowGap", "pad", "padLeft", "padRight", "padTop", "padBottom", "top", "vOffset", "flex", "w", "h",
     "radius", "r", "roleTop", "roleRight", "roleBottom", "roleLeft", "backingPad", "backingRadius", "backingNeck",
     "backingDrop", "backingTail", "inset", "insetTop", "insetRight", "insetBottom", "insetLeft", "maxWidth", "minWidth",
     "size", "glyph", "dy", "corners" };
-// every number written as a string, at any depth, as a number
 static QJsonObject numbersRead(QJsonObject o) {
     for (const char* k : kRowsNumberKeys) {
         const QJsonValue v = o.value(QLatin1String(k));
@@ -901,7 +847,6 @@ static QJsonObject stacked(const QJsonObject& doc) {
     for (auto it = root.begin(); it != root.end(); ++it) out[it.key()] = it.value();
     if (!d.contains("variants")) return out;
     QJsonArray vs;
-    // the document's root keys reach a variant that does not set them
     const auto rootKeys = [&root](QJsonObject& o) {
         for (const auto& k : kStackRootKeys)
             if (root.contains(QLatin1String(k.key)) && !o.contains(QLatin1String(k.key)))
@@ -910,7 +855,6 @@ static QJsonObject stacked(const QJsonObject& doc) {
     for (const QJsonValue& vv : d.value(QLatin1String("variants")).toArray()) {
         const QJsonObject v = vv.toObject();
         if (!v.contains("rows") && v.contains("items")) { QJsonObject o = v; rootKeys(o); vs << o; continue; }
-        // a variant draws with the document's pads, gaps and centring, its own rows, height and top
         QJsonObject src = d;
         src.remove(QLatin1String("variants"));
         for (const char* k : {"rows", "top"}) if (v.contains(QLatin1String(k))) src[QLatin1String(k)] = v.value(QLatin1String(k));
@@ -925,8 +869,6 @@ static QJsonObject stacked(const QJsonObject& doc) {
     return out;
 }
 
-// The parts a theme may carry, the format's list; ThemeStore's kThemeParts
-// must say the same, and tst_themekeys checks that it does
 QStringList partKinds() {
     return {"palette", "window", "type", "surfaces", "transparency", "behaviour", "size", "background", "controls", "glyphs", "player", "insets", "startup"};
 }
@@ -943,7 +885,7 @@ QStringList partsOf(const QJsonObject& theme, const QMap<QString, QStringList>& 
     for (const QString& part : partKinds()) {
         if (hasOwnPart(theme, part, keysOfPart)) { out << part; continue; }
         const QString from = ptrs[part].toString();
-        if (!from.isEmpty() && hasOwnPart(lookup(from), part, keysOfPart)) out << part;   // a pointer to a part that is there
+        if (!from.isEmpty() && hasOwnPart(lookup(from), part, keysOfPart)) out << part;
     }
     return out;
 }
@@ -966,12 +908,6 @@ QJsonObject resolvedPalette(const QJsonObject& theme, const std::function<QJsonO
 }
 
 
-// ---- SVG -> a glyph entry ------------------------------------------------
-// melo's glyphs are path data in a square viewBox, drawn either all-filled or
-// all-stroked (Glyph.qml gives every subpath the same brush). An imported SVG
-// is folded into that shape, or refused with an error naming what could not
-// be reduced.
-
 static QString num(double v) {
     return QString::number(v, 'g', 10);
 }
@@ -981,7 +917,6 @@ static void numbersIn(const QString& s, QList<double>& out, bool* ok) {
     while (it.hasNext()) out << it.next().captured(0).toDouble();
     if (out.isEmpty()) *ok = false;
 }
-// how many numbers each path command takes; -1 is not a command
 static int argCount(QChar c) {
     switch (c.toUpper().toLatin1()) {
     case 'M': case 'L': case 'T': return 2;
@@ -1008,9 +943,6 @@ static bool tokenizeD(const QString& d, QStringList& out) {
     }
     return true;
 }
-// A translate folded into the path itself. Only absolute coordinates move —
-// a relative command is already a delta — except the leading `m`, which the
-// spec says starts at the origin like `M` does.
 static QString shiftD(const QString& d, double dx, double dy, bool* ok) {
     QStringList tok;
     if (!tokenizeD(d, tok)) { *ok = false; return {}; }
@@ -1047,7 +979,6 @@ static QString shiftD(const QString& d, double dx, double dy, bool* ok) {
     return out.join(QLatin1Char(' '));
 }
 
-// the one transform shape that can be folded without a matrix
 static bool translateOf(const QString& t, double* dx, double* dy) {
     static const QRegularExpression re(
         QStringLiteral("^\\s*translate\\s*\\(\\s*([-+0-9.eE]+)(?:[\\s,]+([-+0-9.eE]+))?\\s*\\)\\s*$"));
@@ -1063,14 +994,13 @@ struct SvgFrame {
     QString fill, strokeWidth;
     double dx = 0, dy = 0;
 };
-// a presentation attribute, or the same property out of `style`
 QString styleProp(const QString& style, const QString& prop) {
     const QRegularExpression re(QStringLiteral("(?:^|;)\\s*") + prop
                                 + QStringLiteral("\\s*:\\s*([^;]+)"));
     const auto m = re.match(style);
     return m.hasMatch() ? m.captured(1).trimmed() : QString();
 }
-}  // namespace
+}
 
 QJsonObject importGlyphSvg(const QByteArray& svg) {
     auto no = [](const QString& why) {
@@ -1112,8 +1042,6 @@ QJsonObject importGlyphSvg(const QByteArray& svg) {
 
         const QString el = r.name().toString();
         if (el == QLatin1String("svg")) {
-            // A viewBox with a non-zero origin IS a translate of its content,
-            // so it folds the same way and the entry keeps a plain square box.
             QList<double> box;
             bool okBox = true;
             numbersIn(a.value(QLatin1String("viewBox")).toString(), box, &okBox);
@@ -1172,7 +1100,6 @@ QJsonObject importGlyphSvg(const QByteArray& svg) {
             const double rx = el == QLatin1String("circle") ? nums("r", 0) : nums("rx", 0);
             const double ry = el == QLatin1String("circle") ? nums("r", 0) : nums("ry", 0);
             if (rx <= 0 || ry <= 0) continue;
-            // two half arcs: one arc cannot close on its own start point
             d = QStringLiteral("M%1 %2A%3 %4 0 1 0 %5 %2A%3 %4 0 1 0 %1 %2Z")
                     .arg(num(cx - rx), num(cy), num(rx), num(ry), num(cx + rx));
         } else if (el == QLatin1String("polygon") || el == QLatin1String("polyline")) {
@@ -1189,11 +1116,9 @@ QJsonObject importGlyphSvg(const QByteArray& svg) {
             d = QStringLiteral("M%1 %2L%3 %4").arg(num(nums("x1", 0) + c.dx), num(nums("y1", 0) + c.dy),
                                                    num(nums("x2", 0) + c.dx), num(nums("y2", 0) + c.dy));
         } else {
-            continue;   // <g>, <defs>, <title>: containers and furniture
+            continue;
         }
 
-        // The first shape says how the whole glyph is painted, because
-        // Glyph.qml gives every subpath one brush. fill:none means stroked.
         if (!haveBrush) {
             fill = c.fill != QLatin1String("none");
             sw = c.strokeWidth;
@@ -1204,7 +1129,6 @@ QJsonObject importGlyphSvg(const QByteArray& svg) {
     if (r.hasError()) return no(r.errorString());
     if (!haveBox) return no(QStringLiteral("no viewBox and no width/height"));
     if (paths.isEmpty()) return no(QStringLiteral("no path, rect, circle, polygon, polyline or line"));
-    // Glyph.qml draws nine subpaths; a tenth would be dropped in silence
     if (paths.size() > 9)
         return no(QStringLiteral("%1 paths — a glyph draws at most 9").arg(paths.size()));
 
@@ -1224,4 +1148,4 @@ QJsonObject importGlyphFile(const QString& localPath, const QByteArray& bytes) {
     return QJsonObject{{"ok", true}, {"entry", entry}};
 }
 
-}  // namespace ThemeFormat
+}

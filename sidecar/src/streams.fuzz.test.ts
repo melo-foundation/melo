@@ -2,9 +2,6 @@ import { describe, it, expect } from "vitest";
 import fc from "fast-check";
 import { needsStreamRelay } from "./streams";
 
-// Property runs over the stream-URL check. The relay fetches a URL it says yes
-// to with the stream's headers (cookies included), so a yes must mean a
-// googlevideo host. FC_RUNS raises the count.
 const RUNS = Number(process.env.FC_RUNS ?? 300);
 
 const label = fc.stringMatching(/^[a-zA-Z0-9-]{1,8}$/);

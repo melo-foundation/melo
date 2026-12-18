@@ -1,10 +1,6 @@
 .pragma library
 .import "count.js" as Count
 
-// The Channel view's rows, as pure functions over what creator/sections,
-// creator/discography and creator/tab return. One flat list: headings,
-// releases, a release's tracks under it when open, videos, playlists.
-
 const MUSIC = { artist: true, topic: true, ytmArtist: true }
 function isMusic(kind) { return MUSIC[kind] === true }
 
@@ -14,19 +10,24 @@ function kindLabel(kind) {
     return "Channel"
 }
 
-// every role a row can have, so a ListModel sees one shape
 function blank() {
     return { rk: "", key: "", placeholder: false, label: "", title: "", sub: "",
              year: 0, type: "", thumbnail: "", browseId: "", playlistId: "",
              vid: "", channel: "", channelId: "", artists: "", artistIds: "",
              duration: 0, views: "", age: "", live: false, upcoming: false,
              membersOnly: false, videoCount: 0, expanded: false, owner: "", num: 0,
-             album: "", order: 0, playable: true }
+             album: "", order: 0, playable: true, shownTitle: "", shownArtist: "", shownAlbum: "" }
 }
-function row(fields) { return Object.assign(blank(), fields) }
+function row(fields, shown) {
+    const r = Object.assign(blank(), fields)
+    if (shown) {
+        r.shownTitle = shown.shownTitle || ""
+        r.shownArtist = shown.shownArtist || ""
+        r.shownAlbum = shown.shownAlbum || ""
+    }
+    return r
+}
 
-// The strip over the list: what this creator has, in the order shown.
-// sections: the YouTube Music page's section keys; tabs: the channel's tabs.
 function modesFor(kind, sections, tabs) {
     const has = (a, k) => (a || []).indexOf(k) >= 0
     const out = []
@@ -50,7 +51,6 @@ function modesFor(kind, sections, tabs) {
     return out
 }
 
-// YouTube Music's word for a release, as one of the three shown
 function releaseType(kind) {
     const k = String(kind || "")
     if (/\bEP\b/i.test(k)) return "EP"
@@ -58,8 +58,6 @@ function releaseType(kind) {
     return "Album"
 }
 
-// Albums then Singles & EPs, one row per release; order is its place in its
-// own list, which YouTube Music gives newest first
 function releaseRows(albums, singles) {
     const out = [], seen = {}
     const add = (list, fallback) => {
@@ -80,7 +78,6 @@ function releaseRows(albums, singles) {
 
 const TYPE_RANK = { Album: 0, EP: 1, Single: 2 }
 
-// sort: "newest" | "oldest" | "type"; a release without a year goes last
 function sortReleases(rows, sort) {
     const yr = (r) => r.year || 0
     const out = rows.slice()
@@ -90,14 +87,12 @@ function sortReleases(rows, sort) {
             if (t) return t
         }
         if (!yr(a) !== !yr(b)) return yr(a) ? -1 : 1
-        // inside a year the two lists cannot be interleaved by date: albums first
         if (sort === "oldest") return yr(a) - yr(b) || TYPE_RANK[b.type] - TYPE_RANK[a.type] || b.order - a.order
         return yr(b) - yr(a) || TYPE_RANK[a.type] - TYPE_RANK[b.type] || a.order - b.order
     })
     return out
 }
 
-// filter: "all" | "albums" | "singles" (Singles takes the EPs)
 function filterReleases(rows, filter) {
     if (filter === "albums") return rows.filter((r) => r.type === "Album")
     if (filter === "singles") return rows.filter((r) => r.type !== "Album")
@@ -106,8 +101,6 @@ function filterReleases(rows, filter) {
 
 const TYPE_HEAD = { Album: "Albums", EP: "EPs", Single: "Singles" }
 
-// the shown releases with a heading wherever the year (or, sorted by type,
-// the type) changes
 function releaseList(rows, sort, filter) {
     const list = sortReleases(filterReleases(rows, filter), sort)
     const out = []
@@ -120,11 +113,8 @@ function releaseList(rows, sort, filter) {
     return out
 }
 
-// ---- uploads ----
-
 const UNIT_DAYS = { second: 1 / 86400, minute: 1 / 1440, hour: 1 / 24, day: 1, week: 7, month: 30.44, year: 365.25 }
 
-// "3 weeks ago", "Streamed 2 months ago" -> { n, unit }, or null
 function ageParts(age) {
     const m = /(\d+)\s+(second|minute|hour|day|week|month|year)s?\s+ago/i.exec(String(age || ""))
     return m ? { n: parseInt(m[1], 10), unit: m[2].toLowerCase() } : null
@@ -133,8 +123,6 @@ function ageParts(age) {
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July",
                 "August", "September", "October", "November", "December"]
 
-// The heading an upload goes under: its month, or its year once YouTube only
-// says years. now: ms. "" when the age says nothing.
 function monthOf(age, now) {
     const p = ageParts(age)
     if (!p) return ""
@@ -148,7 +136,6 @@ function monthOf(age, now) {
     return MONTHS[t.getMonth()] + " " + t.getFullYear()
 }
 
-// one creator/tab item as a row; members-only and upcoming items show but do not play
 function itemRow(it) {
     if (!it) return null
     if (it.type === "track" && it.track) {
@@ -160,7 +147,7 @@ function itemRow(it) {
                      membersOnly: t.membersOnly === true,
                      artists: Array.isArray(t.artists) ? t.artists.join("\n") : "",
                      artistIds: Array.isArray(t.artistIds) ? t.artistIds.join("\n") : "",
-                     playable: t.upcoming !== true && t.membersOnly !== true })
+                     playable: t.upcoming !== true && t.membersOnly !== true }, t)
     }
     if (it.type === "playlist" && it.playlist) {
         const p = it.playlist
@@ -184,8 +171,6 @@ function itemRows(items) {
     return out
 }
 
-// uploads under month headings; rows with no age (playlists) get none.
-// last: the heading the list already ends on, so a next page continues it
 function withMonths(rows, now, last) {
     const out = []
     let h = last || ""
@@ -197,9 +182,6 @@ function withMonths(rows, now, last) {
     return out
 }
 
-// ---- tracks ----
-
-// skeleton rows an opening release shows until its tracks land
 function guessTracks(type) { return type === "Single" ? 1 : type === "EP" ? 5 : 10 }
 
 function trackRows(owner, tracks) {
@@ -208,7 +190,7 @@ function trackRows(owner, tracks) {
         channel: t.channel || "", channelId: t.channelId || "", duration: t.duration || 0,
         thumbnail: t.thumbnail || "", album: t.album || "",
         artists: Array.isArray(t.artists) ? t.artists.join("\n") : "",
-        artistIds: Array.isArray(t.artistIds) ? t.artistIds.join("\n") : "" }))
+        artistIds: Array.isArray(t.artistIds) ? t.artistIds.join("\n") : "" }, t))
 }
 
 function skeletonTracks(owner, n) {
@@ -217,9 +199,6 @@ function skeletonTracks(owner, n) {
     return out
 }
 
-// the track a row plays, ids carried as the player and the menus expect
-// an open release is followed by its tracks, or skeletons until they land.
-// open: { key: true }; tracks: { key: [track] }
 function withTracks(list, open, tracks) {
     const out = []
     for (const r of list) {
@@ -239,6 +218,7 @@ function trackOf(m) {
     const names = m.artists ? String(m.artists).split("\n") : []
     if (ids.length && ids.length === names.length) { t.artistIds = ids; t.artists = names }
     if (m.album) t.album = m.album
+    for (const k of ["shownTitle", "shownArtist", "shownAlbum"]) if (m[k]) t[k] = m[k]
     return t
 }
 
@@ -250,13 +230,11 @@ function fmtDur(s) {
     return (h ? h + ":" : "") + mm + ":" + (r < 10 ? "0" : "") + r
 }
 
-// a release row's second line: type and year, or a playlist's count
 function releaseMeta(m) {
     if (m.type === "Playlist") return m.videoCount > 0 ? Count.of(m.videoCount, "video") : "Playlist"
     return m.year ? m.type + " · " + m.year : m.type
 }
 
-// a video row's second line
 function videoMeta(m) {
     const parts = []
     if (m.live) parts.push("Live")
@@ -267,7 +245,6 @@ function videoMeta(m) {
     return parts.join(" · ")
 }
 
-// Fisher–Yates, for Shuffle
 function shuffled(list) {
     const a = list.slice()
     for (let i = a.length - 1; i > 0; i--) {
@@ -277,9 +254,6 @@ function shuffled(list) {
     return a
 }
 
-// Write `rows` into a ListModel in place: rows that keep their place keep
-// their delegate (a skeleton morphs, an open release keeps its tracks drawn),
-// the rest are set, appended or trimmed once at the end.
 function applyRows(model, rows) {
     for (let i = 0; i < rows.length; i++) {
         if (i < model.count) {

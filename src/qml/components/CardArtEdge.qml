@@ -1,7 +1,6 @@
 import QtQuick
 import ".."
 
-// A card picture's frame: cardArt::edge, 1px, over the picture
 Surface {
     objectName: "cardArtEdge"
     readonly property var tile: parent

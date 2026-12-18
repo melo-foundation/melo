@@ -1,0 +1,27 @@
+{
+ "resource": "https://www.youtube.com/watch?v=F5V5fxKVLXo",
+ "id": "8490d658-70e5-4b49-b5d8-12f352c1e43c",
+ "relations": [
+  {
+   "target-credit": "",
+   "type": "free streaming",
+   "target-type": "recording",
+   "type-id": "7e41ef12-a124-4324-afdb-fdbae687a89c",
+   "source-credit": "",
+   "attribute-ids": {},
+   "direction": "backward",
+   "attribute-values": {},
+   "end": null,
+   "begin": null,
+   "recording": {
+    "id": "6914d6c5-0231-4ebe-9e08-e2f07196b720",
+    "length": 207000,
+    "title": "人生マタタビ",
+    "disambiguation": "",
+    "video": false
+   },
+   "ended": false,
+   "attributes": []
+  }
+ ]
+}

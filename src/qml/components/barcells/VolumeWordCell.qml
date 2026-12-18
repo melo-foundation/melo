@@ -2,14 +2,9 @@ import QtQuick
 import ".."
 import "../.."
 
-// The volume as its word and number, "vol 72" (`"show": "word"`). A drag moves it a hundredth
-// per 2 control px, up louder (Theme.wordDrag "horizontal": right louder), as a DAW's number
-// field; a click mutes and gives the level back, the arrow keys step it by 5; the bar's wheel
-// moves it as anywhere on the bar.
 Item {
     id: root
     required property var host
-    // the level a click gives back after a mute
     property real before: 0
     readonly property int level: Math.round(PlayerState.volume * 100)
     function set(v) { Player.setVolume(Math.max(0, Math.min(1, v))) }
@@ -17,7 +12,6 @@ Item {
         if (PlayerState.volume > 0) { before = PlayerState.volume; set(0) }
         else set(before > 0 ? before : 0.5)
     }
-    // as wide as "vol 100", so the cells beside it hold still while it changes
     implicitWidth: Math.max(key.implicitWidth, widest.implicitWidth)
     implicitHeight: key.implicitHeight
     TextKey {
@@ -55,7 +49,6 @@ Item {
         hoverEnabled: true
         readonly property bool across: Theme.wordDragAcross
         cursorShape: across ? Qt.SizeHorCursor : Qt.SizeVerCursor
-        // a press that travels 3 px is a drag, else a click
         property point p0
         property real v0: 0
         property bool moved: false

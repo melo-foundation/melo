@@ -3,9 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/views"
 
-// An open YouTube playlist of the account's: a row's X takes it out on YouTube
-// at once and puts it back where it was if YouTube refuses; a track added
-// elsewhere shows at the end.
 Item {
     id: rootItem
     width: 500; height: 700
@@ -74,7 +71,6 @@ Item {
             compare(ids(), ["aaaaaaaaaaa"])
             rootItem.calls[0].cb({ ok: true, result: { ok: true } })
             compare(ids(), ["aaaaaaaaaaa", "ddddddddddd"])
-            // another list's add shows nowhere here
             AccountPlaylists.edit({ action: "add", playlistId: "WL", videoId: "eeeeeeeeeee", track: track("eeeeeeeeeee") })
             rootItem.calls[1].cb({ ok: true, result: { ok: true } })
             compare(ids().length, 2)
@@ -95,7 +91,6 @@ Item {
             compare(rootItem.calls[1].method, "library/copyPlaylist")
             compare(rootItem.calls[1].params.title, "Road Trip")
             compare(rootItem.calls[1].params.tracks.map((t) => t.id), ["aaaaaaaaaaa", "bbbbbbbbbbb"])
-            // the YouTube playlist is still the one shown, with nothing of melo's tied to it
             compare(pv.removalMode, "youtube")
         }
 

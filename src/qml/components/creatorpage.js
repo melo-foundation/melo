@@ -1,15 +1,8 @@
 .pragma library
+.import "names.js" as Names
 .import "count.js" as Count
 
-// The Channel view's model: what creator/sections and creator/tab answer,
-// turned into a header, a list of sections and flat display rows. Pure, so
-// each kind of creator is testable without a sidecar (tst_creatorpage.qml).
-//
-// Artists (artist, topic, ytmArtist) show YouTube Music's shelves in its order;
-// a plain channel shows its YouTube tabs; a podcast shows what its page holds.
-
 const ARTIST_KINDS = { artist: true, topic: true, ytmArtist: true }
-// shelves that are lists of songs or episodes, not cards
 const ROW_SECTIONS = { topSongs: true, episodes: true }
 
 function isArtist(kind) { return ARTIST_KINDS[kind] === true }
@@ -21,7 +14,6 @@ function kindLabel(kind) {
     return ""
 }
 
-// "Artist · 4.67M subscribers · 34.3M monthly audience"
 function header(c) {
     if (!c) return { name: "", meta: "", avatar: "", banner: "", handle: "", description: "",
                      views: "", videos: "", verified: false, oac: false, kind: "" }
@@ -33,41 +25,30 @@ function header(c) {
              kind: c.kind || "" }
 }
 
-// "4,283,057,801 views · 352 videos · Joined Dec 27, 2005 · United Kingdom":
-// the About panel's, else what the page itself said
 function stats(hdr, about) {
     const a = about || {}
     return joinDot([a.views || hdr.views || "", a.videos || hdr.videos || "", a.joined || "", a.country || ""])
 }
 
-// the longer of the two descriptions: YouTube Music's bio or the channel's About
 function description(hdr, about) {
     const a = (about && about.description) || "", h = hdr.description || ""
     return a.length > h.length ? a : h
 }
 
-// a link as the browser takes it
 function linkUrl(url) {
     const u = String(url || "")
     return /^[a-z]+:\/\//i.test(u) ? u : "https://" + u
 }
 
-// ---- links ----
-
-// The channel on YouTube: its @handle when known, else its UC… id.
-// c: a creator (id, handle) or a card's ref ({ id })
 function channelUrl(c) {
     if (!c || !c.id) return ""
     const h = c.handle || ""
     return /^@[\w.\-]+$/.test(h) ? "https://www.youtube.com/" + h : "https://www.youtube.com/channel/" + c.id
 }
-// the YouTube Music artist page, for an artist; "" otherwise
 function musicUrl(c) {
     if (!c || !c.id || !isArtist(c.kind)) return ""
     return "https://music.youtube.com/channel/" + ((c.ids && c.ids.artist) || c.id)
 }
-// Copy link, Copy YouTube Music link (an artist), Open in browser.
-// copy(text) and open(url) are the window's clipboard and browser.
 function linkActs(c, copy, open) {
     const url = channelUrl(c)
     if (!url) return []
@@ -78,7 +59,6 @@ function linkActs(c, copy, open) {
     return acts
 }
 
-// the subscribe target and every id it is known by, for Subscriptions
 function channelRef(c) {
     if (!c) return null
     const ids = []
@@ -86,11 +66,8 @@ function channelRef(c) {
     return { id: c.id, name: c.name || "", avatar: c.avatar || "", kind: c.kind || "", ids: c.ids || {}, otherIds: ids }
 }
 
-// ---- items ----
-
 function joinDot(parts) { return parts.filter((s) => s && String(s).length).join(" · ") }
 
-// a track as the player and the menus take it
 function trackOf(t) {
     const out = { id: t.id, title: t.title || "", channel: t.channel || "", duration: t.duration || 0,
                   thumbnail: t.thumbnail || "" }
@@ -98,19 +75,16 @@ function trackOf(t) {
     if (t.artists && t.artistIds && t.artists.length === t.artistIds.length) {
         out.artists = t.artists.slice(); out.artistIds = t.artistIds.slice()
     }
-    for (const k of ["album", "albumId", "views", "age"]) if (t[k]) out[k] = t[k]
+    for (const k of ["album", "albumId", "views", "age", "shownTitle", "shownArtist", "shownAlbum"]) if (t[k]) out[k] = t[k]
     return out
 }
 
-// a track's artists as links: [{ name, id }], ids only when YouTube Music gave one per name
 function artistsOf(t) {
     const names = t.artists || []
     const ids = t.artistIds && t.artistIds.length === names.length ? t.artistIds : []
     return names.map((n, i) => ({ name: n, id: ids[i] || "" }))
 }
 
-// Durations and albums from the top songs' playlist onto the page's rows,
-// which YouTube Music sends without them
 function withDetails(items, tracks) {
     const by = {}
     for (const t of tracks || []) if (t && t.id) by[t.id] = t
@@ -126,8 +100,6 @@ function withDetails(items, tracks) {
     })
 }
 
-// The page's songs filled from the full list (creator/topSongs' items, as itemsOf
-// gives them): their durations, then the songs past them, up to `limit`
 function withMoreSongs(items, more, limit) {
     const out = withDetails(items, (more || []).map((i) => i.track))
     const have = {}
@@ -139,18 +111,17 @@ function withMoreSongs(items, more, limit) {
     return out
 }
 
-// One creator/sections or creator/tab item, as the view uses it.
-// owner: the creator's name, which an album page shows as its artist.
 function itemOf(it, owner) {
     if (!it) return null
     if (it.type === "track") {
         const t = it.track
-        if (t.short || t.membersOnly || t.upcoming) return null   // nothing melo can play
-        const by = t.artists && t.artists.length ? t.artists.join(", ") : (t.channel || "")
-        return { type: "track", title: t.title || "", thumbnail: t.thumbnail || "", duration: t.duration || 0,
-                 sub: joinDot([by, t.album || ""]), cardSub: joinDot([t.views || "", t.age || ""]) || by,
+        if (t.short || t.membersOnly || t.upcoming) return null
+        const by = t.shownArtist || (t.artists && t.artists.length ? t.artists.join(", ") : (t.channel || ""))
+        const album = Names.album(t)
+        return { type: "track", title: Names.title(t), thumbnail: t.thumbnail || "", duration: t.duration || 0,
+                 sub: joinDot([by, album]), cardSub: joinDot([t.views || "", t.age || ""]) || by,
                  value: t.views || "", track: trackOf(t), live: t.live === true,
-                 artists: artistsOf(t), byline: by, album: t.album || "", plays: t.views || "",
+                 artists: artistsOf(t), byline: by, album: album, plays: t.views || "",
                  age: t.age || "", explicit: t.explicit === true }
     }
     if (it.type === "release") {
@@ -186,8 +157,6 @@ function itemsOf(list, owner) {
     return out
 }
 
-// The flat row a ListModel holds: the same roles for every kind, placeholder
-// or not, so rows can be set in place and the skeletons morph.
 function rowOf(item, idx) {
     if (!item || item.placeholder) return { placeholder: true, type: "", title: "", sub: "", cardSub: "",
                                             value: "", thumbnail: "", duration: 0, round: false, idx: idx }
@@ -202,8 +171,27 @@ function placeholders(n) {
     return out
 }
 
-// Fill a ListModel in place: rows that exist are set, the rest appended, and
-// what is left over removed. Delegates survive, so a placeholder morphs.
+function showIn(sections, change, owner) {
+    const out = []
+    if (!change || !change.id) return out
+    for (const sec of sections || []) {
+        const items = sec.items || []
+        for (let i = 0; i < items.length; i++) {
+            const it = items[i]
+            if (!it || it.type !== "track" || !it.track || it.track.id !== change.id || (it.shownLate === true && !change.again)) continue
+            const t = Object.assign({}, it.track, change.again
+                ? { shownTitle: change.shownTitle || "", shownArtist: change.shownArtist || "" }
+                : { shownTitle: change.shownTitle || it.track.shownTitle || "", shownArtist: change.shownArtist || it.track.shownArtist || "" })
+            const item = itemOf({ type: "track", track: t }, owner)
+            if (!item) continue
+            item.shownLate = true
+            items[i] = item
+            out.push({ section: sec, at: i, item: item })
+        }
+    }
+    return out
+}
+
 function applyRows(model, items, from) {
     const start = from || 0
     for (let i = 0; i < items.length; i++) {
@@ -214,10 +202,6 @@ function applyRows(model, items, from) {
     while (model.count > start + items.length) model.remove(model.count - 1)
 }
 
-// ---- sections ----
-
-// What a section's More opens: a playlist (top songs, videos), a whole
-// discography (albums, singles) or a channel tab.
 function moreOf(sec, creator) {
     const m = sec.more
     const tabs = (creator && creator.tabs) || []
@@ -230,7 +214,6 @@ function moreOf(sec, creator) {
     return null
 }
 
-// YouTube Music's shelves, in its order
 function artistSections(creator, sections) {
     const owner = creator ? creator.name : ""
     const out = []
@@ -243,8 +226,6 @@ function artistSections(creator, sections) {
     return out
 }
 
-// A channel's tabs, each a section still to load. Popular is the Videos
-// tab under its second sort.
 function channelPlan(creator) {
     const tabs = (creator && creator.tabs) || []
     const plan = []
@@ -261,15 +242,12 @@ function channelPlan(creator) {
                               more: { kind: "tab", tab: p.tab, sort: p.sort, title: p.title } }))
 }
 
-// The token that reloads a tab under a sort, or "" when it has none
 function sortToken(page, sort) {
     if (!sort || !page || !page.sorts) return ""
     const s = page.sorts.find((x) => /popular/i.test(x.label)) || (page.sorts.length > 1 ? page.sorts[1] : null)
     return s && !s.selected ? s.token : ""
 }
 
-// The page: { kind, header, sections, tabs }. tabs lists the sections that
-// still wait on a creator/tab call.
 function pageFor(creator, sections) {
     const kind = creator ? creator.kind : ""
     let secs
@@ -282,12 +260,10 @@ function pageFor(creator, sections) {
              tabs: secs.filter((s) => s.loading).map((s) => s.key) }
 }
 
-// The section's tracks, for Play and for a click that plays from a row
 function tracksOf(items) {
-    return (items || []).filter((i) => i && i.type === "track" && !i.live).map((i) => i.track)
+    return (items || []).filter((i) => i && i.type === "track" && !i.live).map((i) => Names.playerTrack(i.track))
 }
 
-// what Play and Shuffle take: top songs, else the first section with tracks
 function playable(sections) {
     const top = (sections || []).find((s) => s.key === "topSongs")
     if (top && tracksOf(top.items).length) return tracksOf(top.items)
@@ -295,7 +271,90 @@ function playable(sections) {
     return []
 }
 
-// The page before anything has loaded: a row shelf and card shelves
+function librarySection(tracks, owner) {
+    const items = itemsOf((tracks || []).map((t) => ({ type: "track", track: t })), owner)
+    if (!items.length) return null
+    return { key: "library", title: "In your library", layout: "rows", items: items,
+             more: items.length > songsFor(false) ? { kind: "items", title: "In your library" } : null, loading: false }
+}
+
+function libraryAlbumSection(albums) {
+    const items = (albums || []).filter((a) => a && a.album).map((a) => ({
+        type: "lalbum", title: a.album, thumbnail: a.thumbnail || "", duration: 0, sub: "", value: "",
+        cardSub: Count.of(a.count || 0, "song"), album: a.album }))
+    if (!items.length) return null
+    return { key: "libraryAlbums", title: "", layout: "cards", items: items, more: null, loading: false }
+}
+
+function sourceKey(owner, n) { return "src~" + owner + "~" + n }
+function isSourceKey(key, owner) { return String(key).indexOf(owner === undefined ? "src~" : "src~" + owner + "~") === 0 }
+
+function sourceItemOf(x, kind, source, owner) {
+    if (kind === "songs") return itemOf({ type: "track", track: x }, owner)
+    if (kind === "albums") {
+        const year = x.year ? String(x.year) : ""
+        return { type: "palbum", title: x.title || "", thumbnail: x.thumbnail || "", duration: 0, sub: year,
+                 cardSub: year || "Album", value: "", source: source, albumId: x.id }
+    }
+    if (kind === "artists")
+        return { type: "creator", title: x.title || "", thumbnail: x.thumbnail || "", duration: 0, sub: "", cardSub: "",
+                 value: "", ref: { artist: true, id: "", owner: "artist:" + source + ":" + x.id, name: x.title || "" } }
+    return null
+}
+
+function slotSkeleton(slot, cols) {
+    const n = Math.max(1, cols || 4)
+    return [
+        { key: sourceKey(slot.owner, 0), title: "", layout: "rows", items: placeholders(5), more: null, loading: true,
+          sourceName: slot.sourceName, sourceHead: true },
+        { key: sourceKey(slot.owner, 1), title: "", layout: "cards", items: placeholders(n), more: null, loading: true,
+          sourceName: slot.sourceName, sourceHead: false },
+    ]
+}
+
+function slotSections(slot, answer) {
+    if (!answer || answer.ok === false)
+        return [{ key: sourceKey(slot.owner, 0), title: "", layout: "error", items: [], more: null, loading: false,
+                  sourceName: slot.sourceName, sourceHead: true, error: (answer && answer.error) || "No answer from " + slot.sourceName + ".",
+                  owner: slot.owner }]
+    const out = []
+    for (const sec of answer.sections || []) {
+        const items = []
+        for (const x of sec.items || []) { const it = sourceItemOf(x, sec.kind, slot.source, answer.name || ""); if (it) items.push(it) }
+        if (!items.length) continue
+        out.push({ key: sourceKey(slot.owner, out.length), title: sec.title || "", layout: sec.kind === "songs" ? "rows" : "cards",
+                   items: items, more: { kind: "items", title: sec.title || "" }, loading: false,
+                   sourceName: slot.sourceName, sourceHead: out.length === 0, people: sec.kind === "artists" })
+    }
+    return out
+}
+
+function isOfferKey(key) { return String(key).indexOf("offer~") === 0 }
+function offerSections(offers) {
+    return (offers || []).map((o) => ({ key: "offer~" + o.owner, title: "", layout: "offer", items: [], more: null, loading: false,
+                                        owner: o.owner, offer: o.name + " · " + o.sourceName }))
+}
+function isLibraryKey(key) { return key === "library" || key === "libraryAlbums" || isOfferKey(key) }
+
+function withPart(sections, part, owner, next) {
+    const all = sections || []
+    const lib = part === "library" ? next : all.filter((s) => isLibraryKey(s.key))
+    const yt = part === "youtube" ? next : all.filter((s) => !isLibraryKey(s.key) && !isSourceKey(s.key))
+    let src = all.filter((s) => isSourceKey(s.key))
+    if (part === "source") {
+        const at = src.findIndex((s) => isSourceKey(s.key, owner))
+        const rest = src.filter((s) => !isSourceKey(s.key, owner))
+        src = at < 0 ? rest.concat(next) : rest.slice(0, at).concat(next, rest.slice(at))
+    }
+    return lib.concat(yt, src)
+}
+
+function hasMore(section, cols, layout, wide) {
+    if (!section.more) return false
+    if (section.more.kind !== "items") return true
+    return section.items.length > shownCount(section, cols, layout, wide)
+}
+
 function skeletonSections(cols) {
     const n = Math.max(1, cols || 4)
     return [
@@ -305,10 +364,7 @@ function skeletonSections(cols) {
     ]
 }
 
-// what a shelf shows on the page when More has the rest: five songs, a row
-// of cards in the grid, six rows in the list, eight compact ones
 function rowsFor(layout) { return layout === "compact" ? 8 : 6 }
-// songs: five, ten when the page is wide enough for two columns of them
 function songsFor(wide) { return wide ? 10 : 5 }
 function shownCount(section, cols, layout, wide) {
     const n = section.items.length
@@ -317,7 +373,6 @@ function shownCount(section, cols, layout, wide) {
     if (layout === "list" || layout === "compact") return Math.min(n, rowsFor(layout))
     return Math.min(n, Math.max(1, cols))
 }
-// the skeletons a shelf shows while it loads, as many as it will show
 function placeholderCount(section, cols, layout, wide) {
     if (section.layout === "rows") return songsFor(wide)
     if (layout === "list" || layout === "compact") return rowsFor(layout)

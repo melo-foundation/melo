@@ -1,12 +1,6 @@
 import QtQuick
 import ".."
 
-// The effect of one ink, edited with the result in view: sample words in that
-// ink, the kind, the levers and the colour.
-// openFor(key, commit, preview, pickColour): commit(patch) on OK or a click off
-// the picker, preview(patch) on every change, pickColour(entry, cb, live) hands
-// the colour to the colour picker. Escape cancels: the preview goes back to the
-// original and nothing is committed.
 Item {
     id: ep
     readonly property string themeScope: "effect"
@@ -17,12 +11,11 @@ Item {
 
     property string inkKey: ""
     property var original: null
-    property var eff: null           // the working effect, a plain object
+    property var eff: null
     property var commitCb: null
     property var previewCb: null
     property var pickColour: null
     readonly property var kinds: Theme.effectKinds
-    // an underline has no levers
     readonly property bool on: eff !== null && eff.kind !== "off" && eff.kind !== "underline"
 
     function openFor(key, commit, preview, colourPicker) {
@@ -33,9 +26,6 @@ Item {
         visible = true
     }
     function patch(p) {
-        // Skip a value already held, or a slider echoing its value loops through eff and
-        // the levers. Colours compare by content and are copied: the colour picker hands
-        // back the one entry it edits in place, so `!==` would skip the preview.
         const same = (a, b) => (a !== null && typeof a === "object") || (b !== null && typeof b === "object")
                                ? JSON.stringify(a) === JSON.stringify(b) : a === b
         let changed = false
@@ -53,7 +43,6 @@ Item {
     Rectangle {
         anchors.fill: parent
         objectName: "scrim"; color: Theme.scrim
-        // clicking off the picker keeps what it shows; only Escape puts it back
         MouseArea { anchors.fill: parent; onClicked: ep.accept() }
     }
     Surface {
@@ -79,10 +68,6 @@ Item {
                 width: parent.width
                 spacing: Theme.gap(8)
 
-                // ---- the words, with the effect on them ----
-                // The ground is a sibling of the words, not their parent: an adaptive effect
-                // colour reads it as a texture, and a source containing its own reader resolves
-                // as empty, drawing an adaptive halo as a flat colour.
                 Item {
                     readonly property string themeScope: "effect.sample"
                     readonly property string themeLabel: "Sample"
@@ -116,7 +101,6 @@ Item {
                     }
                 }
 
-                // ---- kind ----
                 ChoiceStrip {
                     width: parent.width
                     fill: true
@@ -129,7 +113,6 @@ Item {
                     onPicked: (choice) => ep.patch({ kind: choice })
                 }
 
-                // ---- levers ----
                 Column {
                     width: parent.width
                     spacing: Theme.gap(4)
@@ -185,7 +168,6 @@ Item {
                     Lever { label: "opacity"; prop: "opacity"; from: 0; to: 1; step: 0.05 }
                 }
 
-                // ---- colour, and OK ----
                 Row {
                     readonly property string themeScope: "effect.colour"
                     readonly property string themeLabel: "Colour"

@@ -1,7 +1,6 @@
 import QtQuick
 import ".."
 
-// A card's plain-colour edge over its picture: the host's `edge` key as a bare ring
 Rectangle {
     objectName: "cardEdge"
     readonly property var host: parent

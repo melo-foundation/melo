@@ -2,8 +2,6 @@ import QtQuick
 import QtTest
 import "../../src/qml"
 
-// The account's playlists are asked for only while signed in, and a reply for
-// an identity no longer in use, or older than the one shown, is dropped.
 TestCase {
     id: rootTest
     name: "AccountPlaylistsStore"
@@ -40,7 +38,6 @@ TestCase {
         compare(AccountPlaylists.playlists.map((p) => p.playlistId), ["LM", "PLa"])
         calls[1].cb(list("browser:firefox", 2, ["LM", "PLa", "PLb"]))
         compare(AccountPlaylists.playlists.length, 3)
-        // signing out drops them at once
         AccountPlaylists.signedIn = false
         compare(AccountPlaylists.playlists.length, 0)
     }
@@ -63,8 +60,6 @@ TestCase {
         compare(AccountPlaylists.playlists.length, 0)
     }
 
-    // ---- edits ----
-
     function signedInWith(ids) {
         AccountPlaylists.activeKey = "browser:firefox"
         AccountPlaylists.signedIn = true
@@ -80,7 +75,6 @@ TestCase {
         compare(AccountPlaylists.playlists[1].title, "Night")
         compare(calls.length, 1)
         compare(calls[0].method, "account/edit")
-        // the track object stays home; only the request's fields go
         compare(calls[0].params, { action: "rename", playlistId: "PLown", title: "Night" })
         calls[0].cb({ ok: true, result: { ok: true } })
         compare(AccountPlaylists.playlists[1].title, "Night")
@@ -124,7 +118,6 @@ TestCase {
         calls[0].cb({ ok: true, result: { ok: true, playlistId: "PLnew", added: 2 } })
         compare(copiedSpy.count, 1)
         compare([copiedSpy.signalArguments[0][0], copiedSpy.signalArguments[0][1], copiedSpy.signalArguments[0][2]], ["Mix", "youtube", 1])
-        // a card of its own; melo's playlist is left as it was
         compare(calls.length, 1)
         compare(AccountPlaylists.playlists.map((p) => p.playlistId), ["WL", "PLnew"])
     }
@@ -146,8 +139,6 @@ TestCase {
         compare(failedSpy.count, 1)
     }
 
-    // ---- copies into melo ----
-
     property var downloads: []
     property var held: []
     readonly property var fakeLib: ({
@@ -167,11 +158,9 @@ TestCase {
         calls[0].cb({ ok: true, result: { ok: true, playlistId: "local-x" } })
         compare(downloads, [["aaaaaaaaaaa", "bbbbbbbbbbb"]])
         compare([copiedSpy.signalArguments[0][0], copiedSpy.signalArguments[0][1]], ["Road Trip", "melo"])
-        // without Download nothing downloads
         AccountPlaylists.copyToMelo("Road Trip", ts, false)
         calls[1].cb({ ok: true, result: { ok: true, playlistId: "local-y" } })
         compare(downloads.length, 1)
-        // nothing to copy: nothing sent
         AccountPlaylists.copyToMelo("E", [], false)
         compare(calls.length, 2)
     }
@@ -199,7 +188,6 @@ TestCase {
         AccountPlaylists.library = fakeLib
         AccountPlaylists.rehome()
         compare(calls.map((c) => c.method + ":" + c.params.playlistId), ["library/rehomePlaylist:PLown"])
-        // asked once while it is under way
         AccountPlaylists.rehome()
         compare(calls.length, 1)
         calls[0].cb({ ok: true, result: { ok: true, playlistId: "local-z" } })

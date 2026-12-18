@@ -5,14 +5,10 @@ import "../../src/qml"
 import "../../src/qml/components"
 import "../../src/qml/components/appearance"
 
-// A container crumb in the editor's Where row picks that container's own
-// ground, never something placed inside it.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_containerpick.qml
 Item {
     id: root
     width: 900; height: 600
 
-    // Main's page: the ground is drawn only when the theme sets it
     Item {
         id: page
         readonly property string themeScope: "page"
@@ -27,7 +23,6 @@ Item {
         InkText { id: pageDim; x: 10; y: 250; text: "12 tracks"; ink: "textDim" }
     }
 
-    // Main's toast
     Surface {
         id: toast
         readonly property string themeScope: "toast"
@@ -49,7 +44,6 @@ Item {
         PushButton { id: meloButton; parent: melo.body; width: 200; height: 120; label: "Reset" }
     }
 
-    // Main in mini mode: the window is the popup, its ground the queue's or the visualizer's
     Window {
         id: mini
         width: 300; height: 300
@@ -156,7 +150,6 @@ Item {
             mini.visible = false
         }
 
-        // a role picked at an element (Find, Colours): one pick, made with the role it names
         function test_pick_role_is_one_pick_with_its_role() {
             const seen = []
             const f = () => seen.push(ThemeEdit.role + "/" + ThemeEdit.part)

@@ -3,11 +3,6 @@
 #include <QObject>
 #include <QQuickWindow>
 
-// Qt 6.12 reads a context menu event at (0,0) as a keyboard one and maps the
-// window's active focus item without checking it: a right-click on the corner
-// of a window with nothing focused (a menu opened under the pointer, on X11)
-// dereferences null. melo opens its menus from its own handlers, so the event
-// is dropped there.
 class ContextMenuGuard : public QObject {
 public:
     using QObject::QObject;

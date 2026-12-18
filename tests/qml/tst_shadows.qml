@@ -6,8 +6,6 @@ import "../../src/qml/components"
 import "../../src/qml/views"
 import "../../src/qml/components/shadows.js" as Shadows
 
-// ::shadow: one ShaderEffect a surface while its face or a state of it has one, none
-// otherwise; a state change restyles it and creates nothing.
 Item {
     id: scene
     width: 600; height: 500
@@ -24,7 +22,6 @@ Item {
         Surface { id: menuFace; anchors.fill: parent; role: "menu"; radius: 6
                   readonly property string shadow: "menu" }
     }
-    // a theme preview's page: cards in a Row on a Surface that clips
     Surface {
         id: rowHost
         x: 20; y: 260; width: 400; height: 200
@@ -35,7 +32,6 @@ Item {
             MediaTile { id: rowTile; width: 160; height: 150; title_: "In a row"; meta_: "meta" }
         }
     }
-    // a pooled grid: cell-wrapped cards, and cards that are the delegate (Library)
     ListModel { id: gridModel; ListElement { t: "a" } ListElement { t: "b" } ListElement { t: "c" } ListElement { t: "d" } }
     GridView {
         id: cellGrid
@@ -47,7 +43,6 @@ Item {
             MediaTile { anchors.fill: parent; anchors.margins: 4; title_: "cell"; meta_: "m" }
         }
     }
-    // a delegate with no pool handlers of its own: the shadow still follows the pool
     ListModel { id: bareModel; ListElement { t: "a" } ListElement { t: "b" } ListElement { t: "c" } ListElement { t: "d" } }
     GridView {
         id: bareGrid
@@ -67,7 +62,6 @@ Item {
             width: 160; height: 152; title_: "tile"; meta_: "m"
         }
     }
-    // Library's own card delegates: the track grid's cell and the album/playlist Card
     LibraryView { id: lib; width: 600; height: 500; layout: "grid"; visible: false }
     ListModel { id: libTracks }
     ListModel { id: libCards }
@@ -127,7 +121,6 @@ Item {
             compare(items(cell), n)
         }
 
-        // built while the palette has moved (paletteGen past 0): still one
         Component { id: lateCell; Item { width: 168; height: 160
             MediaTile { anchors.fill: parent; anchors.margins: 4; title_: "late"; meta_: "m" } } }
         function test_a_card_built_later_has_one_shadow() {
@@ -206,7 +199,6 @@ Item {
             verify(kids.indexOf(sh) > 0, "over the page's own fill")
         }
 
-        // over every card of an item view, past the cell; hidden with a pooled card
         function test_grid_cards_cast_over_the_content_and_hide_when_pooled() {
             setPalette(cardShadows())
             cellGrid.visible = true; tileGrid.visible = true; wait(50)
@@ -243,7 +235,6 @@ Item {
             bareGrid.visible = false
         }
 
-        // pooling hides a Library card's shadow alone: the card's own visible never flips
         function test_a_pooled_library_card_keeps_its_visible_and_hides_its_shadow() {
             const views = []
             ;(function walk(it) {
@@ -264,7 +255,6 @@ Item {
             cardGrid.parent.model = libCards
             cardGrid.parent.viewHeight = 500; cardGrid.parent.visible = true
             lib.visible = true; wait(50)
-            // a card face is a delegate (Card) or the tile in a delegate's cell
             const faces = (v) => v.contentItem.children.filter(c => c.objectName !== "surfaceShadow" && c.visible !== undefined
                                                                 && (c.title_ !== undefined || c.children.some(k => k.title_ !== undefined)))
             const shown = (v) => v.contentItem.children.filter(c => c.objectName === "surfaceShadow" && c.visible).length
@@ -286,7 +276,6 @@ Item {
             libTracks.clear(); libCards.clear(); wait(20)
         }
 
-        // found again by the map: a palette change makes and walks nothing
         function test_a_palette_change_keeps_every_shadow() {
             setPalette(cardShadows())
             const n = Shadows.count(), sh = findChild(cell, "surfaceShadow")
@@ -300,7 +289,6 @@ Item {
             compare(Shadows.count(), 0)
         }
 
-        // a popup grows by the reach and its face stays where it opens
         function menuShadow() {
             return ({ "@parts": true, "@shadows": true, "menu::shadow": { layers: [lay(0, 4, 12, 2, "#40000000")] } })
         }
@@ -338,7 +326,6 @@ Item {
             dm.close()
         }
 
-        // drawn soft outside the face and not under it (an RHI backend only)
         function test_the_shadow_falls_off_outside_the_face() {
             if (scene.GraphicsInfo.api === GraphicsInfo.Software) skip("needs an RHI backend")
             setPalette({ "@parts": true, "@shadows": true,

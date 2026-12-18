@@ -72,6 +72,15 @@ describe("library channel ids", () => {
     expect(lib.getLibrary().tracks[0].channelId).toBe(OAC);
   });
 
+  it("adding a track again never rewrites its title or artist", () => {
+    lib.setLibraryForTest({ tracks: [{ ...base("aaaaaaaaaaa", "Kikuo"), title: "Histrionic", downloaded: false, addedAt: 1 }], playlists: [] });
+    lib.addTrack(base("aaaaaaaaaaa", "きくお", { title: "Butaisei Nanika" }));
+    expect(lib.getLibrary().tracks[0]).toMatchObject({ title: "Histrionic", channel: "Kikuo" });
+    lib.setLibraryForTest({ tracks: [{ ...base("bbbbbbbbbbb", ""), title: "", downloaded: false, addedAt: 1 }], playlists: [] });
+    lib.addTrack(base("bbbbbbbbbbb", "Oasis", { title: "Wonderwall" }));
+    expect(lib.getLibrary().tracks[0]).toMatchObject({ title: "Wonderwall", channel: "Oasis" });
+  });
+
   it("a name gives an id only when the library pairs it with one id", () => {
     lib.setLibraryForTest({ tracks: [
       { ...base("a1aaaaaaaaa", "Oasis", { channelId: OAC }), downloaded: false, addedAt: 1 },
@@ -89,7 +98,6 @@ describe("channel backfill", () => {
   const entry = (id: string, extra: Partial<lib.LibraryTrack> = {}): lib.LibraryTrack =>
     ({ id, title: id, channel: "C " + id, duration: 1, thumbnail: "", downloaded: true, addedAt: 1, ...extra });
 
-  // a fake sidecar: a library in memory, answers by video id, a count of saves
   function fake(tracks: lib.LibraryTrack[], answers: Record<string, ChannelAnswer>, opts: { busyFor?: number; onAsk?: (v: string) => void } = {}) {
     const asked: string[] = [];
     let saves = 0, busy = opts.busyFor ?? 0;
@@ -118,7 +126,6 @@ describe("channel backfill", () => {
     expect(tracks[1]).toMatchObject({ channelChecked: 1 });
     expect(tracks[1].channelId).toBeUndefined();
     expect(tracks[5].channelId).toBe(ch(5));
-    // the first answer, then the rest at the end
     expect(f.saves()).toBe(2);
   });
 
@@ -157,7 +164,6 @@ describe("channel backfill", () => {
     const f = fake(tracks, answers, { onAsk: (v) => { if (v === ids[14]) stopBackfill(); } });
     const first = await runBackfill(f.deps);
     expect(first.stopped).toBe(true);
-    // what a restart loads: the last save, which holds every answer given before the stop
     const reloaded: lib.LibraryTrack[] = JSON.parse(f.saved[f.saved.length - 1]);
     expect(reloaded.filter((t) => t.channelId).length).toBe(15);
     const g = fake(reloaded, answers);

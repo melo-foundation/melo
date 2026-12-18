@@ -2,36 +2,28 @@ pragma Singleton
 import QtQuick
 import "accountplaylists.js" as AP
 
-// The signed-in account's YouTube and YouTube Music playlists, read on start and on each
-// Library open; the sidecar keeps the last read for the next start.
 QtObject {
     id: ap
 
-    // the sidecar call; a test hands in its own
     property var rpc: (method, params, cb) => sidecar.rpc(method, params, cb)
     property bool signedIn: Likes.signedIn
     property string activeKey: Likes.activeKey
     property var reply: null
     readonly property var playlists: AP.shown(signedIn, reply, activeKey)
 
-    // fresh: read again unless the sidecar just did
     function refresh(fresh) {
         if (!signedIn || !activeKey.length) return
         const key = activeKey
         ap.rpc("account/playlists", { fresh: fresh === true }, (r) => {
             if (ap.activeKey !== key || !r || !r.ok || !r.result) return
-            // an older read landing late does not replace a newer one
             if (ap.reply && (r.result.at || 0) < (ap.reply.at || 0)) return
             ap.reply = r.result
         })
     }
 
     signal failed(var req, string error)
-    // a track added on YouTube, for an open list of that playlist
     signal trackAdded(string playlistId, var track)
 
-    // One edit: shown at once, put back if YouTube refuses. req: { action, playlistId,
-    // videoId, setVideoId, title, videoIds, track }; done(ok, error, result).
     function edit(req, done) {
         const finish = (ok, err, res) => { if (done) done(ok, err, res) }
         if (!signedIn || !activeKey.length) { finish(false, "401: not signed in"); return }
@@ -43,7 +35,6 @@ QtObject {
         for (const k of ["playlistId", "videoId", "setVideoId", "title", "videoIds"]) if (req[k] !== undefined) wire[k] = req[k]
         ap.rpc("account/edit", wire, (r) => {
             if (!r || !r.ok) {
-                // a read that landed meanwhile is YouTube's word; else what was shown before
                 if (ap.reply === after && ap.activeKey === key) ap.reply = before
                 const err = r && r.error ? String(r.error) : ""
                 ap.failed(req, err)
@@ -61,10 +52,8 @@ QtObject {
         })
     }
 
-    // a copy made: to "youtube" or "melo"; skipped: tracks with no YouTube video
     signal copied(string title, string to, int skipped)
 
-    // Copy to YouTube: a private playlist of the same name and tracks, a card of its own
     function copyToYouTube(title, tracks, done) {
         const ids = []
         let skipped = 0
@@ -78,7 +67,6 @@ QtObject {
         })
     }
 
-    // Copy to melo: one of melo's own playlists, never tied to the one it came from
     function copyToMelo(title, tracks, download, done) {
         const ts = tracks || []
         if (!ts.length) { if (done) done(false); return }
@@ -90,7 +78,6 @@ QtObject {
         })
     }
 
-    // the whole list, page by page, up to YouTube's 5000; History its first page
     function tracksOf(pid, cb) {
         const out = []
         const take = (ts) => { for (const t of ts || []) out.push(Object.assign({}, t, { source: "youtube" })) }
@@ -110,16 +97,13 @@ QtObject {
         })
     }
 
-    // the like follows what YouTube took
     function inStep(req) {
         const pid = req.playlistId
         if ((pid === "LL" || pid === "LM") && typeof Likes !== "undefined")
             Likes.note(req.videoId, req.action === "add" ? "LIKE" : "INDIFFERENT")
     }
 
-    // the library; a test hands in its own
     property var library: typeof Library !== "undefined" ? Library : null
-    // melo's playlists saved under an account id take local ids, so each side is its own card
     property var rehoming: ({})
     function rehome() {
         if (!ap.library) return
@@ -137,7 +121,6 @@ QtObject {
         function onCountsChanged() { Qt.callLater(ap.rehome) }
     }
 
-    // the last read at once, then a new one
     function start() { refresh(false); refresh(true) }
     onSignedInChanged: { if (signedIn) start(); else reply = null }
     onActiveKeyChanged: { reply = null; start() }

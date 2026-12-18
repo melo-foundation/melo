@@ -1,5 +1,3 @@
-// meloAppDir() names the real binary's directory when melo is started through a
-// link, as a package's /usr/bin/melo -> /usr/lib/melo/bin/melo is.
 #include <QtTest>
 #include <QProcess>
 #include <QTemporaryDir>
@@ -27,7 +25,6 @@ private slots:
         const QStringList lines = QString::fromUtf8(p.readAllStandardOutput()).split('\n');
         QVERIFY(lines.size() >= 2);
         QCOMPARE(lines[0], QFileInfo(self).absolutePath());
-        // what Qt alone reports differs on Qt 6.12; both must not name the link's dir
         QVERIFY(lines[0] != bin.path());
     }
 };

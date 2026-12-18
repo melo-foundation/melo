@@ -1,9 +1,6 @@
 pragma Singleton
 import QtQuick
 
-// The StyledFills with a pixelate or dither layer, re-measured every frame
-// before sync so their cells follow an animated scale in the same frame.
-// Only those fills are held; every other fill never touches this.
 QtObject {
     id: bus
 

@@ -2,11 +2,8 @@ import QtQuick
 import QtTest
 import "../../src/qml/components/screenfit.js" as ScreenFit
 
-// A popup placed on X11 stays inside the work area: past the right or bottom
-// edge it opens on the other side of its anchor, and failing that it is clamped.
 TestCase {
     name: "ScreenFit"
-    // a 1920x1080 screen with a 40 px panel along the bottom
     QtObject {
         id: ctl
         function availableGeometry(w) { return Qt.rect(0, 0, 1920, 1040) }
@@ -26,7 +23,6 @@ TestCase {
         compare(p.x, 1720); compare(p.y, 740)
     }
     function test_clamps_when_the_flip_also_crosses() {
-        // too tall for either side of the pointer
         const p = ScreenFit.fit(ctl, host, 50, 500, 200, 800, 50, 500)
         compare(p.x, 50); compare(p.y, 240)
     }

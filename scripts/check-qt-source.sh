@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# Refuse a Qt source tarball whose SHA-256 is not the one download.qt.io publishes beside it.
-#
-#   scripts/check-qt-source.sh <downloaded file> <qtbase-everywhere-src-6.12.0.tar.xz>
-#
-# The sums live in scripts/qt-sources.sha256; a new Qt version adds its lines there.
 set -euo pipefail
 FILE="${1:?usage: $0 <file> <tarball name>}"
 NAME="${2:?usage: $0 <file> <tarball name>}"

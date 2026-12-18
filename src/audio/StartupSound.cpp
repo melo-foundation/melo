@@ -1,4 +1,5 @@
 #include "StartupSound.h"
+#include "LibavRanks.h"
 #include "../core/LogClock.h"
 
 #include <gst/app/gstappsrc.h>
@@ -9,11 +10,11 @@
 #include <cmath>
 #include <vector>
 #include <cstdio>
+#include <cstring>
 #include <string>
 
 StartupSound::~StartupSound() { stop(); }
 
-// on the wall clock the splash logs on, to set the sound against its frames
 static void wallLog(const char* what) {
     std::fprintf(stderr, "[melo] %s startup sound: %s\n",
                  qPrintable(QTime::currentTime().toString(QStringLiteral("HH:mm:ss.zzz"))), what);
@@ -42,13 +43,13 @@ static std::string sinkName(GstElement* sink) {
 }
 
 namespace {
-// A sometimes pad links to the first of `next` that takes it, then that one on to `out`.
 struct Onward {
     std::vector<GstElement*> next;
     GstElement* out;
+    const char* late = nullptr;
 };
 
-void linkOnward(GstElement*, GstPad* pad, gpointer data) {
+void linkOnward(GstElement* from, GstPad* pad, gpointer data) {
     auto* o = static_cast<Onward*>(data);
     if (gst_pad_is_linked(pad)) return;
     for (GstElement* e : o->next) {
@@ -60,14 +61,29 @@ void linkOnward(GstElement*, GstPad* pad, gpointer data) {
         if (e != o->out) gst_element_link(e, o->out);
         return;
     }
+    GstElement* e = o->late ? gst_element_factory_make(o->late, nullptr) : nullptr;
+    GstObject* bin = e ? gst_element_get_parent(from) : nullptr;
+    if (!bin) {
+        if (e) gst_object_unref(gst_object_ref_sink(e));
+        return;
+    }
+    gst_bin_add(GST_BIN(bin), e);
+    GstPad* in = gst_element_get_compatible_pad(e, pad, nullptr);
+    const bool ok = in && gst_element_link(e, o->out) && gst_element_sync_state_with_parent(e)
+        && gst_pad_link(pad, in) == GST_PAD_LINK_OK;
+    if (in) gst_object_unref(in);
+    if (!ok) {
+        gst_element_set_state(e, GST_STATE_NULL);
+        gst_bin_remove(GST_BIN(bin), e);
+    }
+    gst_object_unref(bin);
 }
 
-// The fixed decoder chain for a sound's suffix: what appsrc carries, the parsers in
-// order, and the decoders the last parser may hand to. Empty for any other name.
 struct Chain {
     const char* caps = nullptr;
     std::vector<const char*> parse;
     std::vector<const char*> decode;
+    const char* late = nullptr;
 };
 
 Chain chainFor(const QString& name, const QByteArray& bytes) {
@@ -76,13 +92,21 @@ Chain chainFor(const QString& name, const QByteArray& bytes) {
         if (bytes.startsWith("ID3")) return {"application/x-id3", {"id3demux", "mpegaudioparse"}, {"mpg123audiodec"}};
         return {"audio/mpeg, mpegversion=(int)1", {"mpegaudioparse"}, {"mpg123audiodec"}};
     }
-    if (suf == QLatin1String("ogg") || suf == QLatin1String("oga")) return {"application/ogg", {"oggdemux"}, {"vorbisdec", "opusdec"}};
-    if (suf == QLatin1String("opus")) return {"application/ogg", {"oggdemux"}, {"opusdec"}};
+    const char* opus = StartupSound::floatOpus() ? meloOpusDecoderName(gst_registry_get()) : "opusdec";
+    const bool late = std::strcmp(opus, "opusdec") != 0;
+    if (suf == QLatin1String("ogg") || suf == QLatin1String("oga")) {
+        if (late) return {"application/ogg", {"oggdemux"}, {"vorbisdec"}, opus};
+        return {"application/ogg", {"oggdemux"}, {"vorbisdec", opus}};
+    }
+    if (suf == QLatin1String("opus")) {
+        if (late) return {"application/ogg", {"oggdemux"}, {}, opus};
+        return {"application/ogg", {"oggdemux"}, {opus}};
+    }
     if (suf == QLatin1String("flac")) return {"audio/x-flac", {"flacparse"}, {"flacdec"}};
     if (suf == QLatin1String("wav")) return {"audio/x-wav", {"wavparse"}, {}};
     return {};
 }
-}   // namespace
+}
 
 bool StartupSound::prepare(const QByteArray& encoded, GstElement* sink, double gain, const QString& name) {
     if (sink) gst_object_ref_sink(sink);
@@ -116,12 +140,11 @@ bool StartupSound::prepare(const QByteArray& encoded, GstElement* sink, double g
     pipeline_ = gst_pipeline_new("startup-sound");
     for (GstElement* e : made) gst_bin_add(GST_BIN(pipeline_), e);
     gst_bin_add(GST_BIN(pipeline_), sink);
-    gst_object_unref(sink);   // the pipeline holds it
+    gst_object_unref(sink);
     sink_ = sink;
     GstCaps* caps = gst_caps_from_string(chain.caps);
     g_object_set(src, "caps", caps, nullptr);
     gst_caps_unref(caps);
-    // src -> parsers -> a decoder -> conv; a demuxer's pads link as they come
     std::vector<GstElement*> line{src};
     line.insert(line.end(), parse.begin(), parse.end());
     for (size_t i = 0; i + 1 < line.size(); ++i) {
@@ -131,17 +154,15 @@ bool StartupSound::prepare(const QByteArray& encoded, GstElement* sink, double g
                               [](gpointer d, GClosure*) { delete static_cast<Onward*>(d); }, GConnectFlags(0));
     }
     GstElement* last = line.back();
-    if (decode.size() == 1 && gst_element_link(last, decode[0]) && gst_element_link(decode[0], conv)) {
-        // a parser into its one decoder
-    } else if (decode.empty() && gst_element_link(last, conv)) {
+    if (!chain.late && decode.size() == 1 && gst_element_link(last, decode[0]) && gst_element_link(decode[0], conv)) {
+    } else if (!chain.late && decode.empty() && gst_element_link(last, conv)) {
     } else {
-        auto* o = new Onward{decode.empty() ? std::vector<GstElement*>{conv} : decode, conv};
+        auto* o = new Onward{decode.empty() && !chain.late ? std::vector<GstElement*>{conv} : decode, conv, chain.late};
         g_signal_connect_data(last, "pad-added", G_CALLBACK(linkOnward), o,
                               [](gpointer d, GClosure*) { delete static_cast<Onward*>(d); }, GConnectFlags(0));
     }
     gst_element_link_many(conv, res, vol, sink, nullptr);
 
-    // at most maxMs_ of sound, by its own clock: past it the sink takes nothing and the pipeline ends
     if (GstPad* in = gst_element_get_static_pad(sink, "sink")) {
         gst_pad_add_probe(in, GST_PAD_PROBE_TYPE_BUFFER, [](GstPad* pad, GstPadProbeInfo* info, gpointer user) {
             auto* self = static_cast<StartupSound*>(user);
@@ -157,7 +178,6 @@ bool StartupSound::prepare(const QByteArray& encoded, GstElement* sink, double g
         }, this, nullptr);
         gst_object_unref(in);
     }
-    // the first buffer played: a fake sink says when
     if (g_object_class_find_property(G_OBJECT_GET_CLASS(sink), "signal-handoffs")) {
         g_object_set(sink, "signal-handoffs", TRUE, nullptr);
         g_signal_connect(sink, "handoff", G_CALLBACK(+[](GstElement* e, GstBuffer*, GstPad*, gpointer) {
@@ -166,7 +186,6 @@ bool StartupSound::prepare(const QByteArray& encoded, GstElement* sink, double g
         }), nullptr);
     }
 
-    // Gain where the player puts it: a stream-volume sink takes it server-side, as AudioEngine's does.
     gainEl_ = GST_IS_STREAM_VOLUME(sink) ? sink : vol;
     g_object_set(gainEl_, "volume", gain, nullptr);
 
@@ -176,7 +195,6 @@ bool StartupSound::prepare(const QByteArray& encoded, GstElement* sink, double g
     gst_app_src_push_buffer(GST_APP_SRC(src), buf);
     gst_app_src_end_of_stream(GST_APP_SRC(src));
 
-    // Handed to Qt's event loop: Qt on Windows never runs the default GLib context.
     GstBus* bus = gst_element_get_bus(pipeline_);
     gst_bus_set_sync_handler(bus, [](GstBus*, GstMessage* msg, gpointer user) -> GstBusSyncReply {
         const GstMessageType t = GST_MESSAGE_TYPE(msg);

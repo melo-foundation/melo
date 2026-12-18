@@ -5,10 +5,6 @@ import "../../src/qml/views"
 import "../../src/qml/components/feedfeedback.js" as FeedFeedback
 import "../../src/qml/components/skeletonmodel.js" as SkeletonModel
 
-// Not interested and Don't recommend channel on Home: the menu rows come only
-// with the item's tokens and only while signed in; YouTube's yes leaves the item in place as its notice,
-// with Undo; Undo brings it back.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_feedfeedback.qml
 Item {
     id: root
     width: 900; height: 600

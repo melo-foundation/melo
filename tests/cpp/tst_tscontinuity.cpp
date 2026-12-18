@@ -2,8 +2,6 @@
 #include <vector>
 #include "TsContinuity.h"
 
-// Two HLS segments as some remuxers write them: each ends with payload-less
-// packets that still advance the counter, and the next starts again at 0.
 class TestTsContinuity : public QObject {
     Q_OBJECT
 
@@ -15,7 +13,6 @@ class TestTsContinuity : public QObject {
         else { p[3] = uint8_t(0x10 | cc); p[4] = 0x00; }
         out.insert(out.end(), p, p + 188);
     }
-    // n payload packets from cc 0, then padding up to cc 15
     static void segment(std::vector<uint8_t>& out, int n) {
         for (int i = 0; i < 16; ++i) packet(out, 0x100, i, i >= n);
     }
@@ -34,13 +31,11 @@ private slots:
         std::vector<uint8_t> d;
         segment(d, 10);
         segment(d, 7);
-        // in uneven chunks: packets straddle every call
         TsContinuity st;
         for (size_t off = 0; off < d.size(); off += 101) st.process(d.data() + off, std::min<size_t>(101, d.size() - off));
         const auto cc = counters(d, true);
         QCOMPARE(int(cc.size()), 17);
         for (int i = 0; i < 17; ++i) QCOMPARE(cc[i], i & 15);
-        // the padding is adaptation-only now
         for (size_t i = 10 * 188; i < 16 * 188; i += 188) QCOMPARE((d[i + 3] >> 4) & 3, 2);
     }
 

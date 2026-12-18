@@ -1,0 +1,20 @@
+{
+  "id": "vocadb",
+  "name": "VocaDB",
+  "version": "0.1.0",
+  "apiVersion": 3,
+  "author": "melo",
+  "homepage": "https://vocadb.net",
+  "license": "MIT",
+  "description": "Tags Vocaloid and UTAU songs from VocaDB: their names in Japanese, English and romaji, producers, singers and albums",
+  "capabilities": ["source"],
+  "entry": { "sidecar": "main.js" },
+  "source": {
+    "download": false,
+    "roles": ["identifier"],
+    "timeouts": { "identify": 20000 }
+  },
+  "permissions": {
+    "network": ["vocadb.net"]
+  }
+}

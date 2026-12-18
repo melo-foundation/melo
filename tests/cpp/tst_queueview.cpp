@@ -1,9 +1,3 @@
-// MeloUiQueueView, the object `MeloUi.queue.model` hands a plugin and the last
-// guard between a plugin and a writable queue. Covers content fidelity (a
-// missed hand-written forward desyncs the plugin's playlist silently) and
-// containment (a proxy would leak a writable route to QueueModel, see
-// MeloUiQueueView.h). MeloUiQueue's `model` returns this same object, so the
-// QML half asserts against it directly.
 #include "MeloUiQueueView.h"
 #include "QueueModel.h"
 #include "SuggestionsModel.h"
@@ -15,18 +9,12 @@
 #include <QSignalSpy>
 #include <QTest>
 
-// A plugin ListView stand-in: holds a snapshot and re-reads only when the
-// mirror signals, so a dropped forward shows as a stale snapshot. Structural
-// followers resync on structural signals only, because a dataChanged resync
-// masks missing ones: QueueModel::move() always emits currentIndexChanged,
-// which the mirror turns into dataChanged, hiding a deleted rowsMoved forward
-// (and setQueue's reset, removeAt's before/at-current cases).
 class Follower : public QObject {
     Q_OBJECT
 public:
     enum Kind {
-        Full,        // titles + currentIndex-dependent flags; resyncs on dataChanged too
-        Structural,  // titles only; deaf to dataChanged, so row signals must carry it
+        Full,
+        Structural,
     };
 
     Follower(QAbstractItemModel* m, Kind kind) : m_(m), kind_(kind) {
@@ -68,6 +56,7 @@ private slots:
     void suggestionsFidelity();
     void unforwardedSignalsStayUnused();
     void writePathsStayClosed();
+    void aPageReachesPluginsOnlyAsShared();
 
 private:
     static Track track(int n) {
@@ -78,9 +67,6 @@ private:
         t.duration = 60 + n;
         return t;
     }
-    // Titles plus the active flag, which is the role that depends on
-    // currentIndex rather than on row content — the one a dataChanged forward
-    // has to carry.
     static QString dump(const QAbstractItemModel* m) {
         QStringList rows;
         for (int i = 0; i < m->rowCount(); ++i) {
@@ -96,9 +82,6 @@ private:
 void TstQueueView::contentFidelity() {
     QueueModel src;
     MeloUiQueueView view(&src);
-    // Fatal, not Warning: on this distribution qWarning goes to journald unless
-    // QT_FORCE_STDERR_LOGGING is set, so a Warning-mode tester can pass by
-    // being invisible. Fatal aborts the test instead.
     QAbstractItemModelTester tester(&view, QAbstractItemModelTester::FailureReportingMode::Fatal);
 
     QCOMPARE(view.roleNames(), src.roleNames());
@@ -106,8 +89,6 @@ void TstQueueView::contentFidelity() {
 
     Follower follower(&view, Follower::Full);
     Follower structural(&view, Follower::Structural);
-    // Titles only, for the structural comparison — the flags are what a stray
-    // dataChanged would repair.
     auto titles = [](const QAbstractItemModel* m) {
         QStringList rows;
         for (int i = 0; i < m->rowCount(); ++i)
@@ -118,14 +99,9 @@ void TstQueueView::contentFidelity() {
         QVERIFY2(view.rowCount() == src.rowCount() && dump(&view) == dump(&src),
                  qPrintable(QStringLiteral("%1: mirror [%2] != source [%3]")
                                 .arg(QString::fromUtf8(what), dump(&view), dump(&src))));
-        // A follower that never heard about the change is the failure mode the
-        // comparison above is blind to.
         QVERIFY2(follower.joined() == dump(&view),
                  qPrintable(QStringLiteral("%1: change not announced — follower [%2] != mirror [%3]")
                                 .arg(QString::fromUtf8(what), follower.joined(), dump(&view))));
-        // And this one is what the follower above is blind to: a row that moved,
-        // was inserted or was removed without a structural signal, papered over
-        // by a dataChanged that happened to accompany it.
         QVERIFY2(structural.joined() == titles(&view),
                  qPrintable(QStringLiteral("%1: structural change not announced — [%2] != [%3]")
                                 .arg(QString::fromUtf8(what), structural.joined(), titles(&view))));
@@ -151,18 +127,12 @@ void TstQueueView::contentFidelity() {
     src.removeAt(src.count() - 1);   same("removeAt after current");
     src.removeAt(src.currentIndex()); same("removeAt at current");
 
-    // shuffleUpcoming only touches rows after currentIndex, and bails out
-    // entirely unless at least two of them exist. Left on the state above
-    // ([t4,t1,t9] with current 2) it is a guaranteed no-op and covers nothing,
-    // so set up a queue it will actually reorder — and assert that it would.
     src.setQueue({track(40), track(41), track(42), track(43), track(44), track(45)}, 1);
     same("setQueue before shuffle");
     QVERIFY2(src.currentIndex() + 1 < src.count() - 1,
              "shuffleUpcoming would bail out on this state — the case covers nothing");
     const QStringList beforeShuffle = titles(&view).split(QLatin1Char(','));
     src.shuffleUpcoming();           same("shuffleUpcoming");
-    // The order after currentIndex is random, so assert what is invariant: the
-    // played prefix is untouched and no row is gained, lost or duplicated.
     QCOMPARE(titles(&view).split(QLatin1Char(',')).mid(0, 2), beforeShuffle.mid(0, 2));
     QStringList shuffled = titles(&view).split(QLatin1Char(',')), original = beforeShuffle;
     shuffled.sort();
@@ -180,17 +150,11 @@ void TstQueueView::contentFidelity() {
     same("refill after clear");
     QCOMPARE(dump(&view), QStringLiteral("t30,t31,t32"));
 
-    // Count forwards: the mirror re-announces the currentIndex roles itself,
-    // and every dataChanged QueueModel emits today comes with a currentIndex
-    // change, so "anything arrived" would pass with the forward deleted.
     src.setCurrentIndex(0);
     QSignalSpy srcData(&src, &QAbstractItemModel::dataChanged);
     QSignalSpy srcCurrent(&src, &QueueModel::currentIndexChanged);
     QSignalSpy viewData(&view, &QAbstractItemModel::dataChanged);
     src.setCurrentIndex(2);
-    // The comparison below can only fail while the source emits more
-    // dataChanged than currentIndexChanged; if QueueModel stops doing so, this
-    // case is vacuous.
     QVERIFY2(srcData.count() > srcCurrent.count(),
              qPrintable(QStringLiteral("source emitted %1 dataChanged for %2 currentIndexChanged — "
                                        "the mirror's own re-announcement now covers them all, so "
@@ -225,8 +189,6 @@ void TstQueueView::suggestionsFidelity() {
     QCOMPARE(view.roleNames().value(MeloUiSuggestionsView::ActiveRole), QByteArray("active"));
     QCOMPARE(view.roleNames().value(MeloUiSuggestionsView::PlayedRole), QByteArray("played"));
 
-    // A second response replaces suggestions wholesale; the mirror must emit a
-    // reset or a plugin ListView remains on the previous video's tracks.
     src.set({track(4)}, Track{});
     QCOMPARE(view.rowCount(), 1);
     QCOMPARE(follower.joined(), QStringLiteral("t4"));
@@ -235,9 +197,6 @@ void TstQueueView::suggestionsFidelity() {
     QCOMPARE(follower.joined(), QString());
 }
 
-// The mirror forwards rows*, modelReset and dataChanged, and nothing else.
-// That is only safe while QueueModel emits nothing else. Encode the assumption
-// so it fails here, loudly, rather than as drift in a plugin's playlist.
 void TstQueueView::unforwardedSignalsStayUnused() {
     QueueModel src;
     MeloUiQueueView view(&src);
@@ -271,10 +230,6 @@ void TstQueueView::unforwardedSignalsStayUnused() {
     QCOMPARE(view.rowCount(), src.rowCount());
 }
 
-// Everything here runs inside a real QML document. It has to: QtQml's value
-// types (QModelIndex among them) are only registered once a document imports a
-// module, so probing from a bare QQmlExpression reports `undefined` for members
-// that a plugin can in fact reach.
 void TstQueueView::writePathsStayClosed() {
     QueueModel src;
     for (int i = 0; i < 5; ++i) src.append(track(i));
@@ -343,10 +298,26 @@ QtObject {
     QCOMPARE(root->property("title2").toString(), QStringLiteral("t2"));
     QVERIFY(root->property("hasRow4").toBool());
 
-    // The whole point: after every write QML could attempt, the queue is intact.
     QCOMPARE(src.count(), 5);
     QCOMPARE(dump(&view), QStringLiteral("t0,t1,t2,t3,t4"));
     QCOMPARE(dump(&view), dump(&src));
+}
+
+void TstQueueView::aPageReachesPluginsOnlyAsShared() {
+    QueueModel src;
+    MeloUiQueueView view(&src);
+    view.setOnServer([](const QString& url) { return url.startsWith(QLatin1String("https://music.example.com/")); });
+    const auto page = [](const QString& url, bool priv = false) {
+        Track t; t.id = url; t.source = QStringLiteral("srv"); t.pageUrl = url; t.privateLink = priv;
+        return t;
+    };
+    src.setQueue({page("https://soundcloud.com/a/b?in=x#t=1"), page("https://soundcloud.com/a/b", true),
+                  page("https://soundcloud.com/a/b/s-Tok_3n"), page("https://music.example.com/s/1"),
+                  page("https://me:pw@cdn.example.com/x"), page("")}, 0);
+    QStringList got;
+    for (int i = 0; i < view.rowCount(); ++i) got << view.data(view.index(i), QueueModel::PageUrlRole).toString();
+    QCOMPARE(got, QStringList({"https://soundcloud.com/a/b", "", "", "", "https://cdn.example.com/x", ""}));
+    QCOMPARE(src.data(src.index(0), QueueModel::PageUrlRole).toString(), QString("https://soundcloud.com/a/b?in=x#t=1"));
 }
 
 QTEST_GUILESS_MAIN(TstQueueView)

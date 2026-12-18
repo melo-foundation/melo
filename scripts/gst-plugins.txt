@@ -1,6 +1,7 @@
 # The GStreamer plugins the bundled builds ship: <plugin> <all|linux|windows>.
-# Read by scripts/anylinux-appimage.sh (libgst<plugin>.so) and
-# scripts/deploy-win.ps1 (gst<plugin>.dll); a listed plugin that is missing fails the build.
+# Read by scripts/build-gstreamer-linux.sh and the full AppImage step, scripts/anylinux-appimage.sh
+# (libgst<plugin>.so) and scripts/deploy-win.ps1 (gst<plugin>.dll); a listed plugin that is
+# missing fails the build.
 # Every plugin shipped is scanned on a first start: 270 took 3 min in a Windows VM.
 
 # pipelines: AudioEngine, SourceDeck, VideoDeck
@@ -26,9 +27,14 @@ opusparse all
 mpg123 all
 flac all
 wavparse all
+wavpack all
+aiff all
 isomp4 all
 matroska all
 id3demux all
+apetag all
+# WMA (asfdemux)
+asf all
 vpx all
 videoparsersbad all
 soup all
@@ -36,7 +42,8 @@ soup all
 # Linux sound servers; the anylinux build copies the full AppImage's dav1d itself
 pulseaudio linux
 alsa linux
-faad linux
+# ALAC, AAC, WMA, AC-3, E-AC-3, DTS, APE and DSD: built on melo's FFmpeg (build-gst-libav.sh)
+libav linux
 
 # Windows: autoaudiosink's sinks, AAC and H.264 (no faad in GStreamer's Windows build),
 # AV1, DXVA hardware decoding, and muxed HLS video (hls itself ships everywhere: plugin sources stream HLS)

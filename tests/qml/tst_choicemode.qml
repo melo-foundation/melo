@@ -4,9 +4,6 @@ import "../../src/qml"
 import "../../src/qml/components"
 import "../../src/qml/components/appearance"
 
-// A name prompt with a Mode row: Light or Dark, the one given marked, and the
-// one marked at Save handed back with the name.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_choicemode.qml
 Item {
     id: root
     width: 600; height: 400
@@ -35,7 +32,6 @@ Item {
             verify(seg.parent.visible)
             compare(seg.value, "dark")
             verify(find(seg, "choiceMode:light"))
-            // the dialog is a window of its own: a synthetic click misses it under the GL backend
             seg.picked("light")
             compare(seg.value, "light")
             choice.accept()

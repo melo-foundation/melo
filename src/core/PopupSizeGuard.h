@@ -3,8 +3,6 @@
 #include <QObject>
 #include <QWindow>
 
-// Wayland ends a client that shows a popup at zero width or height: one still unsized at its show
-// event, which comes before it maps, gets 1 px.
 class PopupSizeGuard : public QObject {
 public:
     using QObject::QObject;

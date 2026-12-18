@@ -1,7 +1,4 @@
 .pragma library
-// A glyph's pixel-grid snapping, shared by every Glyph: each result is kept by what it
-// was made from, so a theme switch re-reads the glyphs it has drawn before (177 ms a
-// switch on Gel). Results are shared and read only.
 
 var memo = new Map()
 function kept(key, make) {
@@ -13,7 +10,6 @@ function kept(key, make) {
     return v
 }
 
-// A fill whose edges all sit on one grid step is pixel art: { unit, base, stepDev }, or null
 function grid(fill, paths, k, dpr) {
     if (!fill || paths.length === 0) return null
     return kept("g|" + k + "|" + dpr + "|" + paths.join("\n"), function () {
@@ -27,10 +23,6 @@ function grid(fill, paths, k, dpr) {
     })
 }
 
-// The paths snapped to the pixel grid, or null when one is not lines along the axes.
-// Rounded outward from the glyph's centre, so lines the same distance from it stay the
-// same distance apart. A stroke's centre sits mid-pixel for an odd width and on a pixel
-// edge otherwise; a fill's edges sit on pixel edges.
 function hint(paths, k, t, d, n, size, vb, gr) {
     if (!paths || paths.length === 0) return null
     var key = "h|" + k + "|" + t + "|" + d + "|" + n + "|" + size + "|" + vb + "|"
@@ -60,7 +52,7 @@ function hint(paths, k, t, d, n, size, vb, gr) {
                 else if (cmd === "V") ny = +tok[i++]
                 else return null
                 if (isNaN(nx) || isNaN(ny)) return null
-                if (cmd === "L" && nx !== x && ny !== y) return null   // diagonal
+                if (cmd === "L" && nx !== x && ny !== y) return null
                 s += (cmd === "M" ? "M" : "L") + snap(nx) + " " + snap(ny)
                 if (cmd === "M") { sx = nx; sy = ny; cmd = "L" }
                 x = nx; y = ny

@@ -29,11 +29,10 @@ std::vector<Layer> parse(const QString& code) {
         l.p2 = QVector4D(v[2], v[3], v[4], v[5]);
         l.p3 = QVector4D(v[6], v[7], v[8], v[9]);
         if (f.size() >= 18) { l.p4 = QVector4D(v[10], v[11], v[12], v[13]); l.p5 = QVector4D(v[14], v[15], v[16], v[17]); }
-        else if (l.kind == Dither) {   // a dither saved with eight floats: options past eight take the values it was drawn with
+        else if (l.kind == Dither) {
             l.p4 = QVector4D(1, 0, 1, 0); l.p5 = QVector4D(1, 0, 1, 1);
         }
         if (f.size() == 26) { l.p6 = QVector4D(v[18], v[19], v[20], v[21]); l.p7 = QVector4D(v[22], v[23], v[24], v[25]); }
-        // a palette, a posterize to chosen colours and a dither to them carry their colours
         if (at >= 0)
             for (const QString& hex : whole.mid(at + 1).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
                 bool good = false;
@@ -49,14 +48,12 @@ std::vector<Layer> parse(const QString& code) {
 
 namespace {
 float srgbLinear(float v) { return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f); }
-// sRGB to linear in 4096 steps: a palette maps every pixel through it
 struct LinearTable {
     float t[4097];
     LinearTable() { for (int i = 0; i <= 4096; ++i) t[i] = srgbLinear(i / 4096.0f); }
     float operator()(float v) const { return t[int(std::clamp(v, 0.0f, 1.0f) * 4096.0f + 0.5f)]; }
 };
 const LinearTable& linearTable() { static const LinearTable t; return t; }
-// a cube root to float precision: a bit-level guess and two Newton steps, 4x std::cbrt's speed
 float fastCbrt(float x) {
     if (x <= 0.0f) return 0.0f;
     uint32_t i;
@@ -76,7 +73,7 @@ void oklabLinear(float r, float g, float b, float out[3]) {
     out[1] = 1.9779984951f * l - 2.4285922050f * m + 0.4505937099f * s;
     out[2] = 0.0259040371f * l + 0.7827717662f * m - 0.8086757660f * s;
 }
-}  // namespace
+}
 
 void oklab(float r, float g, float b, float out[3]) {
     const LinearTable& lin = linearTable();
@@ -95,7 +92,6 @@ void packUniforms(const std::vector<Layer>& layers, float kinds[4], float opacit
         opacity[i] = l.opacity;
         for (int k = 0; k < 4; ++k) { p2[i * 4 + k] = l.p2[k]; p3[i * 4 + k] = l.p3[k]; p4[i * 4 + k] = l.p4[k]; p5[i * 4 + k] = l.p5[k]; p6[i * 4 + k] = l.p6[k]; }
         if (l.palette.empty()) continue;
-        // a dither fed by the depth over it carries the depth's colours too
         bool shared = false;
         for (size_t j = 0; j < i && !shared; ++j)
             if (layers[j].palette == l.palette && palN[j] == float(l.palette.size())) {
@@ -123,10 +119,8 @@ namespace {
 
 struct RGB { float r, g, b; };
 
-// A palette's colours with their OKLab, for the nearest-colour search
 struct PaletteMap {
     int n = 0;
-    // how nearness is measured: 0 OKLab lightness alone, 1 OKLab, 2 sRGB, 3 OKLab with hue counted twice
     int match = 1;
     float lab[kMaxPalette][3];
     float rgb[kMaxPalette][3];
@@ -145,9 +139,6 @@ struct PaletteMap {
             oklab(rgb[i][0], rgb[i][1], rgb[i][2], lab[i]);
         }
     }
-    // the search's answers by the colour's 8-bit value: a picture repeats its colours, so most
-    // pixels are a lookup (a 360 px card, palette of 4: 17 ms searched)
-    // made on first use: a layer with no colours of its own pays nothing
     mutable std::vector<uint32_t> seenKey;
     mutable std::vector<uint8_t> seenAt;
     int nearest(float r, float g, float b) const {
@@ -160,8 +151,6 @@ struct PaletteMap {
         seenAt[slot] = uint8_t(i);
         return i;
     }
-    // A per-colour result by the colour's 8-bit value, for a layer whose result depends on the
-    // colour alone (posterize's bands): a picture repeats its colours
     mutable std::vector<uint32_t> memoKey, memoVal;
     template <typename F> uint32_t memo(uint32_t key, F make) const {
         if (memoKey.empty()) { memoKey.assign(1 << 16, 0xffffffffu); memoVal.assign(1 << 16, 0); }
@@ -169,7 +158,6 @@ struct PaletteMap {
         if (memoKey[slot] != key) { memoKey[slot] = key; memoVal[slot] = make(); }
         return memoVal[slot];
     }
-    // the two nearest, for an ordered dither between them
     void nearest2(float r, float g, float b, int& first, int& second) const {
         const LinearTable& lin = linearTable();
         float L[3];
@@ -197,12 +185,10 @@ struct PaletteMap {
     }
 };
 
-// stackblend.frag's lumOf
 float lumOf(const RGB& c) { return 0.3f * c.r + 0.59f * c.g + 0.11f * c.b; }
 float clamp01(float v) { return std::clamp(v, 0.0f, 1.0f); }
 
 RGB hueRotate(const RGB& c, float a) {
-    // stackblend.frag's: c cos a + (k × c) sin a + k (k · c)(1 − cos a), k the grey axis
     const float k = 0.57735f, cs = std::cos(a), sn = std::sin(a);
     const float axis = k * k * (c.r + c.g + c.b) * (1.0f - cs);
     return {c.r * cs + k * (c.b - c.g) * sn + axis, c.g * cs + k * (c.r - c.b) * sn + axis,
@@ -227,8 +213,6 @@ float ign(float x, float y) {
     const float f = 52.9829189f * (a - std::floor(a));
     return f - std::floor(f);
 }
-// v^2.2 and v^(1/2.2) in 4096 steps, and linear light back to sRGB in 16384: the dither and
-// posterize passes take them per pixel (a 360 px card's posterize: 9 ms through std::pow)
 struct PowTables {
     float to[4097], from[4097], srgb[16385];
     PowTables() {
@@ -242,7 +226,6 @@ struct PowTables {
 const PowTables& powTables() { static const PowTables t; return t; }
 float toLinear(float v) { return powTables().to[int(std::clamp(v, 0.0f, 1.0f) * 4096.0f + 0.5f)]; }
 float fromLinear22(float v) { return powTables().from[int(std::clamp(v, 0.0f, 1.0f) * 4096.0f + 0.5f)]; }
-// the 64 x 64 blue-noise tile's threshold at a cell
 float blueNoise(int x, int y) { return (kBlueNoise64[(y & 63) * 64 + (x & 63)] + 0.5f) / 256.0f; }
 float linearSrgb(float v) { return powTables().srgb[int(std::clamp(v, 0.0f, 1.0f) * 16384.0f + 0.5f)]; }
 RGB fromOklab(float L, float a, float b) {
@@ -253,10 +236,7 @@ RGB fromOklab(float L, float a, float b) {
             linearSrgb(-1.2684380046f * l3 + 2.6097574011f * m3 - 0.3413193965f * s3),
             linearSrgb(-0.0041960863f * l3 - 0.7034186147f * m3 + 1.7076147010f * s3)};
 }
-// Posterize's styles: 0 bands of OKLab lightness, the colour kept; 1 bands of lightness,
-// chroma and hue; 2 the bands' edges broken with blue noise; 3 the nearest chosen colour
 RGB posterize(const Layer& l, const PaletteMap* pm, RGB c, int x, int y) {
-    // style + 10: the same style, asked from inside the memo, worked out without it
     const int asked = int(l.p2.y() + 0.5f), style = asked >= 10 ? asked - 10 : asked;
     if (style == 3) {
         if (!pm || pm->n == 0) return c;
@@ -269,7 +249,7 @@ RGB posterize(const Layer& l, const PaletteMap* pm, RGB c, int x, int y) {
         const uint32_t key = q8(c.r) << 16 | q8(c.g) << 8 | q8(c.b);
         const uint32_t v = pm->memo(key, [&] {
             Layer flat = l;
-            flat.p2.setY(float(style) + 10.0f);   // the same bands, worked out once
+            flat.p2.setY(float(style) + 10.0f);
             const RGB o = posterize(flat, nullptr, {(key >> 16) / 255.0f, ((key >> 8) & 0xff) / 255.0f, (key & 0xff) / 255.0f}, 0, 0);
             return q8(o.r) << 16 | q8(o.g) << 8 | q8(o.b);
         });
@@ -288,16 +268,14 @@ RGB posterize(const Layer& l, const PaletteMap* pm, RGB c, int x, int y) {
     return fromOklab(lv, a, b);
 }
 
-// n levels a channel, each the nearest: v * (n - 1) rounded, then back over 0..1
 float toLevel(float v, float n) {
     const float m = std::max(n, 2.0f) - 1.0f;
     return std::round(clamp01(v) * m) / m;
 }
 
-// one pixel through a per-pixel kind; the cell kinds are done whole-picture below
 RGB pixel(const Layer& l, RGB c, int x, int row, const PaletteMap* pm) {
     switch (l.kind) {
-    case Depth:   // p2.x 1: p3's levels a channel; else the nearest of its colours
+    case Depth:
         if (l.p2.x() > 0.5f) return {toLevel(c.r, l.p3.x()), toLevel(c.g, l.p3.y()), toLevel(c.b, l.p3.z())};
         if (pm && pm->n > 0) {
             const int i = pm->nearest(clamp01(c.r), clamp01(c.g), clamp01(c.b));
@@ -335,9 +313,6 @@ RGB pixel(const Layer& l, RGB c, int x, int row, const PaletteMap* pm) {
     }
 }
 
-// Palette: the nearest of its colours, after an ordered offset when it dithers; cells of
-// `size` picture pixels, as the shaders count them
-// bayer8's 64 thresholds, by cell, so a pixel is a lookup
 struct Bayer8Table {
     float t[8][8];
     Bayer8Table() { for (int y = 0; y < 8; ++y) for (int x = 0; x < 8; ++x) t[y][x] = bayer8(float(x), float(y)); }
@@ -354,13 +329,9 @@ RGB paletteAt(const Layer& l, const PaletteMap& pm, RGB c, int x, int y) {
     return {pm.rgb[i][0], pm.rgb[i][1], pm.rgb[i][2]};
 }
 
-// Dither's threshold at a cell: 0 Bayer 8 x 8, 1 noise, 2 dots, 3 and 4 blue noise (4, error
-// diffusion, takes it only where diffusion cannot run: the shaders)
 float ditherThreshold(int pattern, int cx, int cy) {
-    // Bayer from its table: the formula's fmods double a card's ordered dither (8 ms to 16.5)
     return pattern == 2 ? dots4(cx, cy) : pattern == 1 ? ign(cx, cy) : pattern >= 3 ? blueNoise(cx, cy) : bayer8Table().t[cy & 7][cx & 7];
 }
-// the nearest of the colour set: n levels a channel, or the chosen colours
 RGB nearestOfSet(const Layer& l, const PaletteMap* pm, RGB c) {
     if (l.p3.w() > 0.5f && pm && pm->n > 0) {
         const int i = pm->nearest(clamp01(c.r), clamp01(c.g), clamp01(c.b));
@@ -371,16 +342,9 @@ RGB nearestOfSet(const Layer& l, const PaletteMap* pm, RGB c) {
     return {toLevel(c.r, n), toLevel(c.g, n), toLevel(c.b, n)};
 }
 constexpr float kBiasReach = 31.5f / 64.0f;
-// Ordered dither by bias: the threshold's offset (bias, -0.5..0.5 times the
-// strength) over the set's count is added to the colour as stored, and the nearest of the set
-// taken. A colour on one of the set, or near it, stays that colour: flat ground stays flat, and
-// only a tone between two of the set breaks into both.
 RGB ditherCell(const Layer& l, const PaletteMap* pm, RGB c, float bias) {
     const bool chosen = l.p3.w() > 0.5f && pm && pm->n > 0;
-    // the offset reaches no further than Bayer 8's own: 31.5/64 either way, so a colour a
-    // hair past a quarter step from a level stays it under blue noise's extremes too
     const float b = std::clamp(bias, -kBiasReach * l.p2.z(), kBiasReach * l.p2.z());
-    // over the set's count: the colours, or the levels a channel (a depth's over it in p6.yzw)
     const bool fed = l.p6.y() > 0.5f;
     const float n = std::max(l.p2.y(), 2.0f);
     const float nr = chosen ? float(pm->n) : fed ? l.p6.y() : n, ng = chosen ? float(pm->n) : fed ? l.p6.z() : n,
@@ -389,9 +353,6 @@ RGB ditherCell(const Layer& l, const PaletteMap* pm, RGB c, float bias) {
     return nearestOfSet(l, pm, {push(c.r, nr), push(c.g, ng), push(c.b, nb)});
 }
 
-// How much of an edge each cell sits on, 0..1: the strongest channel's Sobel step over its eight
-// neighbours (the far edges repeated), a full black-to-white step reading 1, eased in between
-// 0.15 and 0.9; mediafilter.glsl's mfEdge. Into `out`, one a cell.
 void edgesOf(const std::vector<RGB>& g, int gw, int gh, std::vector<float>& out) {
     out.resize(g.size());
     for (int cy = 0; cy < gh; ++cy) {
@@ -412,11 +373,6 @@ void edgesOf(const std::vector<RGB>& g, int gw, int gh, std::vector<float>& out)
     }
 }
 
-// Pixelate and dither: whole cells across the picture (fit 2), one colour a cell, the
-// cell's average; fit 0 and 1 cut at the far edge, 1 centring the cut. Dither then reduces
-// the cells to its colour set: lifted about mid grey by its contrast, and either thresholded
-// (ordered) or with each cell's error carried to the next (Ostromoukhov's shares by level,
-// serpentine, in the light the gamma option names), either eased at the picture's edges.
 void cells(const Layer& l, const PaletteMap* pm, std::vector<RGB>& px, int w, int h) {
     const float size = std::max(1.0f, std::floor(l.p2.x() + 0.5f));
     const float fit = l.kind == Pixelate ? l.p2.y() : l.p3.y();
@@ -449,9 +405,6 @@ void cells(const Layer& l, const PaletteMap* pm, std::vector<RGB>& px, int w, in
             grid[size_t(cy) * gw + cx] = count ? RGB{sum.r / count, sum.g / count, sum.b / count} : RGB{0, 0, 0};
         }
     if (l.kind == Dither) {
-        // Tone, before the reduction: levels (the picture's own 1st and 99th percentile of
-        // lightness with auto levels, else black and white), the midtone curve, the brightness
-        // offset, then contrast about mid grey
         float black = l.p4.w(), white = l.p5.x();
         if (l.p5.y() > 0.5f && !grid.empty()) {
             std::vector<float> lum(grid.size());
@@ -461,8 +414,6 @@ void cells(const Layer& l, const PaletteMap* pm, std::vector<RGB>& px, int w, in
             black = lum[lo];
             std::nth_element(lum.begin(), lum.begin() + hi, lum.end());
             white = lum[hi];
-            // a picture of near one tone is left as it is: the stretch fades in from a range of
-            // 0.04 to full at 0.15, so a flat or one-colour picture is never blown up into texture
             const float w = std::clamp((white - black - 0.04f) / 0.11f, 0.0f, 1.0f);
             black *= w; white = 1.0f - (1.0f - white) * w;
         }
@@ -475,7 +426,6 @@ void cells(const Layer& l, const PaletteMap* pm, std::vector<RGB>& px, int w, in
         };
         for (RGB& c : grid) c = {tone(c.r), tone(c.g), tone(c.b)};
         const int pattern = int(l.p2.w() + 0.5f);
-        // edges: where the toned cells step, the dither or the carried error eased by this much
         const float keepEdges = std::clamp(l.p6.x(), 0.0f, 1.0f);
         std::vector<float> ease;
         if (keepEdges > 0.0f) {
@@ -486,12 +436,10 @@ void cells(const Layer& l, const PaletteMap* pm, std::vector<RGB>& px, int w, in
             const bool linear = l.p3.x() > 0.5f;
             auto toL = [&](float v) { return linear ? toLinear(v) : v; };
             auto fromL = [&](float v) { return linear ? fromLinear22(v) : v; };
-            // Ostromoukhov's shares by each cell's own level, before any carried error
             std::vector<unsigned char> level(grid.size());
             for (size_t i = 0; i < grid.size(); ++i) level[i] = (unsigned char)std::lround(clamp01(lumOf(grid[i])) * 255.0f);
             std::vector<RGB> lin(grid.size());
             for (size_t i = 0; i < grid.size(); ++i) lin[i] = {toL(grid[i].r), toL(grid[i].g), toL(grid[i].b)};
-            // spread: the share of the error passed on; serpentine: every other row right to left
             const float spread = std::clamp(l.p5.z(), 0.0f, 1.0f);
             const bool serpentine = l.p5.w() > 0.5f;
             for (int cy = 0; cy < gh; ++cy) {
@@ -533,10 +481,8 @@ void cells(const Layer& l, const PaletteMap* pm, std::vector<RGB>& px, int w, in
         }
 }
 
-}  // namespace
+}
 
-// a tint through its stops at 256 steps of lightness, evenly spaced, each pair blended in OKLab,
-// as the shaders draw it
 std::vector<float> tintRampOf(const std::vector<QRgb>& stops) {
     const int n = int(stops.size());
     std::vector<float> lab(size_t(n) * 3), out(256 * 3);
@@ -552,11 +498,9 @@ std::vector<float> tintRampOf(const std::vector<QRgb>& stops) {
     return out;
 }
 
-// No cells: a row at a time, each layer a tight loop over the row's channels.
 void rowLayer(const Layer& l, float* __restrict r, float* __restrict g, float* __restrict b, int w, int y,
               const PaletteMap* pm = nullptr) {
     const float o = l.opacity;
-    // the new colour, clamped, mixed in by the layer's opacity: loops the compiler can vectorise
 #define MF_PUT(NR, NG, NB) do { \
         const float nr_ = std::clamp(NR, 0.0f, 1.0f), ng_ = std::clamp(NG, 0.0f, 1.0f), nb_ = std::clamp(NB, 0.0f, 1.0f); \
         r[x] += (nr_ - r[x]) * o; g[x] += (ng_ - g[x]) * o; b[x] += (nb_ - b[x]) * o; } while (0)
@@ -610,7 +554,6 @@ void rowLayer(const Layer& l, float* __restrict r, float* __restrict g, float* _
                    0.272f * r[x] + 0.534f * g[x] + 0.131f * b[x]);
         break;
     case HueShift: {
-        // hueRotate, its angle's sine and cosine taken once a row
         const float a = l.p2.x() * float(M_PI) / 180.0f, k = 0.57735f, cs = std::cos(a), sn = std::sin(a);
         for (int x = 0; x < w; ++x) {
             const float axis = k * k * (r[x] + g[x] + b[x]) * (1.0f - cs);
@@ -645,7 +588,7 @@ QImage applyPerPixel(const QImage& in, const std::vector<Layer>& layers, bool op
     for (int y = 0; y < h; ++y) {
         const QRgb* row = reinterpret_cast<const QRgb*>(in.constScanLine(y));
         QRgb* to = reinterpret_cast<QRgb*>(out.scanLine(y));
-        if (opaque) {   // a decoded JPEG: no alpha to divide out, and the loops vectorise
+        if (opaque) {
             for (int x = 0; x < w; ++x) {
                 const QRgb p = row[x];
                 r[x] = float((p >> 16) & 0xff) * (1.0f / 255); g[x] = float((p >> 8) & 0xff) * (1.0f / 255);
@@ -723,4 +666,4 @@ QImage apply(const QImage& src, const std::vector<Layer>& layers) {
     return out;
 }
 
-}  // namespace mediafilter
+}

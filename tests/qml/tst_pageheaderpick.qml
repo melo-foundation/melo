@@ -4,9 +4,6 @@ import "../../src/qml"
 import "../../src/qml/views"
 import "../../src/qml/components/appearance/pick.js" as Pick
 
-// Home's page header owns the air above, beside and below its tool row: a
-// pick there finds the Page header, whose insets set it.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_pageheaderpick.qml
 Item {
     id: root
     width: 900; height: 500
@@ -41,7 +38,6 @@ Item {
             compare(Pick.pickAt(root, 2, r.y + 5, []).id, "pageHeader")
             compare(Pick.pickAt(root, 450, r.y + row().height + 2, []).id, "pageHeader")
         }
-        // the row is its tallest control, with the same air above and below it
         function test_the_row_is_its_tallest_control() {
             let tallest = 0
             for (let i = 0; i < row().children.length; ++i)
@@ -63,7 +59,6 @@ Item {
             Theme.tsChanged(); wait(20)
             compare(Theme.pageHeaderAir, 3, "never under 3")
         }
-        // what PickHost.stackAt builds: the kind items under the point, then the box
         function stackAt(x, y) {
             const items = Pick.itemsAt(root, x, y, [])
             const out = []
@@ -83,7 +78,7 @@ Item {
             ThemeEdit.clear()
         }
         function test_what_the_row_holds_stays_above_the_box() {
-            const b = row().children[0]   // the refresh button
+            const b = row().children[0]
             const p = b.mapToItem(root, b.width / 2, b.height / 2)
             const s = stackAt(p.x, p.y)
             verify(s.indexOf(child("pageHeader")) < 0, "the button's own element owns its face")

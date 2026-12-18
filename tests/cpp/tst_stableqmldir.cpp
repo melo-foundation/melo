@@ -6,7 +6,6 @@
 
 #include "StableQmlDir.h"
 
-// An AppImage's QML, copied to a path that stays the same for its build.
 class TstStableQmlDir : public QObject {
     Q_OBJECT
 
@@ -19,7 +18,6 @@ class TstStableQmlDir : public QObject {
         QVERIFY(f.open(QIODevice::ReadWrite));
         QVERIFY(f.setFileTime(mtime, QFileDevice::FileModificationTime));
     }
-    // one build's QML, as a mount of it shows it
     static void mount(const QString& dir, const QByteArray& mainBody = "Main") {
         const QDateTime built = QDateTime::fromSecsSinceEpoch(1'700'000'000);
         write(dir + "/Main.qml", mainBody, built);
@@ -27,8 +25,6 @@ class TstStableQmlDir : public QObject {
     }
 
 private slots:
-    // Two mounts of the same build land on one copy, so the second start hits
-    // the cache the first one wrote.
     void sameBuildSamePath() {
         QTemporaryDir tmp;
         mount(tmp.path() + "/.mount_a/qml");
@@ -43,7 +39,6 @@ private slots:
         QCOMPARE(card.readAll(), QByteArray("Card"));
     }
 
-    // Another build never reads the old one's files.
     void otherBuildOtherPath() {
         QTemporaryDir tmp;
         mount(tmp.path() + "/.mount_a/qml", "Main v1");
@@ -57,7 +52,6 @@ private slots:
         QCOMPARE(main.readAll(), QByteArray("Main v2!"));
     }
 
-    // Nowhere to copy to: the mount is used as it is.
     void unwritableFallsBack() {
         QTemporaryDir tmp;
         mount(tmp.path() + "/.mount_a/qml");
@@ -66,7 +60,6 @@ private slots:
                  tmp.path() + "/.mount_a/qml");
     }
 
-    // Copies no build has used for 30 days go; recent ones stay.
     void oldCopiesArePruned() {
         QTemporaryDir tmp;
         const QString root = tmp.path() + "/cache/qml";

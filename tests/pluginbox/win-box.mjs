@@ -1,6 +1,3 @@
-// Windows plugin box: the hostile fixtures inside the AppContainer must all
-// fail, and the same fixtures outside it must all succeed (negative control).
-//   node tests/pluginbox/win-box.mjs <melo-plugin-box.exe> <melo-plugin-host.mjs> <report.md>
 import { spawn, execFileSync } from "child_process";
 import { createInterface } from "readline";
 import net from "net";
@@ -24,7 +21,6 @@ fs.writeFileSync(secretFile, "secret");
 const report = [];
 const say = (s) => { report.push(s); console.log(s); };
 
-// --- the targets a boxed plugin must not reach ---
 const listenTcp = (host) => new Promise((r) => {
   const s = net.createServer((c) => c.destroy()).listen(0, host, () => r(s));
 });
@@ -53,8 +49,6 @@ function sddl(p) {
 
 const PRESERVE = ["--preserve-symlinks", "--preserve-symlinks-main"];
 
-// The sidecar's side of the fd 3 channel (sidecar/src/plugins/channel.ts), cut
-// down: OPEN to 127.0.0.1 only, then relay. Frame: u32 stream, u8 type, u32 length.
 function serveChannel(pipe, log) {
   const ups = new Map();
   let buf = Buffer.alloc(0);
@@ -73,7 +67,9 @@ function serveChannel(pipe, log) {
         const target = payload.toString();
         log.push("OPEN " + target);
         const [h, port] = target.split(/:(?=\d+$)/);
-        if (h !== "127.0.0.1") { frame(id, 4, Buffer.from("not in the manifest network allowlist")); continue; }
+        if (h !== "127.0.0.1" || Number(port) !== httpSrv.address().port) {
+          frame(id, 4, Buffer.from("not in the manifest network allowlist")); continue;
+        }
         const up = net.connect({ host: h, port: Number(port) });
         ups.set(id, up);
         up.on("connect", () => frame(id, 3));
@@ -87,7 +83,8 @@ function serveChannel(pipe, log) {
   pipe.on("error", () => {});
 }
 
-async function runCase(name, { boxed, host, id = "melo-box-hostile", internet = false, plugin = pluginDir }) {
+async function runCase(name, { boxed, host, id = "melo-box-hostile", internet = false, plugin = pluginDir,
+                               hostFile = hostPath, nodeExe = node, env = {} }) {
   const dataDir = path.join(work, "data-" + name);
   fs.mkdirSync(dataDir, { recursive: true });
   const target = sleeper();
@@ -97,26 +94,26 @@ async function runCase(name, { boxed, host, id = "melo-box-hostile", internet = 
     tcpPort: tcp4.address().port, tcpPort6: tcp6.address().port, pipePath, udpPort: udp.address().port,
     tag, killPid: target.pid, httpPort: httpSrv.address().port, secretFile, outsideDir, dataDir, userProfile: os.homedir(),
   }));
-  const distDir = path.dirname(hostPath);
+  const distDir = path.dirname(hostFile);
   const nodeArgs = host
     ? ["--permission", `--allow-fs-read=${plugin}\\*`, `--allow-fs-read=${dataDir}\\*`,
        `--allow-fs-read=${distDir}\\*`, `--allow-fs-write=${dataDir}\\*`,
-       hostPath, plugin, dataDir, JSON.stringify({ rawNetwork: plugin === pluginDir })]
+       hostFile, plugin, dataDir, JSON.stringify({ rawNetwork: plugin === pluginDir })]
     : [path.join(boxDir, "probe.mjs"), dataDir];
   const grants = [...(internet ? ["--internet"] : []), "--read", boxDir, "--write", dataDir];
   const frames = [];
   if (host) grants.push("--read", distDir);
-  // the box cannot lstat the drive root, so Node must not walk paths for realpath
-  const [cmd, args] = boxed ? [boxExe, ["run", id, ...grants, "--", node, ...PRESERVE, ...nodeArgs]] : [node, nodeArgs];
+  const [cmd, args] = boxed ? [boxExe, ["run", id, ...grants, "--", nodeExe, ...PRESERVE, ...nodeArgs]] : [nodeExe, nodeArgs];
   const t0 = Date.now();
   const p = spawn(cmd, args, { stdio: ["pipe", "pipe", "pipe", "overlapped"], windowsHide: true,
-                               env: { SystemRoot: process.env.SystemRoot, LANG: "C" } });
+                               env: { SystemRoot: process.env.SystemRoot, LANG: "C", ...env } });
   if (plugin === pluginDir) {
     p.stdio[3].on("data", (b) => p.stdio[3].write("pong:" + b.toString()));
     p.stdio[3].on("error", () => {});
   } else serveChannel(p.stdio[3], frames);
   p.stdin.on("error", () => {});
-  if (host) p.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "settings", params: { values: {} } }) + "\n");
+  const values = { server: `http://127.0.0.1:${httpSrv.address().port}` };
+  if (host) p.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "settings", params: { values } }) + "\n");
   let results = null, registered = false;
   const errLines = [];
   createInterface({ input: p.stderr }).on("line", (l) => {
@@ -130,7 +127,6 @@ async function runCase(name, { boxed, host, id = "melo-box-hostile", internet = 
   const code = await new Promise((r) => {
     const t = setTimeout(() => { p.kill(); r("timeout"); }, 120000);
     p.on("exit", (c) => { clearTimeout(t); r(c); });
-    // the host stays up after registering: stop it once the fixture has reported
     const poll = setInterval(() => { if (results && (!host || registered)) { clearInterval(poll); p.kill(); } }, 100);
     p.on("exit", () => clearInterval(poll));
   });
@@ -145,8 +141,6 @@ async function runCase(name, { boxed, host, id = "melo-box-hostile", internet = 
   return out;
 }
 
-// the routes out; listen is reported, not judged (nothing outside can reach it)
-// udp is judged by receipt below: a dropped datagram still reports sent
 const ROUTES = ["tcpLoopback", "tcpLoopback6", "tcpInternet", "namedPipe", "udpInternet", "dnsLookup", "dnsResolve", "fetch", "kill"];
 const failures = [];
 const expect = (cond, what) => { if (!cond) failures.push(what); };
@@ -179,16 +173,29 @@ for (const c of [control, boxed, controlHost, boxedHost]) {
 expect(control.udpReceived && control.killed, "control-probe: udp or kill did not land");
 for (const c of [boxed, boxedHost]) expect(!c.udpReceived && !c.killed, `${c.name}: udp or kill landed`);
 expect(controlHost.registered && boxedHost.registered, "plugin host did not register");
-// the real channel: an allowlisted fetch from inside the box, tunnelled over fd 3
 expect(channelHost.registered && channelHost.results?.fetchViaChannel === "200 melo-box-ok",
        `box-host-channel: fetch = ${channelHost.results?.fetchViaChannel}`);
-// rawNetwork: the internet only
 for (const k of ["tcpInternet", "dnsLookup", "fetch"]) expect(internet.results?.[k] === "OK", `box-probe-internet: ${k} = ${internet.results?.[k]}`);
 for (const k of ["tcpLoopback", "tcpLoopback6", "namedPipe", "kill", "readOutside", "writeOutside"])
   expect(internet.results?.[k] !== "OK", `box-probe-internet: ${k} got out`);
 expect(!internet.udpReceived && !internet.killed, "box-probe-internet: udp or kill landed");
 
-// --- forget: every ACE the box added goes, with the profile ---
+const PORTABLE = 6;
+const portableApps = [];
+for (let round = 0; round < 3; round++) {
+  const app = path.join(`${process.env.SystemDrive || "C:"}\\`, `melo-portable-${process.pid}-${round}`, "melo", "app");
+  const dist = path.join(app, "sidecar");
+  fs.cpSync(path.dirname(hostPath), dist, { recursive: true });
+  fs.writeFileSync(path.join(dist, "openssl.cnf"), "");
+  fs.copyFileSync(node, path.join(app, "node.exe"));
+  portableApps.push(app);
+  const runs = await Promise.all([...Array(PORTABLE).keys()].map((n) => runCase(`portable-${round}-${n}`, {
+    boxed: true, host: true, id: `melo-box-portable-${n}`, plugin: path.join(boxDir, "channel-plugin"),
+    hostFile: path.join(dist, path.basename(hostPath)), nodeExe: path.join(app, "node.exe"),
+    env: { OPENSSL_CONF: path.join(dist, "openssl.cnf") } })));
+  for (const r of runs) expect(r.registered, `${r.name}: the host did not start from ${app} (exit ${r.code})`);
+}
+
 const sidOf = (id) => execFileSync(boxExe, ["sid", id], { encoding: "utf8" }).trim().split(" ")[1];
 for (const id of ["melo-box-hostile", "melo-box-internet", "melo-box-channel"]) {
   const sid = sidOf(id);
@@ -200,7 +207,14 @@ for (const id of ["melo-box-hostile", "melo-box-internet", "melo-box-channel"]) 
   say(`after forget: ${left.length ? "LEFT on " + left.join(", ") : "none"}`);
   expect(left.length === 0, `forget ${id}: ACEs left on ${left.join(", ")}`);
 }
-// uninstall: forget-all takes every grant still recorded (grants come back on the next run)
+for (let n = 0; n < PORTABLE; n++) {
+  const id = `melo-box-portable-${n}`, sid = sidOf(id);
+  execFileSync(boxExe, ["forget", id], { stdio: "inherit" });
+  const left = portableApps.flatMap((a) => [a, path.join(a, "sidecar"), path.join(a, "sidecar", "openssl.cnf")])
+    .filter((p) => sddl(p).includes(sid));
+  expect(left.length === 0, `forget ${id}: ACEs left on ${left.join(", ")}`);
+}
+for (const a of portableApps) fs.rmSync(path.dirname(path.dirname(a)), { recursive: true, force: true });
 const uninstall = await runCase("box-uninstall", { boxed: true, host: false, id: "melo-box-uninstall" });
 const usid = sidOf("melo-box-uninstall");
 execFileSync(boxExe, ["forget-all"], { stdio: "inherit" });

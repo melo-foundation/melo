@@ -3,26 +3,20 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// Esc closes an open dropdown and leaves the window under it open; the next
-// Esc is that window's. A window's Esc is its own while it has the keys, though
-// Qt counts every window of a transient family active.
 Item {
     id: root
     width: 400; height: 300
 
     DropMenu { id: dm }
     property int hostEsc: 0
-    // gated as melo's windows gate theirs
     Shortcut { sequence: "Escape"; enabled: root.Window.window !== null && root.Window.window.contentItem.focus
                onActivated: root.hostEsc++ }
 
-    // as on a desktop, the open menu is the window keys go to
     function open() {
         dm.openAt(root.Window.window, 0, 40, root.rows(5), null)
         dm.requestActivate()
     }
 
-    // two windows of the test window's family, both shown
     property int aEsc: 0
     property int bEsc: 0
     MeloWindow { id: wa; width: 200; height: 150; onCloseRequested: root.aEsc++ }

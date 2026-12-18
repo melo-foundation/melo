@@ -20,10 +20,6 @@
 #include "VideoPlanes.h"
 #include "MediaFilter.h"
 
-// The planar material on a real GPU: NV12 and I420 with known YUV come out as
-// the RGB the colour matrix says; padded strides and odd sizes do not shear; a
-// size change shows the new picture; the crossfade and item opacity blend.
-// Not offscreen: the software scene graph has no materials, so this skips there.
 class FakeSource : public VideoFrameSource {
 public:
     VideoView v;
@@ -32,9 +28,6 @@ public:
 
 struct Yuv { int y, u, v; };
 
-// Left half `left`, right half `right` (top and bottom when `vertical`). `pad` is
-// extra bytes on each luma row (chroma rows get pad/2 rounded up to even).
-// BT.709, limited unless `full`.
 static std::shared_ptr<VideoPixels> planar(VideoFormat fmt, int w, int h, Yuv left, Yuv right,
                                            int pad = 0, bool full = false, bool vertical = false) {
     const int cw = (w + 1) / 2, ch = (h + 1) / 2;
@@ -73,7 +66,6 @@ static std::shared_ptr<const VideoPixels> rgba(int w, int h, QColor c) {
     return px;
 }
 
-// BT.709 limited: grey 128 → 130; white 235 → 255
 static const Yuv kGrey{128, 128, 128}, kWhite{235, 128, 128}, kRed{63, 102, 240}, kBlue{32, 240, 118};
 
 class TstVideoPlanes : public QObject {
@@ -82,7 +74,6 @@ class TstVideoPlanes : public QObject {
     QQuickView* view_ = nullptr;
     QQuickItem* surf_ = nullptr;
 
-    // fractions of the window, so the device pixel ratio does not matter
     QColor at(double fx, double fy) {
         const QImage shot = view_->grabWindow();
         return shot.pixelColor(int(shot.width() * fx), int(shot.height() * fy));
@@ -100,7 +91,6 @@ class TstVideoPlanes : public QObject {
         src_.v = {std::move(main), std::move(incoming), mix, QString()};
     }
 
-    // The planar frame's RGBA twin, as the deck's converter makes it (BT.709 limited only).
     static void addTwin(const std::shared_ptr<VideoPixels>& px) {
         px->makeRgba = [p = px.get()]() -> std::shared_ptr<const VideoPixels> {
             auto buf = std::make_shared<std::vector<unsigned char>>(std::size_t(p->width) * p->height * 4, 255);
@@ -125,7 +115,6 @@ class TstVideoPlanes : public QObject {
 
     static int s_linkFails, s_pipelineFails;
     static QtMessageHandler s_prevHandler;
-    // Qt's program binary cache, as qt.opengl.diskcache logs it: links saved and binaries loaded on the GUI thread
     static std::atomic<int> s_guiSaved, s_guiLoaded, s_anyCached;
     static void countCache(QtMsgType t, const QMessageLogContext& c, const QString& m) {
         const bool saved = m.startsWith(QLatin1String("Saving program binary"));
@@ -147,7 +136,6 @@ class TstVideoPlanes : public QObject {
 
     QQuickView* makeView() {
         auto* view = new QQuickView;
-        // links go to the program binary cache, where qt.opengl.diskcache logs them
         QQuickGraphicsConfiguration gc = view->graphicsConfiguration();
         gc.setAutomaticPipelineCache(false);
         view->setGraphicsConfiguration(gc);
@@ -168,10 +156,9 @@ class TstVideoPlanes : public QObject {
 
 private slots:
     void initTestCase() {
-        // a cold program cache: every program links once in this run
         QVERIFY(cacheDir_.isValid());
         qputenv("XDG_CACHE_HOME", QFile::encodeName(cacheDir_.path()));
-        qputenv("QSG_RENDER_LOOP", "basic");   // melo's: the scene graph renders on the GUI thread
+        qputenv("QSG_RENDER_LOOP", "basic");
         QLoggingCategory::setFilterRules(QStringLiteral("qt.opengl.diskcache.debug=true"));
         s_cachePrev = qInstallMessageHandler(countCache);
         qmlRegisterType<VideoSurface>("Melo", 1, 0, "VideoSurface");
@@ -185,8 +172,6 @@ private slots:
         surf_ = view_->contentItem()->childItems().value(0)->findChild<QQuickItem*>("s");
         QVERIFY(surf_);
     }
-    // The first picture of each format links nothing on the GUI thread: its programs were linked
-    // on a thread of their own. A cold link of the media filter held the window 5-8 s.
     void theFirstPictureLinksNoProgramOnTheGuiThread() {
         if (view_->rendererInterface()->graphicsApi() != QSGRendererInterface::OpenGL) QSKIP("not OpenGL");
         QTRY_VERIFY_WITH_TIMEOUT(videoPlanesWarmDone(), 60000);
@@ -217,7 +202,6 @@ private slots:
         show(planar(VideoFormat::NV12, 8, 8, kGrey, kGrey, 0, true));
         expect(0.5, 0.5, 128, 128, 128);
     }
-    // 161x91 with 15 bytes of luma padding a row: left stays red down to the bottom row
     void paddedOddFramesAreNotSheared() {
         show(planar(VideoFormat::NV12, 161, 91, kRed, kBlue, 15));
         expect(0.125, 0.5, 255, 0, 0);
@@ -228,7 +212,6 @@ private slots:
         expect(0.875, 0.5, 0, 0, 255);
         expect(0.125, 0.94, 255, 0, 0);
     }
-    // 321x241: odd luma and chroma rows, unpadded (stride 321) and padded (328, chroma 326 / 165)
     void oddWidthFramesKeepTheirRightEdge() {
         for (VideoFormat f : {VideoFormat::NV12, VideoFormat::I420})
             for (int pad : {0, 7}) {
@@ -241,7 +224,6 @@ private slots:
                 expect(0.98, 0.02, 0, 0, 255);
             }
     }
-    // red over blue: a flipped upload puts blue on top
     void theTopRowIsTheTop() {
         show(planar(VideoFormat::NV12, 8, 8, kRed, kBlue, 0, false, true));
         expect(0.5, 0.06, 255, 0, 0);
@@ -266,7 +248,6 @@ private slots:
         show(planar(VideoFormat::NV12, 8, 8, kGrey, kGrey));
         expect(0.5, 0.5, 130, 130, 130);
     }
-    // the main picture turns from a texture node into planes mid-fade and stays under it
     void anRgbaMainTurnsPlanarUnderTheFade() {
         show(rgba(8, 8, Qt::red));
         expect(0.5, 0.5, 255, 0, 0);
@@ -286,23 +267,19 @@ private slots:
         surf_->setProperty("opacity", 1.0);
         expect(0.5, 0.5, 255, 255, 255);
     }
-    // the theme's media filter in the planes' shader: grey takes the red half to its
-    // luminance, tint maps it between two colours, and a picture with no filter is as it was
     void theMediaFilterDrawsInTheShader() {
         show(planar(VideoFormat::NV12, 8, 8, kRed, kBlue));
         expect(0.125, 0.5, 255, 0, 0);
         surf_->setProperty("filter", QStringLiteral("5:1:0:0:0:0:0:0:0:0"));
-        expect(0.125, 0.5, 77, 77, 77, 4);       // 0.3 of red
-        expect(0.875, 0.5, 28, 28, 28, 4);       // 0.11 of blue
-        surf_->setProperty("filter", QStringLiteral("12:1:0:0:1:0:1:1:0:0"));   // blue at black, yellow at white
+        expect(0.125, 0.5, 77, 77, 77, 4);
+        expect(0.875, 0.5, 28, 28, 28, 4);
+        surf_->setProperty("filter", QStringLiteral("12:1:0:0:1:0:1:1:0:0"));
         expect(0.125, 0.5, 77, 77, 178, 4);
-        surf_->setProperty("filter", QStringLiteral("4:1:0:0:0:0:0:0:0:0;5:0:0:0:0:0:0:0:0:0"));   // inverted; grey at none
+        surf_->setProperty("filter", QStringLiteral("4:1:0:0:0:0:0:0:0:0;5:0:0:0:0:0:0:0:0:0"));
         expect(0.125, 0.5, 0, 255, 255);
         surf_->setProperty("filter", QString());
         expect(0.125, 0.5, 255, 0, 0);
     }
-    // A playing video takes every change to its filter, an option past eight (dither's tone, edges)
-    // or a chosen colour included, not only the first eight options: each field is its own change
     void everyFilterFieldIsAChange() {
         VideoPlanesMaterial m(nullptr, VideoFormat::NV12);
         const QStringList base = QStringLiteral("10:1:1:2:1:3:1:2:1:1:1:0:1:0:1:0:0.8:1:1:0:0:0:0:0:0:0").split(QLatin1Char(':'));
@@ -311,25 +288,20 @@ private slots:
         QVERIFY2(!m.setFilter(mediafilter::parse(base.join(QLatin1Char(':')) + colours)), "the same code is no change");
         for (int i = 1; i < base.size(); ++i) {
             QStringList f = base;
-            f[i] = QString::number(f[i].toDouble() + (i == 1 ? -0.25 : 0.25));   // opacity stops at 1
+            f[i] = QString::number(f[i].toDouble() + (i == 1 ? -0.25 : 0.25));
             QVERIFY2(m.setFilter(mediafilter::parse(f.join(QLatin1Char(':')) + colours)), qPrintable(QStringLiteral("field %1").arg(i)));
             QVERIFY(m.setFilter(mediafilter::parse(base.join(QLatin1Char(':')) + colours)));
         }
         QVERIFY2(m.setFilter(mediafilter::parse(base.join(QLatin1Char(':')) + QStringLiteral("@1a1a2e,f2ede0"))), "a chosen colour");
     }
-    // and draws it: a dither's brightness (past the first eight options) moves a held frame
     void aDitherToneChangeReachesAHeldFrame() {
         show(planar(VideoFormat::NV12, 8, 8, kRed, kBlue));
-        // two levels, no texture, sRGB, contrast 1; brightness 0, then +0.5
         surf_->setProperty("filter", QStringLiteral("10:1:1:2:0:3:0:2:1:0:1:0:1:0:1:0:0.8:1:0:0:0:0:0:0:0:0"));
         expect(0.125, 0.5, 255, 0, 0);
         surf_->setProperty("filter", QStringLiteral("10:1:1:2:0:3:0:2:1:0:1:0.5:1:0:1:0:0.8:1:0:0:0:0:0:0:0:0"));
         expect(0.125, 0.5, 255, 255, 255);
         surf_->setProperty("filter", QString());
     }
-    // A material whose pipeline does not build draws its frames as RGBA, and the
-    // program is tried once, not once a frame. A second window: the first one's RHI
-    // has already built the real material.
     void aPipelineThatDoesNotBuildDrawsRgba() {
         VideoPlanesShaderFiles& files = videoPlanesShaderFiles();
         const VideoPlanesShaderFiles real = files;
@@ -354,8 +326,6 @@ private slots:
         QCOMPARE(s_linkFails, 1);
         QCOMPARE(s_pipelineFails, 0);
     }
-    // Quit during a link that outlasts it: the process ends within a second of quit, with quit's code.
-    // MELO_WARM_DELAY_MS makes each link 30 s; the child quits 0-400 ms into the warm-up.
     void quitDuringTheWarmUpDoesNotWaitForIt() {
         if (view_->rendererInterface()->graphicsApi() != QSGRendererInterface::OpenGL) QSKIP("not OpenGL");
         int cutShort = 0;
@@ -397,8 +367,6 @@ int TstVideoPlanes::s_linkFails = 0;
 int TstVideoPlanes::s_pipelineFails = 0;
 QtMessageHandler TstVideoPlanes::s_prevHandler = nullptr;
 
-// The child of quitDuringTheWarmUpDoesNotWaitForIt, quitting as melo's main does: windows go,
-// then videoPlanesExitIfLinking, then the application object.
 static int quitChild(int argc, char** argv) {
     QGuiApplication app(argc, argv);
     const int afterMs = argc > 2 ? std::atoi(argv[2]) : 0;

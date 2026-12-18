@@ -2,8 +2,6 @@ import QtQuick
 import QtTest
 import "../../src/qml"
 
-// Every picture takes the media filter as it stands: on screen as a preview moves, one
-// scrolled in during the preview on the next look, and all of them on OK or Cancel.
 Item {
     id: host
     width: 400; height: 300
@@ -15,7 +13,6 @@ Item {
             Repeater {
                 id: pics
                 model: 12
-                // a card: the picture in a box of its own, as MediaTile's
                 Item {
                     id: card
                     required property int index

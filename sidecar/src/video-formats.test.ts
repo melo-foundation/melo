@@ -1,7 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { codecOf, isStillAtHeight, isStillFormat, parseCodecs, pickVideoFormat, videoCacheKey } from "./video-formats";
 
-// YouTube's formats for dQw4w9WgXcQ (YTMUSIC client), trimmed.
 const rick = [
   { itag: 18,  has_video: true, has_audio: true,  width: 640,  height: 360,  fps: 25, bitrate: 444000,  mime_type: 'video/mp4; codecs="avc1.42001E, mp4a.40.2"' },
   { itag: 313, has_video: true, has_audio: false, width: 3840, height: 2160, fps: 25, bitrate: 18077000, mime_type: 'video/webm; codecs="vp9"' },
@@ -39,7 +38,7 @@ describe("pickVideoFormat", () => {
     expect(pickVideoFormat(rick, 2160, ["vp9"])?.itag).toBe(313);
   });
   it("never picks a muxed or audio format", () => {
-    expect(pickVideoFormat(rick, 360, ["h264"])).toBeNull();   // 18 is muxed, no h264 360p video-only here
+    expect(pickVideoFormat(rick, 360, ["h264"])).toBeNull();
   });
   it("is null when nothing fits the cap or the codecs", () => {
     expect(pickVideoFormat(rick, 240, ["vp9", "av1", "h264"])).toBeNull();
@@ -56,7 +55,6 @@ describe("pickVideoFormat", () => {
 
 describe("isStillFormat", () => {
   it("calls the still picture a still and the real video a video", () => {
-    // a still (zh7ihYKaqYs) and a real video (dQw4w9WgXcQ), 1080p VP9
     expect(isStillFormat({ width: 1920, height: 1080, bitrate: 143000 })).toBe(true);
     expect(isStillFormat({ width: 1920, height: 1080, bitrate: 1549000 })).toBe(false);
     expect(isStillFormat({ width: 1280, height: 720, bitrate: 89000 })).toBe(true);

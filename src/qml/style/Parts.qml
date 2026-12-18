@@ -1,8 +1,6 @@
 pragma Singleton
 import QtQml
 
-// Parts a component builds only while it needs them: one Component per file for
-// every instance, in place of an idle Loader item in each.
 QtObject {
     readonly property var comps: ({})
     function make(file, parent, props) {

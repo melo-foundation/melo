@@ -2,35 +2,23 @@ import QtQuick
 import ".."
 import "../.."
 
-// A theme's tile: melo's Library page in a small window of its own, drawn in
-// that theme by the app's own title bar, header, tabs, cards and bar. It runs
-// only in PreviewBaker's engine, whose ThemeBackend is the theme being baked
-// and whose PlayerState is a fixed track, paused. The baker draws this size
-// at the ratio that fills the tile, so it keeps the tile's 16:10.
 Item {
     id: scene
     objectName: "themePreview"
     width: 560; height: 350
-    Component.onCompleted: Theme.held = true   // still frames
-    // the look fixture's tracks; its art ships beside this file
+    Component.onCompleted: Theme.held = true
     readonly property var tracks: [
         { t: "Morning Static", a: "Low Orbit", n: 1 }, { t: "Paper Lanterns", a: "Kestrel & The Tide", n: 2 },
         { t: "A Title Long Enough That It Has To Stop", a: "The Ensemble Of Many Names", n: 3 }]
-    // the bar's rows build over idle frames; the baker asks for them now
     function settle() { bar.finishShown() }
-    // the bar on its layout, built and still: the baker reads the picture once
-    // this is true and every picture has loaded
     readonly property bool settled: {
         const lay = bar.shownItem as BarLayout
         return !!lay && bar.shownLayout === bar.layout && lay.ready && !bar.swapping && !bar.pending && !bar.morphing
             && lay.fade === (lay.alt ? 1 : 0) && Math.abs(bar.height - bar.settledHeight) < 0.5
     }
-    // a row's captions end a gap above its cell's bottom
     readonly property real rowH: GridUi.cellHFor(page.cellW) - Theme.gap(8)
-    // the heading stays while the first row fits under it; else the page is scrolled to the row's top
     readonly property real scrollY: 2 * Theme.pageHeaderAir + head.height + rowH > page.height ? Theme.pageHeaderAir + head.height : 0
 
-    // the desk under a see-through theme
     Rectangle {
         anchors.fill: parent
         gradient: Gradient {
@@ -38,7 +26,6 @@ Item {
             GradientStop { position: 1; color: "#2d323b" }
         }
     }
-    // the window's ground, as Main's: what an adaptive surface samples
     Item {
         id: windowGround
         anchors.fill: parent
@@ -46,14 +33,11 @@ Item {
         Component.onCompleted: Theme.backdrop = windowGround
         Surface { anchors.fill: parent; role: "window"; radius: Theme.windowRadius; backdrop: null }
     }
-    // by source: the Melo module is the app's, and a test engine has none
     Loader {
         id: bgLoader
         anchors.fill: parent
-        // by depth: under the panels, over them and under the bar, or over the bar
         z: ({ overPage: 2.5, overPanels: 2.5, overBar: 4, overFrame: 4, top: 4 })[Theme.bgDepth] || 0.5
         source: "../BackgroundLayer.qml"
-        // the structural surfaces draw it over their fill, as Main's do
         onLoaded: {
             const b = item as Item
             item.hold = true
@@ -94,7 +78,6 @@ Item {
             }
             AppTabBar { id: tabs; y: 44; width: parent.width; backdrop: windowGround; ground: false }
         }
-        // the Library page as LibraryView lays it out: its heading row, then the grid
         Surface {
             id: page
             readonly property string themeScope: "page"
@@ -104,14 +87,12 @@ Item {
             overBackground: true
             clip: true
             readonly property real availW: width - 2 * GridUi.padLeft
-            // three, where LibraryView would drop to two at this width
             readonly property int cols: 3
-            // narrower where a whole row would not fit above the bar (Hi-Fi's tall deck): never cut
             readonly property real fitW: 8 + (height - Theme.pageHeaderAir + Theme.gap(8) - 1) / (9 / 16 + GridUi.captionBand / 160)
             readonly property real cellW: Math.floor(Math.min(availW / cols, fitW))
             Item {
                 id: head
-                visible: scene.scrollY === 0   // scrolled off: none of it shows
+                visible: scene.scrollY === 0
                 x: GridUi.padLeft; y: Theme.pageHeaderAir - scene.scrollY
                 width: page.availW
                 height: Math.max(titleRow.height, playAll.height)
@@ -133,7 +114,7 @@ Item {
                 y: head.y + head.height + Theme.pageHeaderAir
                 columns: page.cols
                 Repeater {
-                    model: scene.tracks.slice(0, page.cols)   // one row: no part of the next shows above the bar
+                    model: scene.tracks.slice(0, page.cols)
                     Item {
                         required property var modelData
                         required property int index
@@ -145,7 +126,7 @@ Item {
                             title_: modelData.t
                             meta_: modelData.a
                             duration: 240
-                            selected: index === 0   // the one playing
+                            selected: index === 0
                             art: Qt.resolvedUrl("preview-art/local-look-" + String(modelData.n).padStart(3, "0") + ".png")
                         }
                     }

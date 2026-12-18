@@ -2,7 +2,6 @@
 #include <QStringList>
 #include <functional>
 
-// Hardware first, then AV1 (dav1d is the cheapest software decode), VP9, H.264.
 inline QStringList videoCodecPreference(const std::function<bool(const char*)>& hasFactory) {
     static const struct { const char* factory; const char* codec; } table[] = {
         {"vaav1dec", "av1"}, {"vavp9dec", "vp9"}, {"vah264dec", "h264"},

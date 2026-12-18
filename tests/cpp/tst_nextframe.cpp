@@ -3,8 +3,6 @@
 #include <QQuickWindow>
 #include "NextFrame.h"
 
-// A blur or contrast change reaches the screen with the surface's next commit:
-// presentNextFrame has to swap a frame on an idle window under the basic loop.
 class TestNextFrame : public QObject {
     Q_OBJECT
 
@@ -17,7 +15,6 @@ class TestNextFrame : public QObject {
                     Qt::DirectConnection);
             win.show();
         }
-        // drawn, then nothing more to draw
         bool idle() {
             if (!QTest::qWaitFor([this] { return swaps > 0; }, 3000)) return false;
             QTest::qWait(200);
@@ -32,7 +29,6 @@ private slots:
         if (!r.idle()) QSKIP("no frames on this platform");
     }
 
-    // the trap: a bare requestUpdate renders and presents nothing
     void requestUpdateSwapsNothing() {
         Rig r;
         QVERIFY(r.idle());
@@ -50,9 +46,6 @@ private slots:
         QVERIFY(QTest::qWaitFor([&] { return r.swaps > before; }, 2000));
     }
 
-    // Wayland input-region changes (setInputEnabled / setInputRegion) commit on
-    // the next frame; an idle window showing a static poster must swap one frame
-    // when its mask changes and none when re-asked for the same mask.
     void applyWindowMaskSwapsOnlyOnChange() {
         Rig r;
         QVERIFY(r.idle());
@@ -65,20 +58,17 @@ private slots:
         QVERIFY(QTest::qWaitFor([&] { return r.swaps > before; }, 2000));
         QTest::qWait(100);
 
-        // Unchanged mask swaps nothing (preserves resize-silence rule)
         before = r.swaps;
         QVERIFY(!applyWindowMask(&r.win, off, true));
         QTest::qWait(150);
         QCOMPARE(r.swaps, before);
 
-        // Restoring input swaps one frame to latch wl_surface.set_input_region
         before = r.swaps;
         QVERIFY(applyWindowMask(&r.win, full, true));
         QCOMPARE(r.win.mask(), full);
         QVERIFY(QTest::qWaitFor([&] { return r.swaps > before; }, 2000));
         QTest::qWait(100);
 
-        // Non-Wayland (commit=false) updates the mask without scheduling a frame
         before = r.swaps;
         QVERIFY(applyWindowMask(&r.win, off, false));
         QCOMPARE(r.win.mask(), off);

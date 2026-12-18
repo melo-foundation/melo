@@ -1,17 +1,13 @@
-// "Not interested" and "Don't recommend channel" on a feed item. YouTube puts
-// both in a signed-in item's menu as feedback tokens, and none in a guest's.
-
 export interface FeedbackAction {
-  token: string;    // sent to /feedback to act
-  undo?: string;    // sent to /feedback to take it back
-  notice?: string;  // what YouTube shows in the item's place ("Video removed")
+  token: string;
+  undo?: string;
+  notice?: string;
 }
 export interface Feedback {
   notInterested?: FeedbackAction;
   dontRecommend?: FeedbackAction;
 }
 
-// The menu icon names each action; its label is in the account's language.
 const ICONS: Record<string, keyof Feedback> = {
   NOT_INTERESTED: "notInterested",
   REMOVE: "dontRecommend",
@@ -59,9 +55,6 @@ function kindOf(icon: string, label: string): keyof Feedback | null {
   return null;
 }
 
-// The two actions from an item's menu, in any of its forms: a renderer's
-// menuServiceItemRenderer list, or a lockup's sheet of listItemViewModels.
-// null when the item carries neither.
 export function parseFeedback(item: any): Feedback | null {
   const out: Feedback = {};
   const visit = (o: any, depth: number): void => {
@@ -90,8 +83,6 @@ export function withFeedback<T extends object>(o: T, item: any): T & { feedback?
   return fb ? { ...o, feedback: fb } : o;
 }
 
-// The body /feedback takes for one token, an action's or its undo's, as
-// youtubei.js's FeedbackEndpoint builds it.
 export function feedbackBody(token: string): Record<string, unknown> {
   return { feedbackTokens: [token], isFeedbackTokenUnencrypted: false, shouldMerge: false };
 }

@@ -1,26 +1,19 @@
-// Every yt-dlp run, and every temporary folder one writes into, goes through
-// here, so the sidecar can end them all when it exits.
-//
-// yt-dlp's release binary unpacks ~80 MB into TMPDIR on each start and runs as
-// a parent and a child. Each run gets its own process group: killing the
-// parent alone leaves the child running. Each run also gets its own TMPDIR,
-// removed when it exits: yt-dlp copies the browser's cookie database there.
-// It is stopped with SIGINT, then SIGTERM, then SIGKILL: only SIGINT lets
-// Python remove that copy (measured: SIGTERM leaves yt_dlp*/temporary.sqlite).
-
+import { ytdlpProxyEnv } from "./proxy";
 import { spawn, type ChildProcess } from "child_process";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, statfsSync, symlinkSync, unlinkSync } from "fs";
 import { homedir, tmpdir } from "os";
 import { basename, dirname, isAbsolute, join } from "path";
-import { BrowserNotAllowedError, browserAllowed, cookieBrowsersIn } from "./browser-access";
+import { BrowserNotAllowedError, browserCookiesAllowed, cookieBrowsersIn } from "./browser-access";
+import { appName } from "./env";
+import { assertChildHome } from "./real-home-guard";
+import { lowerIfLow } from "./low-priority";
 
 const unixGroups = process.platform !== "win32";
 
-export interface DirRoom { dir: string; free: number }   // free < 0: not usable
+export interface DirRoom { dir: string; free: number }
 
 const UNPACK_ROOM = 512 * 1024 ** 2;
 
-/** The first folder while it has room for a few unpacks, else the roomiest. */
 export function chooseUnpackDir(dirs: DirRoom[]): string {
   const usable = dirs.filter((d) => d.free >= 0);
   if (!usable.length) return dirs[0].dir;
@@ -28,7 +21,6 @@ export function chooseUnpackDir(dirs: DirRoom[]): string {
   return usable.reduce((a, b) => (b.free > a.free ? b : a)).dir;
 }
 
-// A folder that is ours: not a link, owned by this user.
 function isOwnFolder(dir: string): boolean {
   try {
     const st = lstatSync(dir);
@@ -36,7 +28,6 @@ function isOwnFolder(dir: string): boolean {
   } catch { return false; }
 }
 
-// A 0700 folder that is ours, made if missing.
 function ownFolder(dir: string): string | null {
   try { mkdirSync(dir, { recursive: true, mode: 0o700 }); } catch { return null; }
   return isOwnFolder(dir) ? dir : null;
@@ -47,53 +38,58 @@ function freeBytes(dir: string | null): number {
   try { const s = statfsSync(dir); return s.bavail * s.bsize; } catch { return -1; }
 }
 
-/** melo's own temporary folders on Linux: ~/.cache/melo/tmp (<config>/tmp when
- *  MELO_CONFIG_DIR names one, so a test config never writes the real cache), and
- *  a private one under /tmp. */
-export function ownTmpDirs(env: NodeJS.ProcessEnv = process.env): string[] {
-  const cache = env.XDG_CACHE_HOME || join(homedir(), ".cache");
-  const own = env.MELO_CONFIG_DIR ? join(env.MELO_CONFIG_DIR, "tmp") : join(cache, "melo", "tmp");
-  return [own, join(tmpdir(), `melo-${process.getuid ? process.getuid() : 0}`)];
+export function shortTmp(base = "/tmp"): string {
+  return join(base, `melo-${process.getuid ? process.getuid() : 0}`);
 }
 
-/** Where yt-dlp unpacks and melo's temporary folders go: melo's cache folder,
- *  or /tmp when the cache's disk is short (a live session's home is tiny). */
-export function privateTmp(): string {
+export function ownTmpDirs(env: NodeJS.ProcessEnv = process.env, name = appName()): string[] {
+  const cache = env.XDG_CACHE_HOME || join(homedir(), ".cache");
+  const own = env.MELO_CONFIG_DIR ? join(env.MELO_CONFIG_DIR, "tmp") : join(cache, name, "tmp");
+  return [own, shortTmp()];
+}
+
+export function privateTmp(dirs: string[] = ownTmpDirs()): string {
   if (process.platform !== "linux") return tmpdir();
-  const dirs = ownTmpDirs().map((d) => { const o = ownFolder(d); return { dir: o ?? d, free: freeBytes(o) }; });
-  return chooseUnpackDir(dirs);
+  const [own, short] = dirs;
+  const o = ownFolder(own);
+  const shortRoom = isOwnFolder(short) ? short : existsSync(short) ? null : dirname(short);
+  const rooms = [{ dir: o ?? own, free: freeBytes(o) }, { dir: short, free: freeBytes(shortRoom) }];
+  const pick = chooseUnpackDir(rooms);
+  return pick === short ? ownFolder(short) ?? rooms[0].dir : pick;
 }
 
 const running = new Set<ChildProcess>();
 const tempDirs = new Set<string>();
 
-/** A process the exit handler ends with the yt-dlp runs (headless Chrome). */
 export function trackChild(child: ChildProcess): void {
   running.add(child);
   child.once("exit", () => running.delete(child));
 }
 
-/** A 0700 folder under privateTmp(), removed by removeTempDir or at exit. Its
- *  name carries this sidecar's pid, so a sweep can tell a dead run's folder. */
-export function makeTempDir(prefix: string): string {
+const TEMP_PREFIXES = ["melo-cookies-", "melo-subs-", "melo-chrome-", "melo-run-", "melo-libc-",
+  "melo-storage-", "melo-firefox-", "melo-jar-"] as const;
+export type TempPrefix = typeof TEMP_PREFIXES[number];
+
+export function makeTempDir(prefix: TempPrefix): string {
   const dir = mkdtempSync(join(privateTmp(), `${prefix}${process.pid}-`));
   tempDirs.add(dir);
   return dir;
 }
 
-/** A folder made elsewhere, removed by removeTempDir or at exit like makeTempDir's. */
 export function trackTempDir(dir: string): void {
   tempDirs.add(dir);
+}
+
+export function untrackTempDir(dir: string): void {
+  tempDirs.delete(dir);
 }
 
 export function tempDirTracked(dir: string): boolean {
   return tempDirs.has(dir);
 }
 
-// Windows: a file still open in a process that is exiting fails with EBUSY.
 const RM_RETRIES = { maxRetries: 5, retryDelay: 200 } as const;
 
-/** Removes a temporary folder; false (and a log line) when it could not. */
 export function removeTempDir(dir: string): boolean {
   tempDirs.delete(dir);
   try { rmSync(dir, { recursive: true, force: true, ...RM_RETRIES }); return true; }
@@ -104,12 +100,9 @@ export function removeTempDir(dir: string): boolean {
 }
 
 const LOADER = "ld-linux-x86-64.so.2";
-// glibc's own libraries and the zlib yt-dlp_linux's bootloader links: all it
-// takes from a host
 const LIBC_FILES = [LOADER, "libc.so.6", "libm.so.6", "libdl.so.2", "libpthread.so.0", "librt.so.1", "libutil.so.1",
   "libresolv.so.2", "libanl.so.1", "libnss_dns.so.2", "libnss_files.so.2", "libmvec.so.1", "libz.so.1"];
 
-/** The anylinux AppImage's library folder (sharun's), when it carries a glibc loader. */
 export function bundledLibDir(env: NodeJS.ProcessEnv = process.env,
                               platform: NodeJS.Platform = process.platform): string | null {
   if (platform !== "linux" || !env.SHARUN_DIR) return null;
@@ -124,9 +117,6 @@ function readOrNull(path: string): Buffer | null {
   try { return readFileSync(path); } catch { return null; }
 }
 
-/** The host's libc is musl: its loader is there and no glibc loader is. Read from
- *  the files, since node in the anylinux AppImage runs on its own glibc. gcompat's
- *  ld-linux is a musl program; a glibc loader carries GLIBC_PRIVATE. */
 export function hostIsMusl(exists: (path: string) => boolean = existsSync,
                            read: (path: string) => Buffer | null = readOrNull): boolean {
   if (!exists(MUSL_LOADER)) return false;
@@ -137,7 +127,6 @@ export function hostIsMusl(exists: (path: string) => boolean = existsSync,
 const LIBC_PATHS = ["/lib/x86_64-linux-gnu/libc.so.6", "/lib64/libc.so.6", "/usr/lib/libc.so.6",
   "/usr/lib64/libc.so.6", "/lib/libc.so.6"];
 
-/** The host glibc's [major, minor], from its banner ("release version 2.11.1"). */
 export function hostGlibc(read: (path: string) => Buffer | null = readOrNull,
                           paths: string[] = LIBC_PATHS): [number, number] | null {
   for (const p of paths) {
@@ -147,8 +136,6 @@ export function hostGlibc(read: (path: string) => Buffer | null = readOrNull,
   return null;
 }
 
-/** True on musl or a glibc before 2.17, the oldest yt-dlp_linux runs on. A glibc
- *  version that cannot be read counts as new enough. */
 export function hostNeedsLibc(musl: () => boolean = hostIsMusl,
                               glibc: () => [number, number] | null = hostGlibc): boolean {
   if (musl()) return true;
@@ -159,10 +146,6 @@ export function hostNeedsLibc(musl: () => boolean = hostIsMusl,
 export interface BundledLibc { loader: string; libDir: string; bin: string }
 let libc: BundledLibc | null | undefined;
 
-/** In the anylinux AppImage, where the host cannot run yt-dlp_linux (musl before 1.2
- *  crashes yt-dlp_musllinux), it runs on the bundled glibc. A folder of links to glibc
- *  and zlib alone, so neither the host's libraries nor the rest of the bundle stand
- *  in for what PyInstaller unpacks. */
 export function bundledLibc(): BundledLibc | null {
   if (libc !== undefined) return libc;
   libc = null;
@@ -179,10 +162,6 @@ export function bundledLibc(): BundledLibc | null {
   return libc;
 }
 
-/** LD_LIBRARY_PATH, not --library-path: PyInstaller starts its child through the
- *  loader again, without the loader's arguments. PATH holds the bundle's programs
- *  alone: a host program yt-dlp starts (Python's platform runs uname) would load this
- *  glibc under its own loader and crash. */
 export function launchCommand(bin: string, argv: string[], env: NodeJS.ProcessEnv, via: BundledLibc | null):
     { file: string; args: string[]; env: NodeJS.ProcessEnv } {
   if (!via) return { file: bin, args: argv, env };
@@ -192,8 +171,6 @@ export function launchCommand(bin: string, argv: string[], env: NodeJS.ProcessEn
 const INT_GRACE_MS = 3000;
 const KILL_GRACE_MS = 2000;
 
-// SIGINT to the group, SIGTERM to what ignored it, then SIGKILL. Without a
-// grace (the exit handler, which removes the run's folder itself): SIGTERM.
 function stopTree(child: ChildProcess, grace = true): void {
   const pid = child.pid;
   if (pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
@@ -203,16 +180,12 @@ function stopTree(child: ChildProcess, grace = true): void {
   }
   try { process.kill(-pid, grace ? "SIGINT" : "SIGTERM"); }
   catch {
-    // not a group leader (a child spawned without detached): the child alone
-    try { child.kill(grace ? "SIGINT" : "SIGTERM"); } catch { /* gone */ }
+    try { child.kill(grace ? "SIGINT" : "SIGTERM"); } catch { }
     if (grace) setTimeout(() => { if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL"); },
                           INT_GRACE_MS + KILL_GRACE_MS).unref();
     return;
   }
   if (!grace) return;
-  // Closed: the run and every child holding its pipes have exited, and the
-  // group id may be another process's; no further signal. Exited alone is not
-  // enough: the unpacked child can outlive its launcher.
   let closed = false;
   child.once("close", () => { closed = true; });
   const gone = (): boolean => closed;
@@ -221,29 +194,25 @@ function stopTree(child: ChildProcess, grace = true): void {
     try { process.kill(-pid, "SIGTERM"); } catch { return; }
     setTimeout(() => {
       if (gone()) return;
-      try { process.kill(-pid, "SIGKILL"); } catch { /* gone */ }
+      try { process.kill(-pid, "SIGKILL"); } catch { }
     }, KILL_GRACE_MS).unref();
   }, INT_GRACE_MS).unref();
 }
 
-// onLine: each whole stdout line as it comes; one it returns true for is not kept in stdout
 export interface RunOptions {
   timeout?: number; maxBuffer?: number; onLine?: (line: string) => boolean;
-  cookieBrowser?: string;   // a browser the run reads through a jar melo wrote from it
+  cookieBrowser?: string;
 }
 export interface RunResult { stdout: string; stderr: string }
 
-// The best stereo opus, then AAC: Premium's 774/141 where the account has them,
-// else 251/140. Plain bestaudio picks TV itag 258, 6-channel AAC at ~3x the bytes.
 export const AUDIO_FORMAT =
   "bestaudio[acodec=opus][audio_channels<=2]/bestaudio[ext=m4a][audio_channels<=2]/bestaudio[audio_channels<=2]/bestaudio/best";
 
-// A full disk shows up as PyInstaller failing to unpack a module.
+export const HEAD_AUDIO_FORMAT = "249/139/worstaudio[audio_channels<=2]/worstaudio/bestaudio/best";
+
 export const UNPACK_FAILED = /Failed to extract|No space left on device|Disk quota exceeded/;
 export const unpackFailedMessage = (): string => `yt-dlp could not unpack into ${privateTmp()}: the disk is full`;
 
-/** argv shows to every local user (/proc/<pid>/cmdline), and extractor args
- *  can hold a PO token and visitor_data: those go in on stdin as a config file. */
 export function splitConfigArgs(args: string[]): { argv: string[]; config: string } {
   const argv: string[] = [], lines: string[] = [];
   for (let i = 0; i < args.length; i++) {
@@ -254,15 +223,10 @@ export function splitConfigArgs(args: string[]): { argv: string[]; config: strin
   return lines.length ? { argv: ["--config-locations", "-", ...argv], config: lines.join("\n") + "\n" } : { argv, config: "" };
 }
 
-// What each path option names: a file, a folder, or a folder then a template.
 const PATH_OPTIONS: Record<string, "file" | "dir" | "template"> = {
   "--cookies": "file", "-P": "dir", "--paths": "dir", "-o": "template", "--output": "template",
 };
 
-/** yt-dlp expands $NAME (and %NAME% on Windows) in path options and fills -o's
- *  folder as a template; POSIX has no escape. A folder holding $ or % is passed
- *  as a link in the run's folder, the cwd, by a relative name. Returns the
- *  argv and the links made. */
 export function linkPathArgs(args: string[], runDir: string): { argv: string[]; links: string[] } {
   const argv = [...args], links: string[] = [];
   for (let i = 0; i < argv.length - 1; i++) {
@@ -279,41 +243,38 @@ export function linkPathArgs(args: string[], runDir: string): { argv: string[]; 
   return { argv, links };
 }
 
-/** Runs yt-dlp like execFile: resolves with its output on exit 0, rejects with
- *  an Error carrying code, signal, killed, stdout and stderr otherwise. */
-// Runs reading a browser's cookies, so turning the browser off ends them.
 const browserRuns = new Map<ChildProcess, { browsers: string[]; revoke: (browser: string) => void }>();
 
-/** Ends every running yt-dlp that reads `browser`'s cookies; each rejects with
- *  BrowserNotAllowedError. Returns how many were stopped. */
 export function stopBrowserRuns(browser: string): number {
   let n = 0;
   for (const [, run] of browserRuns) if (run.browsers.includes(browser)) { run.revoke(browser); n++; }
   return n;
 }
 
+export function stopAllBrowserRuns(): number {
+  let n = 0;
+  for (const [, run] of browserRuns) { run.revoke(run.browsers[0]); n++; }
+  return n;
+}
+
 export function runYtdlp(bin: string, args: string[], opts: RunOptions = {}): Promise<RunResult> {
-  // no run reads a browser melo may not read
   const reads = [...cookieBrowsersIn(args), ...(opts.cookieBrowser ? [opts.cookieBrowser] : [])];
-  const denied = reads.find((b) => !browserAllowed(b));
+  const denied = reads.find((b) => !browserCookiesAllowed(b));
   if (denied !== undefined) return Promise.reject(new BrowserNotAllowedError(denied));
+  if (reads.length) { try { assertChildHome(process.env); } catch (e) { return Promise.reject(e); } }
   const maxBuffer = opts.maxBuffer ?? 1024 * 1024;
   const split = splitConfigArgs(args);
-  // never the user's own yt-dlp config or plugins: a --cookies-from-browser or
-  // --download-archive line there would run inside every melo run
   const config = split.config;
-  // nothing is unpacking now, so any unpack folder left is a leftover
   if (running.size === 0) sweepStale();
   let tmp: string;
   try { tmp = makeTempDir("melo-run-"); } catch (e) { return Promise.reject(e); }
   const paths = linkPathArgs(split.argv, tmp);
   const argv = ["--ignore-config", "--no-plugin-dirs", ...paths.argv];
-  // a Windows junction is unlinked first, so removing the folder never follows it
-  const unlinkAll = (): void => { for (const l of paths.links) { try { unlinkSync(l); } catch { /* gone */ } } };
+  const unlinkAll = (): void => { for (const l of paths.links) { try { unlinkSync(l); } catch { } } };
   return new Promise((resolve, reject) => {
     let child: ChildProcess;
     try {
-      const run = launchCommand(bin, argv, { ...process.env, TMPDIR: tmp, TMP: tmp, TEMP: tmp }, bundledLibc());
+      const run = launchCommand(bin, argv, { ...ytdlpProxyEnv(argv, process.env), TMPDIR: tmp, TMP: tmp, TEMP: tmp }, bundledLibc());
       child = spawn(run.file, run.args, {
         cwd: tmp,
         detached: unixGroups,
@@ -322,11 +283,11 @@ export function runYtdlp(bin: string, args: string[], opts: RunOptions = {}): Pr
         windowsHide: true,
       });
     } catch (e) { unlinkAll(); removeTempDir(tmp); reject(e); return; }
-    if (config) { child.stdin!.on("error", () => { /* exited first */ }); child.stdin!.end(config); }
+    if (config) { child.stdin!.on("error", () => { }); child.stdin!.end(config); }
+    lowerIfLow(child.pid);
     running.add(child);
     let revoked = "";
     if (reads.length) browserRuns.set(child, { browsers: reads, revoke: (b) => { revoked = b; stop(); } });
-    // what the run left (an unpack, a cookie database copy) goes with it
     const finished = (): void => {
       running.delete(child);
       browserRuns.delete(child);
@@ -337,7 +298,6 @@ export function runYtdlp(bin: string, args: string[], opts: RunOptions = {}): Pr
     let stdout = "", stderr = "", killed = false, overflow = false;
     const stop = (): void => { killed = true; stopTree(child); };
     const timer = opts.timeout ? setTimeout(stop, opts.timeout) : null;
-    // decoded across chunks: a character split between two reads stays whole
     child.stdout!.setEncoding("utf8");
     child.stderr!.setEncoding("utf8");
     let partial = "";
@@ -370,15 +330,17 @@ export function runYtdlp(bin: string, args: string[], opts: RunOptions = {}): Pr
   });
 }
 
-/** Ends every running yt-dlp and removes every temporary folder. Synchronous,
- *  for the exit handler: process.exit() skips the finally blocks of pending
- *  work, and nothing can wait here, so runs only get SIGTERM; one that ignores
- *  it is ended by reapOrphans at the next start. */
+const shutdownHooks: Array<() => void> = [];
+export function onShutdown(fn: () => void): void {
+  shutdownHooks.push(fn);
+}
+
 export function shutdownYtdlp(): void {
+  for (const fn of shutdownHooks) { try { fn(); } catch { } }
   for (const child of running) stopTree(child, false);
   running.clear();
   for (const dir of tempDirs) {
-    try { rmSync(dir, { recursive: true, force: true }); } catch { /* gone */ }
+    try { rmSync(dir, { recursive: true, force: true }); } catch { }
   }
   tempDirs.clear();
 }
@@ -387,21 +349,16 @@ process.on("exit", shutdownYtdlp);
 
 const STALE_TEMP_MS = 10 * 60 * 1000;
 const STALE_UNPACK_MS = 2 * 60 * 1000;
-// every prefix a temporary folder of melo's may have: the next start sweeps them
-const TEMP_PREFIXES = ["melo-cookies-", "melo-subs-", "melo-chrome-", "melo-run-", "melo-libc-",
-  "melo-storage-", "melo-firefox-", "melo-jar-"];
 
 function olderThan(path: string, ms: number, now: number): boolean {
   try { return now - statSync(path).mtimeMs > ms; } catch { return false; }
 }
 
-function pidAlive(pid: number): boolean {
+export function pidAlive(pid: number): boolean {
   try { process.kill(pid, 0); return true; }
   catch (e: any) { return e?.code === "EPERM"; }
 }
 
-// A melo folder is stale once the sidecar named in it is gone; one without a
-// pid (older builds) once it is old.
 function staleMeloDir(path: string, rest: string, now: number): boolean {
   const pid = /^(\d+)-/.exec(rest)?.[1];
   if (pid === undefined) return olderThan(path, STALE_TEMP_MS, now);
@@ -409,18 +366,12 @@ function staleMeloDir(path: string, rest: string, now: number): boolean {
   return n === process.pid || !pidAlive(n);
 }
 
-/** Removes what earlier runs left: melo's temporary folders in `own` and
- *  `shared`, and yt-dlp's unpack folders and cookie database copies (yt_dlp*)
- *  in `own` only, since other programs use a shared temp folder too. Folders
- *  this sidecar still uses are kept. Returns how many it removed. */
 export function sweepStale(
   own: string | string[] | null = process.platform === "linux" ? ownTmpDirs() : null,
-  // the runtime folder holds Firefox cookie jars
   shared: string[] = [tmpdir(), ...(process.platform === "linux" && process.env.XDG_RUNTIME_DIR ? [process.env.XDG_RUNTIME_DIR] : [])],
   now = Date.now(),
 ): number {
   let removed = 0;
-  // a folder named like melo's but not ours (a link, another user's) is never swept
   const owned = (own === null ? [] : Array.isArray(own) ? own : [own]).filter(isOwnFolder);
   const bases = [...owned, ...shared.filter((d) => !owned.includes(d))];
   for (const base of bases) {
@@ -435,43 +386,36 @@ export function sweepStale(
           ? olderThan(path, STALE_UNPACK_MS, now)
         : false;
       if (!stale) continue;
-      try { rmSync(path, { recursive: true, force: true }); removed++; } catch { /* not ours */ }
+      try { rmSync(path, { recursive: true, force: true }); removed++; } catch { }
     }
   }
   return removed;
 }
 
-/** Linux: the pids of yt-dlp processes run from `bin` whose sidecar is gone
- *  (reparented to init or a systemd user manager). */
 export function findOrphans(bin: string, procRoot = "/proc"): number[] {
   if (!existsSync(procRoot)) return [];
   const read = (p: string): string => { try { return readFileSync(p, "utf-8"); } catch { return ""; } };
-  const runs = new Map<number, number>();   // pid -> ppid, for yt-dlp runs of `bin`
+  const runs = new Map<number, number>();
   for (const name of readdirSync(procRoot)) {
     if (!/^\d+$/.test(name)) continue;
-    // through the bundled loader, the binary is the loader's first argument
     const argv = read(join(procRoot, name, "cmdline")).split("\0");
     if (argv[0] !== bin && !(basename(argv[0]) === LOADER && argv[1] === bin)) continue;
-    // the ppid is the 2nd field after the parenthesised command name
     const stat = read(join(procRoot, name, "stat"));
     runs.set(Number(name), Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]));
   }
-  // an orphan, and the child it unpacked and started
   const orphans = [...runs].filter(([, ppid]) =>
     ppid === 1 || read(join(procRoot, String(ppid), "comm")).trim() === "systemd").map(([pid]) => pid);
   const children = [...runs].filter(([, ppid]) => orphans.includes(ppid)).map(([pid]) => pid);
   return [...orphans, ...children];
 }
 
-/** Ends yt-dlp processes an earlier sidecar left behind (it was killed before
- *  its exit handler ran). Returns how many. */
 export function reapOrphans(bin: string): number {
   if (process.platform !== "linux") return 0;
   const pids = findOrphans(bin);
   let n = 0;
-  const send = (sig: NodeJS.Signals): void => { for (const pid of pids) { try { process.kill(pid, sig); } catch { /* gone */ } } };
+  const send = (sig: NodeJS.Signals): void => { for (const pid of pids) { try { process.kill(pid, sig); } catch { } } };
   for (const pid of pids) {
-    try { process.kill(pid, "SIGINT"); n++; } catch { /* gone */ }
+    try { process.kill(pid, "SIGINT"); n++; } catch { }
   }
   setTimeout(() => { send("SIGTERM"); setTimeout(() => send("SIGKILL"), KILL_GRACE_MS).unref(); }, INT_GRACE_MS).unref();
   return n;

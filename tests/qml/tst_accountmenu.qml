@@ -2,10 +2,6 @@ import QtQuick
 import QtTest
 import "../../src/qml/components/accounts.js" as Accounts
 
-// Which identity melo speaks as, and who that is. The title bar's menu and
-// the settings window's account choice are the same list; it is built here
-// so the two cannot disagree about what exists, which one is on, or which
-// Google account a browser is signed in as.
 TestCase {
     name: "AccountMenu"
 
@@ -53,7 +49,6 @@ TestCase {
     }
 
     function test_the_browser_in_use_stays_listed_when_detection_misses_it() {
-        // a store yt-dlp can still read, in a place the detector does not know
         const e = list({ browsers: ["firefox"], cookieSource: "browser", browser: "brave" })
         const b = e.find((x) => x.id === "brave")
         verify(b)
@@ -103,9 +98,6 @@ TestCase {
         compare(Accounts.browserLabel(""), "")
     }
 
-    // what picking an entry writes, and in what order — the title bar and the
-    // settings window both pick through this
-    // property setters, as Settings has: applyChoice assigns plainly
     function fakeSettings(src, prof, br) {
         const s = { writes: [], v: { cookieSource: src, cookieProfile: prof, browser: br } }
         for (const k of ["cookieSource", "cookieProfile", "browser"])
@@ -143,8 +135,6 @@ TestCase {
         compare(e.find((x) => x.kind === "none").key, "none:none")
     }
 
-    // asking about an identity names it outright, so the answer never depends
-    // on whether a settings write has reached the sidecar yet
     function fakeRpc(reply) {
         return { calls: [], rpc(m, p, cb) { this.calls.push({ m: m, p: p }); cb(reply) } }
     }
@@ -171,9 +161,6 @@ TestCase {
         verify(!called)
     }
 
-    // a browser's login changes outside melo, so a status asked when a menu
-    // opens re-reads the browser's store rather than answer from what was
-    // read at start
     function test_a_fresh_ask_tells_the_sidecar_to_reread_the_browser() {
         const host = fakeRpc({ ok: true, result: { signedIn: false } })
         Accounts.askStatus(host, "browser", "chromium", () => {}, true)
@@ -185,12 +172,9 @@ TestCase {
         compare(host.calls[0].p, { source: "browser", browser: "chromium" })
     }
 
-    // a browser being re-read says so, rather than show the answer from
-    // before — which, right after a sign-in or out, is the wrong one
     function test_a_browser_being_re_read_says_checking() {
         const e = list({ cookieSource: "browser", status: { "browser:chromium": ada }, checking: { "browser:chromium": true } })
         compare(e.find((x) => x.id === "chromium").label, "Chromium · checking…")
-        // the account it last knew is not claimed while it checks
         compare(e.find((x) => x.id === "chromium").account, null)
     }
     function test_a_failed_ask_reports_its_key_to_the_failure_handler() {
@@ -224,7 +208,6 @@ TestCase {
         compare(Accounts.browsersToAsk(browsers, true, "browser", "firefox", { firefox: false }), [])
     }
 
-    // a browser is a name until picked; melo asks before it reads one
     function test_a_browser_melo_may_not_read_is_its_name_and_asks_first() {
         const e = list({ access: {}, status: { "browser:chromium": ada } })
         const c = e.find((x) => x.id === "chromium")
@@ -266,5 +249,73 @@ TestCase {
         verify(Accounts.allowedIn({ chrome: true }, "Chrome"))
         verify(!Accounts.allowedIn({ chrome: false }, "chrome"))
         verify(!Accounts.allowedIn(undefined, "chrome"))
+    }
+
+    function test_with_legacy_off_no_browser_is_listed() {
+        compare(labels(list({ legacy: false })), ["Default", "Jazz", "No account"])
+    }
+    function test_the_browser_in_use_stays_listed() {
+        const e = list({ legacy: false, cookieSource: "browser", browser: "chromium" })
+        compare(labels(e), ["Chromium", "Default", "Jazz", "No account"])
+        verify(e[0].active)
+    }
+    function test_legacy_used_lists_browsers_as_before() {
+        verify(Accounts.legacyShown("used"))
+        verify(Accounts.legacyShown(""))
+        verify(Accounts.legacyShown(undefined))
+        verify(Accounts.legacyShown("on"))
+        verify(!Accounts.legacyShown("off"))
+        compare(labels(list({ legacy: Accounts.legacyShown("used") })), ["Firefox", "Chromium", "Default", "Jazz", "No account"])
+    }
+    function test_a_guest_entry_says_whether_it_is_signed_in() {
+        const e = list({ status: { "guest:Jazz": ada } })
+        verify(e.find((x) => x.id === "Jazz").signedIn)
+        verify(!e.find((x) => x.id === "Default").signedIn)
+    }
+
+    readonly property var idle: ({ state: "idle" })
+    function rows(over, signin, busy) {
+        const e = list(over)
+        return Accounts.signInRows({ active: Accounts.activeOf(e), signin: signin || idle, busy: !!busy })
+    }
+    function test_a_signed_out_profile_offers_sign_in() {
+        compare(rows({}), [{ label: "Sign in", act: "signin", enabled: true }])
+    }
+    function test_a_signed_in_profile_offers_sign_out() {
+        compare(rows({ status: { "guest:Default": ada } }), [{ label: "Sign out", act: "signout", enabled: true }])
+    }
+    function test_no_account_offers_sign_in() {
+        compare(rows({ cookieSource: "none" }), [{ label: "Sign in", act: "signin", enabled: true }])
+        compare(Accounts.signInRows({ active: null, signin: idle, busy: false }),
+                [{ label: "Sign in", act: "signin", enabled: true }])
+    }
+    function test_a_browser_identity_offers_neither() {
+        compare(rows({ cookieSource: "browser", status: { "browser:chromium": ada } }), [])
+        compare(rows({ cookieSource: "browser" }), [])
+    }
+    function test_while_signing_in_the_menu_shows_signing_in_and_cancel() {
+        const w = { state: "waiting", profile: "Default", browser: "Chrome" }
+        compare(rows({}, w), [{ label: "Signing in…", act: "", enabled: false },
+                              { label: "Cancel", act: "cancel", enabled: true }])
+        compare(rows({ cookieSource: "browser" }, w).map((r) => r.label), ["Signing in…", "Cancel"])
+    }
+    function test_a_request_in_flight_disables_the_action() {
+        compare(rows({}, idle, true), [{ label: "Sign in", act: "signin", enabled: false }])
+    }
+    function test_the_account_value_names_who_is_signed_in() {
+        const w = { state: "waiting", profile: "Default", browser: "Chrome" }
+        compare(Accounts.signInLabel(w, Accounts.activeOf(list({}))), "Signing in…")
+        compare(Accounts.signInLabel(idle, Accounts.activeOf(list({ status: { "guest:Default": ada } }))), "Ada Lovelace")
+        compare(Accounts.signInLabel(idle, Accounts.activeOf(list({ status: { "guest:Default": { signedIn: true, account: null } } }))), "Signed in")
+        compare(Accounts.signInLabel(idle, Accounts.activeOf(list({}))), "Signed out")
+        compare(Accounts.signInLabel(idle, null), "Signed out")
+    }
+
+    function test_each_account_has_its_own_add_new_liked_songs() {
+        compare(Accounts.likedAddNewKey({ cookieSource: "guest", cookieProfile: "Jazz", browser: "chrome" }),
+                "sourceAddNew.youtube:guest:Jazz")
+        compare(Accounts.likedAddNewKey({ cookieSource: "browser", cookieProfile: "Jazz", browser: "firefox" }),
+                "sourceAddNew.youtube:browser:firefox")
+        compare(Accounts.likedAddNewKey({ cookieSource: "none", cookieProfile: "", browser: "" }), "sourceAddNew.youtube:none")
     }
 }

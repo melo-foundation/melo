@@ -3,12 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/views"
 
-// Home's YouTube Music shelves: a song shelf's rows rest on the row face and carry
-// the row scope, a card shelf's cards carry the card scope and its edges; a podcast
-// shelf is wide rows with the episode's date, length and description, and its menu ends on the podcast;
-// a shelf shows its strapline over the title only when it has one. Home's chips
-// and Library's sort words carry the home.chips and library.sort scopes.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_homeshelves.qml
 Item {
     id: root
     width: 900; height: 600
@@ -88,7 +82,6 @@ Item {
 
         function test_strapline_shows_only_when_the_shelf_has_one() {
             const keep = hv.sections
-            // the YouTube Music page shows without the Settings singleton
             let page = all((it) => it.objectName === "shelfStrapline")[0]
             while (page.parent !== hv) page = page.parent
             page.visible = true
@@ -153,7 +146,50 @@ Item {
                 wait(50)
             }
         }
-            // pageTitle builds Home's name over its tool row, pageHeaderRule rules both; unset, neither is built
+        function test_a_song_takes_its_shown_names_in_place() {
+            const keep = hv.sections
+            const song = (i) => ({ kind: "song", title: "Song " + i, channel: "A", thumbnail: "", videoId: "v" + i, album: "Al" + i })
+            const titles = () => all((it) => typeof it.text === "string" && /^(Song|Shown|Again) \d$/.test(it.text)).map((it) => it.text).filter((t, i, a) => a.indexOf(t) === i).sort().join(" ")
+            try {
+                hv.sections = [{ title: "Quick picks", items: [song(1), song(2)] },
+                               { title: "Mixed", items: [song(3), { kind: "album", title: "Album 1", channel: "A", thumbnail: "", browseId: "b1" }] }]
+                wait(50)
+                compare(titles(), "Song 1 Song 2 Song 3")
+                const row = rows()[0], card = cards()[0]
+                const y = row.mapToItem(hv, 0, 0).y
+                hv.rowPress("v2", true)
+                hv.applyShown([{ id: "v1", shownTitle: "Shown 1", shownArtist: "B" }, { id: "v2", shownTitle: "Shown 2", shownArtist: "" },
+                               { id: "v3", shownTitle: "Shown 3", shownArtist: "" }])
+                wait(20)
+                compare(titles(), "Shown 1 Shown 3 Song 2", "the pressed row waits")
+                compare(rows()[0], row, "the same row")
+                compare(cards()[0], card, "the same card")
+                compare(row.mapToItem(hv, 0, 0).y, y, "the row stays where it is")
+                compare(row.sub, "B · Al1")
+                compare(hv.sections[0].items[0].title, "Song 1", "the item's own title stays")
+                compare(hv.sections[0].items[0].shownTitle, "Shown 1")
+                hv.rowPress("v2", false)
+                compare(titles(), "Shown 1 Shown 2 Shown 3")
+                hv.applyShown([{ id: "v1", shownTitle: "Again 1", shownArtist: "" }])
+                wait(20)
+                compare(titles(), "Shown 1 Shown 2 Shown 3", "the first stays")
+                hv.handleBatch([{ id: "f1", title: "Feed 1", channel: "C" }], "")
+                wait(20)
+                const feed = hv.data.filter((it) => typeof it.get === "function" && typeof it.setProperty === "function"
+                                             && it.count === 1 && it.get(0).vid === "f1")[0]
+                verify(feed, "the feed's model")
+                compare(feed.get(0).title, "Feed 1")
+                hv.applyShown([{ id: "f1", shownTitle: "Feed shown", shownArtist: "FC" }])
+                compare(feed.get(0).shownTitle, "Feed shown")
+                compare(feed.get(0).title, "Feed 1")
+                hv.applyShown([{ id: "f1", shownTitle: "Again", shownArtist: "" }])
+                compare(feed.get(0).shownTitle, "Feed shown")
+            } finally {
+                hv.sections = keep
+                wait(50)
+            }
+        }
+
         function test_home_title_and_its_rules() {
             const named = (n) => all(it => it.objectName === n)
             compare(named("homeTitle").length, 0)
@@ -173,7 +209,6 @@ Item {
             compare(named("homeTitle").length, 0)
             compare(all(it => it.objectName === "pageHeader")[0].height, boxH)
         }
-        // headerGrid: the boxes run under the frame at both sides and share the tool row's top rule
         function test_header_grid_boxes() {
             const named = (n) => all(it => it.objectName === n)
             Theme.ts.pageTitle = true; Theme.ts.pageHeaderRule = 3; Theme.ts.headerGrid = true; Theme.tsChanged(); wait(30)

@@ -3,17 +3,11 @@ import QtQuick.Window
 import ".."
 import "../.."
 
-// A style chosen by what it looks like: the head reads the style in use, its
-// list has each style's picture (the part it changes, in the worn theme
-// with it on, baked as the theme tiles are), the one in use ticked, then
-// `more` under a rule.
-// options: [{ value, label, preview }], preview a theme id or a
-// "variant:<kind>:<preset>"; more: DropMenu rows.
 SelectHead {
     id: sp
     property var options: []
     property string value
-    property string note: ""   // after the value: a slot's unsaved arrangement
+    property string note: ""
     property var more: []
     signal picked(string v)
     function labelFor(v) { for (const o of options) if (o.value === v) return o.label; return v }
@@ -21,7 +15,6 @@ SelectHead {
     anchors.right: parent.right
     anchors.verticalCenter: parent.verticalCenter
     width: Theme.sp(170)
-    // the rows the list opens with: the styles, then the actions
     function rows() {
         const out = options.map(o => ({ label: String(o.label), picture: String(o.preview), check: o.value === sp.value,
                                         act: () => sp.picked(String(o.value)) }))
@@ -30,7 +23,6 @@ SelectHead {
         return out
     }
     readonly property DropMenu dm: menu as DropMenu
-    // the pictures at the list's size, the one in use first; `now` for an open list
     function bake(now) {
         if (typeof PreviewBaker === "undefined" || !PreviewBaker || !sp.dm) return
         const host = sp.Window.window
@@ -40,7 +32,6 @@ SelectHead {
         const sz = sp.dm.picSize(ids.length ? ids[0] : "")
         PreviewBaker.bakeAll(ids, host ? host.devicePixelRatio : 1, sz.w, sz.h, now)
     }
-    // baked ahead while the head shows; a picture is of the worn theme as saved
     readonly property bool shown: visible && Window.window !== null && Window.window.visible
     Timer { id: ahead; interval: 400; onTriggered: if (sp.shown) sp.bake(false) }
     onShownChanged: if (shown) ahead.restart()

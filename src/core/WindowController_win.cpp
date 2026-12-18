@@ -1,6 +1,3 @@
-// Windows backend for WindowController. Most compositor calls answer false, so
-// QML takes its non-KWin paths (no blur). The mini/full switch is placed here and
-// swapped by DWM cloaking.
 #include "WindowController.h"
 #include "MiniFollow.h"
 #include "AppIdentity_win.h"
@@ -42,7 +39,6 @@
 #include <dwmapi.h>
 #include <shobjidl.h>
 #include <shellapi.h>
-// the test targets link this file without melo's link line
 #pragma comment(lib, "dwmapi.lib")
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "shell32.lib")
@@ -55,8 +51,6 @@ static QWindow* meloWindow(const char* title) {
     return nullptr;
 }
 static HWND hwndOf(QWindow* w) { return w ? reinterpret_cast<HWND>(w->winId()) : nullptr; }
-// MELO_WIN_OFF=frame,geom,backdrop,stack,tabs,minibox,hold (or all): the Windows window work
-// left out, to find which part a fault comes from
 static bool winOff(const char* part) {
     static const QStringList off = qEnvironmentVariable("MELO_WIN_OFF").split(QLatin1Char(','), Qt::SkipEmptyParts);
     return off.contains(QLatin1String("all")) || off.contains(QLatin1String(part));
@@ -74,8 +68,7 @@ static bool isCloaked(HWND h) {
     DWORD c = 0;
     return h && SUCCEEDED(DwmGetWindowAttribute(h, DWMWA_CLOAKED, &c, sizeof(c))) && c != 0;
 }
-static void switchCall(const QString& what);   // the switch log (MELO_GEOM_DEBUG), below
-// Cloaked: DWM keeps composing it, nothing shows. Also turns DWM's show/hide fades off.
+static void switchCall(const QString& what);
 static bool setCloaked(HWND h, bool on) {
     if (!h) return false;
     BOOL off = TRUE;
@@ -91,7 +84,6 @@ static bool setCloaked(HWND h, bool on) {
         switchCall(QStringLiteral("%1 %2 %3").arg(on ? QStringLiteral("cloak") : QStringLiteral("uncloak"),
                                                   QString::fromWCharArray(t), ok ? QStringLiteral("ok") : QStringLiteral("failed")));
     }
-    // DWMWA_CLOAKED: 1 by the app, 2 by the shell, 4 inherited from the owner
     if (!ok) {
         wchar_t title[64] = {};
         GetWindowTextW(h, title, 64);
@@ -113,9 +105,6 @@ static bool placeable(QWindow* w) {
 
 static HWND hwndIfCreated(QWindow* w) { return w && w->handle() ? reinterpret_cast<HWND>(w->winId()) : nullptr; }
 
-// A window cloaks with its owner, so while main is cloaked the windows Qt owns by
-// main (transientParent: Settings, the editor, EQ...) are owned by the bar instead.
-// Returns how many changed owner.
 static int ownMainsWindowsBy(HWND owner) {
     QWindow* main = meloWindow("melo");
     const HWND hMain = hwndIfCreated(main);
@@ -132,14 +121,11 @@ static int ownMainsWindowsBy(HWND owner) {
     return moved;
 }
 
-// The taskbar button and Alt+Tab go with the shown window: Alt+Tab skips cloaked
-// windows by itself, the taskbar is told here.
 static void moveTaskbarButton(HWND shown, HWND hidden, HWND mainH) {
     static ITaskbarList* list = nullptr;
     static bool tried = false;
     if (!tried) {
         tried = true;
-        // CLSID_TaskbarList / IID_ITaskbarList, spelled out so no uuid library is needed
         static const GUID clsid = {0x56FDF344, 0xFD6D, 0x11d0, {0x95, 0x8A, 0x00, 0x60, 0x97, 0xC9, 0xA0, 0x90}};
         static const GUID iid = {0x56FDF342, 0xFD6D, 0x11d0, {0x95, 0x8A, 0x00, 0x60, 0x97, 0xC9, 0xA0, 0x90}};
         void* p = nullptr;
@@ -150,9 +136,8 @@ static void moveTaskbarButton(HWND shown, HWND hidden, HWND mainH) {
     }
     if (!list) return;
     static HWND tabbed = nullptr;
-    if (!tabbed) tabbed = mainH;   // main's button exists from its first show
+    if (!tabbed) tabbed = mainH;
     if (winOff("tabs") && hidden && hidden != shown) list->DeleteTab(hidden);
-    // added before the other goes, so melo's taskbar group is never empty
     if (shown && shown != tabbed) {
         list->AddTab(shown);
         list->ActivateTab(shown);
@@ -166,22 +151,17 @@ static QString windowName(HWND h) {
     GetWindowTextW(h, t, 16);
     return QString::fromWCharArray(t);
 }
-// The incoming window goes directly below the outgoing one, which keeps its place in the z-order.
 static void stackUnder(HWND in, HWND out) {
     const UINT f = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
     switchCall(QStringLiteral("restack: %1 directly under %2").arg(windowName(in), windowName(out)));
     winLogf(QStringLiteral("restack: %1 directly under %2").arg(windowName(in), windowName(out)));
     SetWindowPos(in, out, 0, 0, 0, 0, f);
 }
-// Hiding the active window activates the next one in z-order, another program's; the
-// window melo shows instead takes the activation first
 static void handActivation(HWND going, HWND to) {
     if (!going || !to || GetForegroundWindow() != going || isCloaked(to) || !IsWindowVisible(to)) return;
     const bool ok = SetForegroundWindow(to);
     switchCall(QStringLiteral("activation handed to %1 %2").arg(windowName(to), ok ? QStringLiteral("ok") : QStringLiteral("failed")));
 }
-// While melo is the foreground program its shown window stays on top: a switch must not
-// leave it under another program's window
 static void keepOnTop(HWND shown) {
     if (!shown || isCloaked(shown)) return;
     DWORD pid = 0;
@@ -189,19 +169,14 @@ static void keepOnTop(HWND shown) {
     if (pid != GetCurrentProcessId()) return;
     SetWindowPos(shown, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
 }
-// The window coming in goes directly above the one going out: one the user
-// raised meanwhile would otherwise show through where the other was.
 static void stackAbove(HWND top, HWND under) {
     const UINT f = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
     switchCall(QStringLiteral("restack: %1 directly above %2").arg(windowName(top), windowName(under)));
     winLogf(QStringLiteral("restack: %1 directly above %2").arg(windowName(top), windowName(under)));
-    SetWindowPos(top, under, 0, 0, 0, 0, f);   // just below it
-    SetWindowPos(under, top, 0, 0, 0, 0, f);   // and it below that
+    SetWindowPos(top, under, 0, 0, 0, 0, f);
+    SetWindowPos(under, top, 0, 0, 0, 0, f);
 }
 
-// A click on a cloaked main (a stale taskbar button) gives the bar the focus.
-// A window shown owned by a cloaked main (Qt sets the owner at each show) is
-// handed to the bar before it appears.
 class CloakedFocusFilter : public QObject, public QAbstractNativeEventFilter {
 public:
     explicit CloakedFocusFilter(QObject* owner) : QObject(owner) { qGuiApp->installNativeEventFilter(this); }
@@ -230,7 +205,6 @@ public:
     }
 };
 
-// EnableTransparency 0 is Settings > Personalization > Colors > Transparency effects off
 static bool readReducedTransparency() {
     DWORD value = 1, size = sizeof(value);
     const LSTATUS r = RegGetValueW(HKEY_CURRENT_USER,
@@ -239,7 +213,6 @@ static bool readReducedTransparency() {
     return r == ERROR_SUCCESS && value == 0;
 }
 
-// the toggle broadcasts WM_SETTINGCHANGE "ImmersiveColorSet" to every top-level window
 class OsTransparencyFilter : public QObject, public QAbstractNativeEventFilter {
 public:
     explicit OsTransparencyFilter(WindowController* owner)
@@ -265,14 +238,7 @@ private:
 
 bool WindowController::osReducedTransparency() const { return readReducedTransparency(); }
 
-// ---- the system frame (setSystemFrame) ----
-// The window keeps Qt's FramelessWindowHint (no frame margins in Qt's geometry)
-// and gains the styles Windows reads as a framed window; WM_NCCALCSIZE gives the
-// whole window to the client, so none of the frame shows.
-
 static bool isWindows11() { return QOperatingSystemVersion::current() >= QOperatingSystemVersion::Windows11; }
-// Windows 11 rounds windows only with a GPU: on the Basic Render Driver (a VM) and over
-// Remote Desktop every window is square, whatever the corner preference asks
 static bool dwmRounds() {
     static const bool rounds = [] {
         if (!isWindows11() || GetSystemMetrics(SM_REMOTESESSION)) return false;
@@ -298,10 +264,8 @@ struct SystemFrame {
     bool round = true;
 };
 static QHash<HWND, SystemFrame> g_frames;
-// snap, Win+Arrow, maximize to the work area, the minimize animation, the shadow
 static constexpr LONG_PTR kFrameStyle = WS_THICKFRAME | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX;
 
-// Acrylic and mica behind a window: Windows 11 22H2 and later
 static bool backdropSupported() {
     return QOperatingSystemVersion::current() >= QOperatingSystemVersion::Windows11_22H2;
 }
@@ -309,17 +273,13 @@ static QSet<HWND> g_backdrops;
 static bool g_mica = false;
 static bool g_backdropDark = true;
 
-// Qt resets the frame extension whenever it re-applies the window's flags
 static void applyDwm(HWND h) {
     const auto f = g_frames.constFind(h);
     const bool framed = f != g_frames.constEnd();
     const bool backdrop = g_backdrops.contains(h);
-    // the whole window for a backdrop; one pixel at the top is what makes DWM draw the shadow
     const MARGINS m = backdrop ? MARGINS{-1, -1, -1, -1} : framed ? MARGINS{0, 0, 1, 0} : MARGINS{0, 0, 0, 0};
     DwmExtendFrameIntoClientArea(h, &m);
     if (isWindows11()) {
-        // the system's corners unless the theme's are square: Windows rounds only where it can.
-        // A backdrop on a frameless window fills its rectangle, so that one asks to be rounded.
         const DWM_WINDOW_CORNER_PREFERENCE c = framed ? (f->round ? DWMWCP_DEFAULT : DWMWCP_DONOTROUND)
                                              : backdrop ? DWMWCP_ROUND : DWMWCP_DEFAULT;
         DwmSetWindowAttribute(h, DWMWA_WINDOW_CORNER_PREFERENCE, &c, sizeof(c));
@@ -342,13 +302,9 @@ static bool overMaxButton(HWND h, const SystemFrame& f, POINT screen) {
     return r.contains(QPointF(p.x / dpr, p.y / dpr));
 }
 
-// The system's own maximise: posted, so it runs after this message, the way the caption
-// button and Aero Snap do it. QWindow::showMaximized from inside the button's message crashes.
 static void postMaximizeToggle(HWND h) {
     if (h) PostMessageW(h, WM_SYSCOMMAND, IsZoomed(h) ? SC_RESTORE : SC_MAXIMIZE, 0);
 }
-// A maximized window covering a monitor whose taskbar auto-hides leaves that
-// edge's last pixel, or the taskbar cannot slide in.
 static void fitMaximized(HWND h, RECT& r) {
     MONITORINFO mi = {};
     mi.cbSize = sizeof(mi);
@@ -374,12 +330,9 @@ public:
     explicit SystemFrameFilter(WindowController* owner) : QObject(owner), owner_(owner) {
         qGuiApp->installNativeEventFilter(this);
     }
-    // result is null when Qt's event dispatcher filters a posted message (the mouse ones)
-    // before dispatching it: writing it crashes melo's maximise button
     bool nativeEventFilter(const QByteArray& type, void* message, qintptr* result) override {
         if (type != "windows_generic_MSG") return false;
         const MSG* m = static_cast<const MSG*>(message);
-        // the button's hover ends however the pointer leaves it
         if (m->message == WM_MOUSEMOVE || m->message == WM_NCMOUSELEAVE) {
             if (owner_->maximizeButtonState() && g_frames.contains(m->hwnd)) owner_->setMaximizeButtonState(0);
             return false;
@@ -439,7 +392,7 @@ public:
             } else if (owner_->maximizeButtonState()) {
                 owner_->setMaximizeButtonState(0);
             }
-            return false;   // DefWindowProc opens Snap Layouts
+            return false;
         case WM_NCLBUTTONDOWN:
         case WM_NCLBUTTONDBLCLK:
             if (m->wParam != HTMAXBUTTON) return false;
@@ -506,7 +459,6 @@ void WindowController::initFocusTracking() {
         appActive_ = a;
         emit appActiveChanged();
     });
-    // the filter feeds anyShown as well as dprGeneration
     if (!dprArmed_) { qGuiApp->installEventFilter(this); dprArmed_ = true; }
 }
 
@@ -514,7 +466,6 @@ WindowController::WindowController(QObject* parent) : QObject(parent) {
     initFocusTracking();
     new OsTransparencyFilter(this);
     new CloakedFocusFilter(this);
-    // WindowStaysOnTopHint is the pin here
     pinMode_ = QStringLiteral("flag");
     if (qEnvironmentVariableIsSet("MELO_WIN_OFF") || geomDebug())
         winLogf(QStringLiteral("off: %1, geometry log %2").arg(qEnvironmentVariable("MELO_WIN_OFF", QStringLiteral("none")),
@@ -522,26 +473,20 @@ WindowController::WindowController(QObject* parent) : QObject(parent) {
 }
 WindowController::~WindowController() = default;
 
-// Input off is WS_EX_TRANSPARENT on a layered window, as Qt::WindowTransparentForInput
-// does it; a window region (QWindow::setMask) would clip the drawing too.
-// A window that keeps input in one rect passes through everywhere else: the style
-// follows the cursor, since HTTRANSPARENT only reaches this thread's own windows.
 static void setPassStyle(HWND h, bool pass) {
     const LONG_PTR ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
     const LONG_PTR want = pass ? ex | WS_EX_TRANSPARENT | WS_EX_LAYERED : ex & ~WS_EX_TRANSPARENT;
     if (want == ex) return;
     SetWindowLongPtrW(h, GWL_EXSTYLE, want);
-    // a newly layered window draws nothing until it has an alpha
     if (pass && !(ex & WS_EX_LAYERED)) SetLayeredWindowAttributes(h, 0, 255, LWA_ALPHA);
 }
 class InputPassFilter : public QObject, public QAbstractNativeEventFilter {
 public:
     explicit InputPassFilter(QObject* owner) : QObject(owner) {
         qGuiApp->installNativeEventFilter(this);
-        follow_.setInterval(16);   // one frame
+        follow_.setInterval(16);
         QObject::connect(&follow_, &QTimer::timeout, this, [this] { followCursor(); });
     }
-    // keep empty: the whole window passes; otherwise all but keep (window coordinates)
     void set(QWindow* win, bool off, const QRect& keep) {
         const HWND h = hwndOf(win);
         if (!h) return;
@@ -557,8 +502,6 @@ public:
         switchCall(QStringLiteral("%1 input %2").arg(win->title(), !off ? QStringLiteral("on")
                                                        : keep.isEmpty() ? QStringLiteral("off") : QStringLiteral("in one rect")));
     }
-    // The window a switch is leaving keeps taking clicks while it is shown: a click passed
-    // through it reaches the program behind, which comes up over melo (rapid switching)
     void hold(HWND h) { held_ = h; setPassStyle(h, false); }
     void release() {
         const HWND h = held_; held_ = nullptr;
@@ -568,7 +511,6 @@ public:
             switchCall(QStringLiteral("%1 input off after the hold").arg(it->win->title()));
         }
     }
-    // Qt rebuilds the extended style on a flag change (the pin): the pass goes back on
     bool nativeEventFilter(const QByteArray& type, void* message, qintptr*) override {
         if (type != "windows_generic_MSG") return false;
         const MSG* m = static_cast<const MSG*>(message);
@@ -601,7 +543,6 @@ static InputPassFilter* inputPass(QObject* owner) {
     if (!g_pass) g_pass = new InputPassFilter(owner);
     return g_pass;
 }
-// a shape is the window's outline: drawn and taking input only inside it
 static void applyShape(QWindow* win) {
     const QRegion shape = win->property("meloShape").value<QRegion>();
     const QRegion want = shape.isEmpty() ? QRegion() : shape;
@@ -613,7 +554,6 @@ void WindowController::setInputEnabled(QQuickWindow* win, bool enabled) {
     applyShape(win);
     inputPass(this)->set(win, !enabled, {});
 }
-// The whole window: Windows has no backdrop region, and no contrast or saturation
 void WindowController::setBlurBehind(QQuickWindow* win, bool on) {
     if (!win || !blurAvailable()) return;
     const HWND h = hwndOf(win);
@@ -638,17 +578,14 @@ void WindowController::setBackdropStyle(const QString& material, bool dark) {
     g_backdropDark = dark;
     for (HWND h : std::as_const(g_backdrops)) applyDwm(h);
 }
-// no part-window backdrop: off, so a window shown only in part never shows a whole-window one
 void WindowController::setBlurRegion(QQuickWindow* win, int, int, int, int) { setBlurBehind(win, false); }
 void WindowController::setBackgroundContrast(QQuickWindow*, bool, double, double) {}
 void WindowController::setContrastRegion(QQuickWindow*, bool, double, double, const QRegion&) {}
-// input off is a window style here (setPassStyle), so an input region leaves drawing whole
 bool WindowController::inputClipsDrawing() const { return false; }
 bool WindowController::blurAvailable() const { return backdropSupported() && !winOff("backdrop"); }
 bool WindowController::contrastAvailable() const { return false; }
 void WindowController::setInputRegion(QQuickWindow* win, int x, int y, int w, int h) {
     if (!win) return;
-    // the caller's own region, which a shape change must not replace
     win->setProperty("meloInputOff", true);
     applyShape(win);
     inputPass(this)->set(win, true, QRect(x, y, w, h));
@@ -659,11 +596,23 @@ void WindowController::logLine(const QString& text) {
     std::fflush(stderr);
 }
 
+void WindowController::allowForeground() {
+    AllowSetForegroundWindow(ASFW_ANY);
+}
+
+void WindowController::activationToken(const QJSValue& then) {
+    answerToken(then, QString());
+}
+
+void WindowController::answerToken(const QJSValue& then, const QString& token) {
+    QMetaObject::invokeMethod(this, [then, token] { if (then.isCallable()) then.call({ token }); }, Qt::QueuedConnection);
+}
+
+void WindowController::askNextToken() {}
+
 void WindowController::copyToClipboard(const QString& text) {
     if (auto* cb = QGuiApplication::clipboard()) cb->setText(text);
 }
-// The bar goes over main's bar, kept on main's screen; the bar is cloaked, so the
-// resize renders before the flip shows it.
 bool WindowController::alignForCollapse(int barHeight, bool) {
     QWindow* main = meloWindow("melo");
     QWindow* mini = meloWindow("melo-mini");
@@ -681,8 +630,6 @@ void WindowController::showFile(const QString& path) {
     if (meloRefuseFromPlugin("WindowCtl.showFile")) return;
     QProcess::startDetached(QStringLiteral("explorer"), {QStringLiteral("/select,"), QDir::toNativeSeparators(path)});
 }
-// Main's foot on the bar's, kept on the bar's screen. A maximized main stays maximized.
-// QWindow::setGeometry converts to the target screen's pixels.
 bool WindowController::alignForExpand(int barHeight, int width, int height) {
     QWindow* main = meloWindow("melo");
     QWindow* mini = meloWindow("melo-mini");
@@ -713,17 +660,10 @@ bool WindowController::watchPopupWindows(bool, bool) { return false; }
 bool WindowController::placePopupWindowBeside(const QString&) { return false; }
 bool WindowController::raisePopupWindow(const QString&) { return false; }
 bool WindowController::swapPopupWindows(const QString&, const QString&) { return false; }
-// Set once the bar is found hidden by main's cloak (the owner's cloak passes to
-// owned windows, DWM_CLOAKED_INHERITED, so the bar must not be owned by main);
-// from then on neither is cloaked.
 static bool g_cloakOff = false;
 
-// 1 shown, 0 cloaked, - no window
 static QString shownText(HWND h) { return h ? (isCloaked(h) ? QStringLiteral("0") : QStringLiteral("1")) : QStringLiteral("-"); }
 
-// MELO_GEOM_DEBUG: what the screen shows during a switch, from the composed desktop
-// (Desktop Duplication): per new desktop frame, three pixels across the bar's middle and
-// one in main's body, against what the bar showed when the switch began. Lines only.
 class ScreenProbe {
     static constexpr int kPoints = 19;
 public:
@@ -740,13 +680,11 @@ public:
         pts_[1] = {rb.left + w / 2, y};
         pts_[2] = {rb.left + 3 * w / 4, y};
         pts_[3] = {(rm.left + rm.right) / 2, rm.top + (rm.bottom - rm.top) / 3};
-        // the rest of melo: main's body on a 3x3 grid down to the bar, just above the bar
-        // (the bar's shadow on main), and the corners of both windows
         int n = 4;
         const LONG bodyH = qMax(1L, rb.top - rm.top), mw = rm.right - rm.left;
         for (int row = 0; row < 3; ++row)
             for (int col = 0; col < 3; ++col)
-                if (row != 1 || col != 1)   // the centre column's middle is near pts_[3]
+                if (row != 1 || col != 1)
                     pts_[n++] = {rm.left + mw * (1 + 2 * col) / 6, rm.top + bodyH * (1 + 2 * row) / 6};
         for (int col = 0; col < 3; ++col) pts_[n++] = {rb.left + w * (1 + 2 * col) / 6, rb.top - 3};
         pts_[n++] = {rb.left + 2, rb.bottom - 3};
@@ -758,15 +696,12 @@ public:
     }
     void stop() { if (th_.joinable()) th_.join(); }
 private:
-    // why the bar point shows something else that is not a gap: melo moved off it, or
-    // another program's window is over it; empty when melo's own windows are there
     QString notJudged() const {
         RECT r = {};
         bool on = false;
         for (HWND h : {hMain_, hMini_})
             if (!isCloaked(h) && GetWindowRect(h, &r) && PtInRect(&r, pts_[1])) on = true;
         if (!on) return QStringLiteral("melo moved off the probe point");
-        // by z-order, not hit-testing: a window region would hide melo from WindowFromPoint
         for (HWND h = GetWindow(hMini_, GW_HWNDFIRST); h && h != hMain_ && h != hMini_; h = GetWindow(h, GW_HWNDNEXT)) {
             if (!IsWindowVisible(h) || isCloaked(h) || !GetWindowRect(h, &r) || !PtInRect(&r, pts_[1])) continue;
             wchar_t cls[64] = {};
@@ -823,7 +758,6 @@ private:
             if (a == DXGI_ERROR_WAIT_TIMEOUT) continue;
             if (FAILED(a)) { fail("AcquireNextFrame", a); break; }
             ID3D11Texture2D* tex = nullptr;
-            // a frame with no new desktop image (the first one after duplicating is black) says nothing
             if (info.LastPresentTime.QuadPart == 0) { res->Release(); dup->ReleaseFrame(); continue; }
             if (SUCCEEDED(res->QueryInterface(__uuidof(ID3D11Texture2D), reinterpret_cast<void**>(&tex)))) {
                 const LONG dw = od.DesktopCoordinates.right - od.DesktopCoordinates.left;
@@ -842,21 +776,17 @@ private:
                     ctx->Unmap(staging, 0);
                     const qint64 t = QDateTime::currentMSecsSinceEpoch() - t0;
                     seen.push_back({t, c});
-                    // composed desktop frames this read did not see
                     if (info.AccumulatedFrames > 1) unseen += int(info.AccumulatedFrames) - 1;
                     QStringList all;
                     for (int i = 4; i < kPoints; ++i) all << hex(c[i]);
                     sink(QStringLiteral("screen +%1 window %2%3").arg(t).arg(all.join(QLatin1Char(' ')))
                              .arg(info.AccumulatedFrames > 1 ? QStringLiteral(" (%1 frames unseen)").arg(info.AccumulatedFrames - 1)
                                                              : QString()));
-                    // the bar as it was when the switch began: the first real desktop image with
-                    // melo on top at the bar point (taken while covered, the covering window would pass as melo)
                     if (!haveRef && ((c[0] | c[1] | c[2]) & 0xffffff)) {
                         const QString why = notJudged();
                         const bool unlike = lastRefSet_ && !alike(c[0], lastRef_[0]) && !alike(c[1], lastRef_[1]) && !alike(c[2], lastRef_[2]);
                         if (why.isEmpty() && !unlike) { for (int i = 0; i < 3; ++i) ref[i] = c[i]; haveRef = true; }
                         else {
-                            // the last switch's bar is the reference: this one began without it on screen
                             if (lastRefSet_) { for (int i = 0; i < 3; ++i) ref[i] = lastRef_[i]; haveRef = true; }
                             sink(QStringLiteral("screen +%1 as the switch began, %2: NO MELO AT THE BAR").arg(t)
                                      .arg(why.isEmpty() ? QStringLiteral("melo on top but its bar not drawn") : why));
@@ -865,7 +795,6 @@ private:
                     const bool melo = alike(c[0], ref[0]) || alike(c[1], ref[1]) || alike(c[2], ref[2]);
                     QString why = melo ? QString() : notJudged();
                     if (firstFrame) { coveredAtStart = why.startsWith(QLatin1String("another window")); firstFrame = false; }
-                    // a window over melo that was not there as the switch began: melo went under it
                     if (!coveredAtStart && why.startsWith(QLatin1String("another window"))) {
                         sink(QStringLiteral("screen +%1 melo went under another window %2").arg(t).arg(why.mid(28)));
                         why.clear();
@@ -882,7 +811,6 @@ private:
             res->Release();
             dup->ReleaseFrame();
         }
-        // a flash: a point leaves its colour for at most 3 desktop frames and comes back
         int flashes = 0;
         for (int i = 0; i < kPoints; ++i)
             for (size_t k = 1; k + 1 < seen.size(); ++k) {
@@ -915,22 +843,16 @@ private:
     }
     POINT pts_[kPoints] = {};
     HWND hMain_ = nullptr, hMini_ = nullptr;
-    UINT32 lastRef_[3] = {0, 0, 0};   // the bar as the last switch saw it
+    UINT32 lastRef_[3] = {0, 0, 0};
     bool lastRefSet_ = false;
     std::thread th_;
 };
 
-// MELO_GEOM_DEBUG: a mini/full switch, from its request until 1 s after the last event.
-// A thread reads both windows' cloak, visibility, layered alpha and stacking every
-// 2 ms; the GUI thread adds calls and presents. At the end one line says whether a
-// melo window was on screen throughout: shown = uncloaked, visible, alpha above 0,
-// and presented since its uncloak.
 class SwitchLog {
 public:
     static SwitchLog& it() { static SwitchLog s; return s; }
     void begin(QWindow* main, QWindow* mini) {
         if (!geomDebug() || !main || !mini) return;
-        // a switch while the last is still logged closes that one; one still holding says so
         if (running()) {
             bool holding;
             { std::lock_guard<std::mutex> g(m_); holding = holding_; }
@@ -942,7 +864,7 @@ public:
         running_ = true;
         holding_ = false;
         heldEver_ = false;
-        endAt_ = nowMs() + 3000;   // with no hold, 3 s; a hold moves it to 1 s after its end
+        endAt_ = nowMs() + 3000;
         hMain_ = hwndIfCreated(main);
         hMini_ = hwndIfCreated(mini);
         t0_ = nowMs();
@@ -956,15 +878,12 @@ public:
         probe_.start(hMain_, hMini_, [](const QString& line) { it().event(-1, 'x', 0, line); },
                      [this] { std::lock_guard<std::mutex> g(m_); return running_ && nowMs() <= endAt_; });
     }
-    // w: 0 main, 1 mini, -1 both; kind: f frame, c cloaked, v visible, a alpha, z main above mini, x call
     void event(int w, char kind, long long value, const QString& note = {}) {
         std::lock_guard<std::mutex> g(m_);
         if (!running_) return;
         events_.push_back({nowMs() - t0_, w, kind, value, note});
     }
     void call(const QString& what) { event(-1, 'x', 0, what); }
-    // the hold's start and end, and the evidence it waits for: the incoming frame
-    // finished (fence) and DWM's compositions after it
     void holdStarts() { std::lock_guard<std::mutex> g(m_); holding_ = true; heldEver_ = true; endAt_ = LLONG_MAX; }
     void holdEnds() { std::lock_guard<std::mutex> g(m_); holding_ = false; endAt_ = nowMs() + 1000; }
     bool running() { std::lock_guard<std::mutex> g(m_); return running_; }
@@ -979,7 +898,6 @@ private:
         return QStringLiteral("%1 \"%2\"%3").arg(QString::fromWCharArray(cls), QString::fromWCharArray(title),
                                                   pid == GetCurrentProcessId() ? QStringLiteral(" (melo)") : QString());
     }
-    // the first visible, uncloaked window of another process above melo's top window that overlaps it
     static QString windowOverMelo(HWND hMain, HWND hMini) {
         HWND top = nullptr;
         for (HWND h = GetTopWindow(nullptr); h; h = GetWindow(h, GW_HWNDNEXT))
@@ -1020,13 +938,10 @@ private:
                 for (int k = 0; k < 3; ++k)
                     if (now[k] != last[w][k]) { last[w][k] = now[k]; event(w, kinds[k], now[k]); }
             }
-            // main above mini: walk up from mini looking for main
             long long above = 0;
             for (HWND h = GetWindow(hs[1], GW_HWNDPREV); h; h = GetWindow(h, GW_HWNDPREV))
                 if (h == hs[0]) { above = 1; break; }
             if (above != lastZ) { lastZ = above; event(-1, 'z', above); }
-            // another program's window over melo, the foreground window, and the styles that
-            // decide whether melo draws and takes clicks: each logged as it changes
             const QString over = windowOverMelo(hs[0], hs[1]);
             if (over != lastOver) { lastOver = over; call(over.isEmpty() ? QStringLiteral("nothing over melo")
                                                                      : QStringLiteral("over melo: ") + over); }
@@ -1054,7 +969,7 @@ private:
         {
             std::lock_guard<std::mutex> g(m_);
             if (!running_) return;
-            endAt_ = 0;   // the poll loop ends at its next turn
+            endAt_ = 0;
         }
         if (poll_.joinable()) poll_.join();
         probe_.stop();
@@ -1081,9 +996,6 @@ private:
             }
             winLogf(QStringLiteral("switch %1 +%2 %3").arg(n).arg(e.t).arg(what));
         }
-        // The verdict from the hold's evidence: the outgoing window may go only once a
-        // frame the incoming window presented after its uncloak is finished (fence) and
-        // DWM has composed twice since. Anything hidden before that is a gap risk.
         qint64 composedAt = -1, hiddenAt = -1, uncloakIn = -1;
         QString hiddenWhat;
         for (const Ev& e : ev) {
@@ -1102,7 +1014,6 @@ private:
         else
             verdict = QStringLiteral("GAP RISK: outgoing hidden +%1 with no composed incoming frame (%2)").arg(hiddenAt).arg(hiddenWhat);
         winLogf(QStringLiteral("switch %1: %2").arg(n).arg(verdict));
-        // the screen's own answer, when the probe ran
         QStringList gone;
         qint64 goneFrom = -1, lastT = -1;
         int screenFrames = 0, unjudged = 0;
@@ -1150,11 +1061,10 @@ struct HeldCloak {
     int frames = 0;
     QPointer<QTimer> recheck, poll;
     QPointer<QQuickWindow> inWin;
-    // a frame presented after the uncloak, fenced: done once the GPU (WARP too) has finished it
     ID3D11DeviceContext* ctx = nullptr;
     ID3D11Query* fence = nullptr;
     bool fenced = false;
-    ULONGLONG composedAt = 0;   // DWM's composition count when the fence signalled
+    ULONGLONG composedAt = 0;
 };
 static ULONGLONG dwmCompositions() {
     DWM_TIMING_INFO t = {};
@@ -1163,7 +1073,6 @@ static ULONGLONG dwmCompositions() {
 }
 static HeldCloak g_held;
 static QPointer<WindowController> g_ctl;
-// the incoming window has presented twice since its uncloak, is shown and is above the held one
 static bool heldMayGo() {
     if (!g_held.h || !g_held.in) return false;
     if (!g_held.fenced) {
@@ -1171,13 +1080,12 @@ static bool heldMayGo() {
             BOOL done = FALSE;
             if (g_held.ctx->GetData(g_held.fence, &done, sizeof(done), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK) return false;
         } else if (g_held.frames < 3) {
-            return false;   // no fence (OpenGL): three presents, the queue's depth, then the compositions
+            return false;
         }
         g_held.fenced = true;
         g_held.composedAt = dwmCompositions();
         switchCall(QStringLiteral("incoming frame finished, DWM composition %1").arg(g_held.composedAt));
     }
-    // the first composition takes the flip and the commit, the second covers one that came mid-composition
     if (dwmCompositions() < g_held.composedAt + 2) return false;
     DWORD cl = 0;
     DwmGetWindowAttribute(g_held.in, DWMWA_CLOAKED, &cl, sizeof(cl));
@@ -1192,7 +1100,7 @@ static bool heldMayGo() {
         }
     switchCall(QStringLiteral("hold: the incoming frame is composed, raised above the outgoing window"));
     stackAbove(g_held.in, g_held.h);
-    g_held.composedAt = dwmCompositions();   // two more compositions with it on top
+    g_held.composedAt = dwmCompositions();
     return false;
 }
 static void releaseHeld(bool cloak, const char* why) {
@@ -1208,11 +1116,11 @@ static void releaseHeld(bool cloak, const char* why) {
     if (g_ctl) emit g_ctl->heldWindowChanged();
     const HWND hMain = hwndIfCreated(meloWindow("melo")), hMini = hwndIfCreated(meloWindow("melo-mini"));
     if (!cloak) { if (g_pass) g_pass->release(); return; }
-    if (h == hMain && hMini) ownMainsWindowsBy(hMini);   // owned windows cloak with their owner
+    if (h == hMain && hMini) ownMainsWindowsBy(hMini);
     handActivation(h, h == hMain ? hMini : hMain);
     setCloaked(h, true);
     keepOnTop(h == hMain ? hMini : hMain);
-    if (g_pass) g_pass->release();   // cloaked, it takes no clicks either way
+    if (g_pass) g_pass->release();
     const HWND shown = h == hMain ? hMini : hMain;
     moveTaskbarButton(shown, h, hMain);
     switchCall(QStringLiteral("hold ends: %1").arg(QLatin1String(why)));
@@ -1227,10 +1135,6 @@ QString WindowController::heldWindow() const {
     return g_held.h == hwndIfCreated(meloWindow("melo")) ? QStringLiteral("melo") : QStringLiteral("melo-mini");
 }
 
-// melo and melo-mini only: 0 cloaks, anything else uncloaks; other captions are
-// left alone. Uncloaks run first, so a swap split over two DWM frames shows both
-// windows, one on the other's bar, rather than neither. false: not cloaking, QML
-// opacity hides the window instead.
 bool WindowController::setWindowOpacities(const QVariantList& windows, bool) {
     QWindow* main = meloWindow("melo");
     QWindow* mini = meloWindow("melo-mini");
@@ -1253,11 +1157,9 @@ bool WindowController::setWindowOpacities(const QVariantList& windows, bool) {
     int reowned = 0;
     QElapsedTimer swapClock;
     swapClock.start();
-    // a swap: one window comes in while the other goes
     const bool swapIn = !g_cloakOff && hMain && hMini
                         && ((wantMain == 1 && wantMini == 0 && isCloaked(hMain) && !isCloaked(hMini))
                             || (wantMini == 1 && wantMain == 0 && isCloaked(hMini) && !isCloaked(hMain)));
-    // a window asked back while it waits to be hidden stays; asked hidden again, it keeps waiting
     if (g_held.h && ((g_held.h == hMain && wantMain == 1) || (g_held.h == hMini && wantMini == 1)))
         releaseHeld(false, "");
     if (g_held.h && !swapIn) {
@@ -1272,16 +1174,12 @@ bool WindowController::setWindowOpacities(const QVariantList& windows, bool) {
         if (holdOut == hMain) wantMain = -1; else wantMini = -1;
     }
     if (!g_cloakOff) {
-        // read from what was asked: the hold has already taken the outgoing window out of the wants
-        // the incoming window comes in under the outgoing one, which covers the bar for it
-        // until its own frame is composed; heldMayGo raises it then
         if (swapIn && !winOff("stack")) {
             if (askMain == 1) stackUnder(hMain, hMini);
             else stackUnder(hMini, hMain);
         }
         if (wantMain == 1 && hMain) ok = setCloaked(hMain, false) && ok;
         if (wantMini == 1 && hMini) ok = setCloaked(hMini, false) && ok;
-        // between the uncloaks and the cloaks, so main's windows are never on a cloaked owner
         const bool mainHidden = wantMain == 0 || (wantMain < 0 && isCloaked(hMain));
         reowned = ownMainsWindowsBy(mainHidden && hMini && !isCloaked(hMini) ? hMini : hMain);
         if (wantMain == 0 && hMain) { handActivation(hMain, hMini); ok = setCloaked(hMain, true) && ok; keepOnTop(hMini); }
@@ -1303,15 +1201,10 @@ bool WindowController::setWindowOpacities(const QVariantList& windows, bool) {
         g_held.since.start();
         emit heldWindowChanged();
         g_held.in = holdOut == hMain ? hMini : hMain;
-        // Linux's rule: the window going out stays until the one coming in is on screen
-        // above it. Never on a timer: a check that fails waits for the next frame.
-        // A Present returns before the frame is composed: the second one means the first is shown.
         if (in) {
             g_held.inWin = in;
-            // Direct3D: the device context the scene graph renders with; null on OpenGL
             if (QSGRendererInterface* ri = in->rendererInterface())
                 g_held.ctx = static_cast<ID3D11DeviceContext*>(ri->getResource(in, QSGRendererInterface::DeviceContextResource));
-            // every frame here was presented after the uncloak: the first one is fenced
             g_held.frame = QObject::connect(in, &QQuickWindow::frameSwapped, in, [in] {
                 ++g_held.frames;
                 if (g_held.ctx && !g_held.fence) {
@@ -1328,7 +1221,6 @@ bool WindowController::setWindowOpacities(const QVariantList& windows, bool) {
                 if (heldMayGo()) releaseHeld(true, "the incoming frame is composed, above it");
             }, Qt::QueuedConnection);
             in->update();
-            // waiting for the fence and the compositions: 4 ms; never gives up the hold
             auto* p = new QTimer(in);
             p->setInterval(4);
             QObject::connect(p, &QTimer::timeout, in, [] {
@@ -1336,7 +1228,6 @@ bool WindowController::setWindowOpacities(const QVariantList& windows, bool) {
             });
             p->start();
             g_held.poll = p;
-            // the incoming window may draw nothing more on its own: ask it again
             auto* t = new QTimer(in);
             t->setInterval(100);
             QObject::connect(t, &QTimer::timeout, in, [in] { if (g_held.h && !g_held.fence) in->update(); });
@@ -1348,7 +1239,6 @@ bool WindowController::setWindowOpacities(const QVariantList& windows, bool) {
         SwitchLog::it().holdStarts();
     }
     const qint64 swapMs = swapClock.elapsed();
-    // taskbar calls after the swap: they go to Explorer and pump messages
     QElapsedTimer tabClock;
     tabClock.start();
     if (!g_held.h) {
@@ -1357,7 +1247,6 @@ bool WindowController::setWindowOpacities(const QVariantList& windows, bool) {
         else if (mainShown) moveTaskbarButton(hMain, miniShown ? nullptr : hMini, hMain);
     }
     const qint64 tabMs = tabClock.elapsed();
-    // every call but a repeat of the last: before→after per window, then the result
     const auto part = [](const char* name, const QString& before, HWND h, int want) {
         const QString after = shownText(h);
         QString t = QStringLiteral(" %1 %2").arg(QLatin1String(name), before == after ? after : before + QStringLiteral("→") + after);
@@ -1370,7 +1259,6 @@ bool WindowController::setWindowOpacities(const QVariantList& windows, bool) {
                    + QStringLiteral(" (swap %1 ms, taskbar %2 ms)").arg(swapMs).arg(tabMs)
                    + (inherited ? QStringLiteral(" failed, the bar hides with main; cloaking off")
                       : g_cloakOff ? QStringLiteral(" off") : ok ? QStringLiteral(" ok") : QStringLiteral(" failed"));
-    // the shown window changes: which way, where the window left was and where the shown one is
     const bool toMini = askMain == 0 && askMini == 1 && mainBefore != QLatin1String("0");
     const bool toFull = askMain == 1 && askMini == 0 && miniBefore != QLatin1String("0");
     if ((toMini || toFull) && main && mini) {
@@ -1387,8 +1275,6 @@ bool WindowController::setWindowOpacities(const QVariantList& windows, bool) {
     }
     return !g_cloakOff;
 }
-// false: the caller's own QWindow::setPosition already performed the move on
-// this platform (only Wayland needs the compositor to do it).
 bool WindowController::moveWindows(const QVariantList&) { return false; }
 bool WindowController::setKeepAbove(bool on) {
     bool any = false;
@@ -1400,7 +1286,6 @@ bool WindowController::setKeepAbove(bool on) {
     }
     return any;
 }
-// The system window menu at (x, y) in the window, with what the window can do enabled
 bool WindowController::showWindowMenu(QQuickWindow* win, int x, int y) {
     const HWND h = hwndOf(win);
     if (!h) return false;
@@ -1425,7 +1310,6 @@ bool WindowController::showWindowMenu(QQuickWindow* win, int x, int y) {
     return true;
 }
 bool WindowController::setMiniQueueGlue(bool) { return false; }
-// keep-above only: Windows hides an owned window with its minimized owner
 bool WindowController::setPluginWindowsAlwaysUp(const QStringList& captions, bool on) {
     bool any = false;
     for (QWindow* w : QGuiApplication::topLevelWindows()) {
@@ -1436,8 +1320,6 @@ bool WindowController::setPluginWindowsAlwaysUp(const QStringList& captions, boo
     return any;
 }
 bool WindowController::setPluginWindowGlue(const QVariantList&) { return false; }
-// A user move or resize of main or the bar: Windows runs it in a modal loop,
-// WM_ENTERSIZEMOVE to WM_EXITSIZEMOVE; the first step tells which it is.
 class MoveSizeFilter : public QObject, public QAbstractNativeEventFilter {
 public:
     explicit MoveSizeFilter(WindowController* owner) : QObject(owner), owner_(owner) {
@@ -1472,7 +1354,6 @@ public:
         }
         case WM_EXITSIZEMOVE: {
             if (state_ == None || m->hwnd != hwnd_) return false;
-            // a grab let go before the window moved ends too: the hover fade holds until then
             state_ = None;
             QPointer<WindowController> o = owner_;
             QTimer::singleShot(0, owner_, [o] { if (o) report(o); });
@@ -1513,13 +1394,7 @@ void WindowController::watchMainGeometry() {
     static QPointer<MoveSizeFilter> filter;
     if (!filter) filter = new MoveSizeFilter(this);
 }
-// false: nothing to watch FOR. A user drag on this platform arrives as
-// QWindow::xChanged/yChanged, which is where the plugin window host already
-// picks it up — the compositor-side watcher exists only because Wayland has no
-// such event.
 bool WindowController::watchWindowGeometry(const QStringList&) { return false; }
-// false: callers fall back to the client-side position, which IS authoritative
-// on this platform (only Wayland hides a window's position from its client).
 bool WindowController::reportMainGeometry() { return false; }
 bool WindowController::applyMainPosition(int, int, bool) { return false; }
 void WindowController::applyMainPositionThen(int, int, bool, const QJSValue& then) {

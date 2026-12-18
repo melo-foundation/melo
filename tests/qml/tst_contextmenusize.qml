@@ -3,8 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// The menu window has its rows' height when it is shown, before the Column lays out:
-// on a theme with no menu inset a Column-sized window would be 0 high, and Wayland would end melo for it.
 Item {
     id: root
     width: 400; height: 300
@@ -34,7 +32,6 @@ Item {
             verify(!cm.menuItem.Window.window.visible)
         }
 
-        // a theme's `insets.menu: 0` sizes the menu by its rows
         function test_no_menu_inset_keeps_the_rows_height() {
             insets({ menu: 0 })
             cm.open(10, 10, [{ label: "One", act: () => {} }])
@@ -44,7 +41,6 @@ Item {
             verify(w.width > 0)
         }
 
-        // a negative menu inset is none: it never eats into the rows
         function test_a_negative_menu_inset_is_none() {
             insets({ menu: -40 })
             compare(cm.pad("top"), 0)
@@ -53,7 +49,6 @@ Item {
             compare(cm.menuItem.Window.window.height, cm.rowH + 2 * cm.room)
         }
 
-        // a popup window is never 0 in either dimension, whatever it holds
         function test_an_empty_popup_is_never_zero() {
             insets({ menu: 0 })
             dm.actions = []

@@ -1,4 +1,3 @@
-// generated: the glyph sets `glyphStyle` picks
 .pragma library
 var heavySw = 4.6
 var sets = {
@@ -553,6 +552,14 @@ var sets = {
     "M4.5 13A8.5 8.5 0 1 1 21.5 13A8.5 8.5 0 1 1 4.5 13ZM8 13A5 5 0 1 0 18 13A5 5 0 1 0 8 13Z"
    ]
   },
+  "refresh": {
+   "fill": true,
+   "ink": 21,
+   "paths": [
+    "M22.5 3L22.5 11L14.5 11Z",
+    "M2.5 13A8.5 8.5 0 1 1 19.5 13A8.5 8.5 0 1 1 2.5 13ZM6 13A5 5 0 1 0 16 13A5 5 0 1 0 6 13Z"
+   ]
+  },
   "filter": {
    "fill": true,
    "ink": 15,
@@ -622,6 +629,41 @@ var sets = {
     "M8 4L17.5 12L8 20Z"
    ]
   },
+  "upLeft": {
+   "fill": true,
+   "ink": 16,
+   "paths": [
+    "M6 6L18 6L6 18Z"
+   ]
+  },
+  "upRight": {
+   "fill": true,
+   "ink": 16,
+   "paths": [
+    "M6 6L18 6L18 18Z"
+   ]
+  },
+  "downLeft": {
+   "fill": true,
+   "ink": 16,
+   "paths": [
+    "M6 6L18 18L6 18Z"
+   ]
+  },
+  "downRight": {
+   "fill": true,
+   "ink": 16,
+   "paths": [
+    "M18 6L18 18L6 18Z"
+   ]
+  },
+  "centre": {
+   "fill": true,
+   "ink": 16,
+   "paths": [
+    "M8.5 12A3.5 3.5 0 1 1 15.5 12A3.5 3.5 0 1 1 8.5 12Z"
+   ]
+  },
   "solo": {
    "fill": true,
    "ink": 18,
@@ -651,6 +693,14 @@ var sets = {
    "ink": 18,
    "paths": [
     "M3 3H21V21H3ZM6.5 6.5H17.5V10.5H6.5ZM6.5 13.5H17.5V17.5H6.5Z"
+   ]
+  },
+  "source": {
+   "fill": true,
+   "ink": 18,
+   "paths": [
+    "M3 3H21V10.5H3ZM6.5 5.25H9.5V8.25H6.5Z",
+    "M3 13.5H21V21H3ZM6.5 15.75H9.5V18.75H6.5Z"
    ]
   }
  }

@@ -1,6 +1,6 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, afterEach } from "vitest";
 import { cleanForQuery } from "./metadata-heuristic";
-import { normText, baseTitle, artistMatch, renditionAgrees, isLiveTake, lengthScore, lengthAgrees, matchScore,
+import { normText, baseTitle, artistMatch, channelOf, channelArtistNames, sameArtistByName, setArtistNames, renditionAgrees, isLiveTake, lengthScore, lengthAgrees, matchScore,
          pickRelease, releaseClass, MIN_CONFIDENCE, type MbRelease } from "./tag-match";
 
 describe("comparing titles and artists", () => {
@@ -23,6 +23,91 @@ describe("comparing titles and artists", () => {
     expect(renditionAgrees("Smells Like Teen Spirit", "Smells Like Teen Spirit (Slowed + Reverb)")).toBe(false);
     expect(renditionAgrees("Roses (Imanbek Remix)", "Roses (Imanbek Remix)")).toBe(true);
     expect(renditionAgrees("Never Gonna Give You Up (Official Video)", "Never Gonna Give You Up")).toBe(true);
+  });
+});
+
+describe("a channel named for its artist", () => {
+  it("is the artist's name followed by channel words, width and case aside", () => {
+    expect(channelOf("ちくわちゃんねる", "ちくわちゃん")).toBe(true);
+    expect(channelOf("ちくわちゃんねる", "ちくわ")).toBe(true);
+    expect(channelOf("初音ミクチャンネル", "初音ミク")).toBe(true);
+    expect(channelOf("ぺこらch", "ぺこら")).toBe(true);
+    expect(channelOf("Ado Ch.", "Ado")).toBe(true);
+    expect(channelOf("Kanaria Channel", "KANARIA")).toBe(true);
+    expect(channelOf("Ado Official Channel", "Ado")).toBe(true);
+    expect(channelOf("ＹＯＡＳＯＢＩ　Official", "YOASOBI")).toBe(true);
+    expect(channelOf("ずっと真夜中でいいのに。オフィシャル", "ずっと真夜中でいいのに。")).toBe(true);
+    expect(channelOf("Kenshi Yonezu - Topic", "Kenshi Yonezu")).toBe(true);
+    expect(channelOf("TaylorSwiftVEVO", "Taylor Swift")).toBe(true);
+    expect(channelOf("Mili", "MILI")).toBe(true);
+    expect(channelArtistNames("Ado Official Channel")).toEqual(["ado official", "ado"]);
+  });
+
+  it("is never another artist whose name starts or ends the same", () => {
+    expect(channelOf("Rich", "Ri")).toBe(false);
+    expect(channelOf("Adoch", "Ado")).toBe(false);
+    expect(channelOf("Kanaria Channel", "Kanariya")).toBe(false);
+    expect(channelOf("Kanaria Channel", "Kana")).toBe(false);
+    expect(channelOf("Eve Official", "Evee")).toBe(false);
+    expect(channelOf("Ayase Official", "YOASOBI")).toBe(false);
+    expect(channelOf("ちくわちゃんねる", "ちくわぶ")).toBe(false);
+    expect(channelOf("ちくわちゃんねる", "ちく")).toBe(false);
+    expect(channelOf("Channel", "Ch")).toBe(false);
+    expect(channelOf("Official", "")).toBe(false);
+    expect(channelOf("Ado", "Ado Official")).toBe(false);
+  });
+
+  it("matches the artist a lookup credits", () => {
+    expect(artistMatch("ちくわちゃんねる", "ちくわちゃん")).toBe(true);
+    expect(artistMatch("ちくわちゃん", "ちくわちゃんねる")).toBe(true);
+    expect(artistMatch("Rich", "Ri")).toBe(false);
+    expect(matchScore({ title: "人生マタタビ", artist: "ちくわちゃんねる", duration: 207 },
+                      { title: "人生マタタビ", artist: "ちくわちゃん", duration: 207 })).toBe(1);
+  });
+});
+
+const STORED = [["Kikuo", "きくお"], ["Iyowa", "いよわ"], ["Hatsune Miku", "初音ミク", "初音未来"], ["rusino", "ルシノ"]];
+const storedNames = (name: string) => STORED.find((a) => a.some((n) => normText(n) === normText(name))) ?? [];
+
+describe("an artist's other stored names", () => {
+  afterEach(() => setArtistNames(undefined));
+
+  it("match across scripts", () => {
+    setArtistNames(storedNames);
+    expect(sameArtistByName("Kikuo", "きくお")).toBe(true);
+    expect(sameArtistByName("KIKUO", "きくお")).toBe(true);
+    expect(artistMatch("Kikuo", "きくお feat. 初音ミク")).toBe(true);
+    expect(artistMatch("iyowa feat. Hatsune Miku", "いよわ")).toBe(true);
+    expect(matchScore({ title: "UFO", artist: "Kikuo", duration: 200 }, { title: "UFO", artist: "きくお", duration: 200 })).toBe(1);
+  });
+
+  it("are never another artist's, nor a name melo stores nothing for", () => {
+    setArtistNames(storedNames);
+    expect(sameArtistByName("Kikuo", "いよわ")).toBe(false);
+    expect(sameArtistByName("Kikuo", "きくおとーん")).toBe(false);
+    expect(sameArtistByName("Tokyo Manaka", "東京真中")).toBe(false);
+    expect(artistMatch("Kikuo", "Kikuchi Keisuke")).toBe(false);
+    setArtistNames(undefined);
+    expect(artistMatch("Kikuo", "きくお")).toBe(false);
+  });
+});
+
+describe("a voice synth credit", () => {
+  afterEach(() => setArtistNames(undefined));
+
+  it("is no shared artist beside another artist", () => {
+    setArtistNames(storedNames);
+    expect(artistMatch("Hatsune Miku & Iyowa", "r-906 feat. 初音ミク")).toBe(false);
+    expect(artistMatch("r-906 feat. 初音ミク", "DECO*27 feat. 初音ミク")).toBe(false);
+    expect(artistMatch("Kikuo", "鏡音リン V4X (Power)")).toBe(false);
+    expect(artistMatch("Hatsune Miku & Iyowa", "いよわ feat. 初音ミク")).toBe(true);
+    expect(artistMatch("r-906 feat. 初音ミク", "r-906")).toBe(true);
+  });
+
+  it("is compared when neither side credits anyone else", () => {
+    expect(artistMatch("初音ミク", "初音ミク")).toBe(true);
+    expect(artistMatch("GUMI", "鏡音リン V4X (Power) & GUMI")).toBe(true);
+    expect(artistMatch("GUMI", "初音ミク")).toBe(false);
   });
 });
 

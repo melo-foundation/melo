@@ -16,16 +16,13 @@ static const QStringList kItemRoles = {
     "duration", "publishedAt", "approximate", "views", "short", "live", "upcoming", "membersOnly",
     "isNew",
 };
-// a channel first met counts its last week as new
 static constexpr double kFirstMarkBackMs = 7.0 * 86400000.0;
-// individually seen items kept per identity
 static constexpr int kSeenItemsMax = 3000;
 
 SubscriptionReader::SubscriptionReader(SubscriptionStore* store, SidecarService* sidecar, QObject* parent)
     : QObject(parent), store_(store), sidecar_(sidecar),
       sidebar_(new JsonRowModel(kSidebarRoles, this)),
       items_(new JsonRowModel(kItemRoles, this)) {
-    // a sort flip is a reorder of the same rows: the list keeps its delegates
     items_->setKeepRowsOnReorder(true);
     saveSoon_.setSingleShot(true);
     saveSoon_.setInterval(400);
@@ -51,12 +48,9 @@ QStringList SubscriptionReader::liveChannels() const {
     return out;
 }
 
-// ---- identity and state ----
-
 void SubscriptionReader::onList() {
     const QString key = store_->identityKey();
     if (key != identity_) {
-        // what the last identity changed goes to that identity's file first
         if (saveSoon_.isActive()) { saveSoon_.stop(); save(); }
         identity_ = key;
         groups_.clear();
@@ -97,7 +91,7 @@ void SubscriptionReader::requestState() {
 }
 
 void SubscriptionReader::applyState(const QString& identity, const QJsonObject& state) {
-    if (identity != store_->identityKey()) return;   // switched again while it was read
+    if (identity != store_->identityKey()) return;
     identity_ = identity;
     groups_.clear();
     for (const auto& v : state["groups"].toArray()) {
@@ -115,7 +109,6 @@ void SubscriptionReader::applyState(const QString& identity, const QJsonObject& 
         const QString id = v.toString();
         if (!seenItems_.contains(id)) { seenItems_.insert(id); seenOrder_ << id; }
     }
-    // the filter is the identity's
     const QString f = state["filter"].toString();
     filter_ = QStringList{"all", "videos", "shorts", "live"}.contains(f) ? f : QStringLiteral("videos");
     emit viewChanged();
@@ -163,8 +156,6 @@ void SubscriptionReader::ensureMarks() {
     if (any) { emit stateChanged(); saveSoon_.start(); }
 }
 
-// ---- what is new ----
-
 QString SubscriptionReader::subOf(const QVariantMap& r) const {
     const QString s = r["subscriptionId"].toString();
     return s.isEmpty() ? r["channelId"].toString() : s;
@@ -202,10 +193,9 @@ bool SubscriptionReader::passesFilter(const QVariantMap& r) const {
     if (filter_ == QLatin1String("videos")) return !sh && !lv;
     if (filter_ == QLatin1String("shorts")) return sh;
     if (filter_ == QLatin1String("live")) return lv;
-    return true;   // All is every other filter's rows together
+    return true;
 }
 
-// a new item counts under every filter, as All shows it
 bool SubscriptionReader::countsNew(const QVariantMap& r) const {
     return itemNew(r);
 }
@@ -256,14 +246,11 @@ void SubscriptionReader::markSeen(const QString& videoId) {
     changed(false);
 }
 
-// ---- view ----
-
 void SubscriptionReader::select(const QString& key) {
     if (key == selection_ || key.startsWith(QLatin1String("head:"))) return;
     selection_ = key.isEmpty() ? QStringLiteral("all") : key;
     emit viewChanged();
     rebuildItems();
-    // a group picked opens to its channels
     if (selection_.startsWith(QLatin1String("g:"))) setGroupOpen(selection_.mid(2), true);
 }
 
@@ -320,7 +307,6 @@ void SubscriptionReader::rebuildItems() {
 }
 
 void SubscriptionReader::rebuildSidebar() {
-    // one pass over the feed: new items per subscription
     QHash<QString, int> bySub;
     auto* f = rowsOf(store_->feed());
     int total = 0;
@@ -360,7 +346,6 @@ void SubscriptionReader::rebuildSidebar() {
         r["expanded"] = open;
         rows << r;
         if (!open) continue;
-        // an open group lists its channels under it, by name
         QVariantList members;
         for (const QString& c : g.channels) {
             if (!chanRow.contains(c)) continue;
@@ -380,8 +365,6 @@ void SubscriptionReader::rebuildSidebar() {
     sidebar_->reset(rows);
     emit countsChanged();
 }
-
-// ---- groups ----
 
 int SubscriptionReader::groupIndex(const QString& id) const {
     for (int i = 0; i < groups_.size(); ++i)
@@ -467,8 +450,6 @@ QStringList SubscriptionReader::groupsOf(const QString& channelId) const {
     return out;
 }
 
-// ---- tracks ----
-
 QVariantMap SubscriptionReader::trackOf(const QVariantMap& r) const {
     return {{"id", r["videoId"]}, {"title", r["title"]}, {"channel", r["channel"]},
             {"channelId", r["channelId"]}, {"thumbnail", r["thumbnail"]}, {"duration", r["duration"]}};
@@ -487,7 +468,7 @@ QVariantList SubscriptionReader::shownTracks(int from) const {
 QVariantList SubscriptionReader::newTracks(const QString& key) const {
     QVariantList out;
     auto* f = rowsOf(store_->feed());
-    for (int i = f->count() - 1; i >= 0; --i) {   // the feed is newest first; the queue plays oldest first
+    for (int i = f->count() - 1; i >= 0; --i) {
         const QVariantMap r = f->get(i);
         if (inKey(key, subOf(r)) && countsNew(r)) out << trackOf(r);
     }
@@ -501,7 +482,6 @@ QVariantList SubscriptionReader::playAllTracks(const QString& key) const {
         const QVariantMap r = f->get(i);
         if (!inKey(key, subOf(r)) || !passesFilter(r)) continue;
         if (r["upcoming"].toBool() || r["membersOnly"].toBool()) continue;
-        // YouTube's Play all is the long uploads: Shorts and live streams only under their own filter
         if (r["short"].toBool() && filter_ != QLatin1String("shorts")) continue;
         if (r["live"].toBool() && filter_ != QLatin1String("live")) continue;
         rows << r;

@@ -4,7 +4,6 @@
 #include <QStringList>
 #include <QVariant>
 
-// The quality row's values; anything else is the default.
 inline int videoMaxHeight(const QVariant& quality) {
     bool ok = false;
     const int h = quality.toInt(&ok);

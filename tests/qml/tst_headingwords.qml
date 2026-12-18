@@ -3,10 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// A window's heading in its title bar (windowHeading.fit "caps"): its capitals in the band above the
-// two rules under it (light, then black), the rules whole and over everything in the bar; capitals the
-// room cuts short in the band's middle.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner -import tests/qml/stubs -input tests/qml/tst_headingwords.qml
 Item {
     id: root
     width: 400; height: 100
@@ -14,7 +10,6 @@ Item {
         id: bar
         width: 400; height: 24
         HeadingWords { id: hw; anchors.fill: parent; leftMargin: 8; room: 300; ruleBelow: true; text: "Equalizer" }
-        // a key cell reaching the bar's foot, as the close key does
         Rectangle { id: key; x: 360; width: 40; height: bar.height; color: "red" }
     }
     TestCase {
@@ -34,11 +29,9 @@ Item {
             compare(r.height, 2 * Theme.gridRule)
             compare(r.y + r.height, bar.height)
             compare(r.width, bar.width)
-            // over the heading and over the key that reaches the bar's foot
             verify(hw.z > key.z, "the heading's rule draws over the bar's keys")
             const w = words()
             verify(r.z > w.z, "the rule draws over the words")
-            // and the capitals stay above it
             const box = w.y + w.item.y + w.item.capTop + w.item.capH
             verify(box <= r.y + 0.01, "the capitals end at the rule: " + box + " vs " + r.y)
         }

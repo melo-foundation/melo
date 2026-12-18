@@ -3,8 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// A fill built off the frame (an asynchronous Loader, as the bar's cells are) still
-// hands its layers their pictures: the Repeater's count moves before they exist.
 Item {
     width: 200; height: 120
     Loader {

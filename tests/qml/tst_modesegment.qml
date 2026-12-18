@@ -3,9 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components/appearance"
 
-// Light · Dark · Auto: the value's segment active, a click reports its mode;
-// the selection draws in segmentActive, the accent until set.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_modesegment.qml
 Item {
     width: 300; height: 60
     property var picks: []

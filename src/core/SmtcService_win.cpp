@@ -53,7 +53,6 @@ private:
     HSTRING h_ = nullptr;
 };
 
-// IAgileObject: the controls call handlers on a thread of their own
 const IID kIIDAgileObject = {0x94ea2b94, 0xe9cc, 0x49e0, {0xc0, 0xff, 0xee, 0x64, 0xca, 0x8f, 0x5b, 0x90}};
 
 template <typename Handler, typename Args>
@@ -92,11 +91,11 @@ using SeekHandler = EventHandler<__FITypedEventHandler_2_Windows__CMedia__CSyste
 
 WF::TimeSpan span(double seconds) {
     WF::TimeSpan t;
-    t.Duration = INT64(qMax(0.0, seconds) * 10000000.0);   // 100 ns units
+    t.Duration = INT64(qMax(0.0, seconds) * 10000000.0);
     return t;
 }
 
-}   // namespace
+}
 
 struct SmtcService::Native {
     ComPtr<WM::ISystemMediaTransportControls> smtc;
@@ -112,7 +111,6 @@ SmtcService::SmtcService(PlaybackCoordinator* player, PlayerState* state, QObjec
     connect(state_, &PlayerState::trackInfoChanged, this, &SmtcService::pushTrack);
     connect(state_, &PlayerState::durationChanged, this, &SmtcService::pushTimeline);
     connect(player_, &PlaybackCoordinator::seeked, this, &SmtcService::pushTimeline);
-    // the flyout's bar moves only when told: once a second while playing
     connect(state_, &PlayerState::positionChanged, this, [this] {
         if (!timelineSent_.isValid() || timelineSent_.elapsed() >= 1000) pushTimeline();
     });
@@ -229,10 +227,9 @@ void SmtcService::pushTrack() {
     d->put_Type(WM::MediaPlaybackType::MediaPlaybackType_Music);
     ComPtr<WM::IMusicDisplayProperties> music;
     if (SUCCEEDED(d->get_MusicProperties(music.GetAddressOf())) && music) {
-        music->put_Title(HStr(t.title));
-        music->put_Artist(HStr(t.channel));
+        music->put_Title(HStr(t.titleShown()));
+        music->put_Artist(HStr(t.artistShown()));
     }
-    // a URL the controls fetch themselves; a library path goes as file://
     const QString art = t.thumbnail.isEmpty() ? QString()
                       : t.thumbnail.contains(QLatin1String("://")) ? t.thumbnail
                       : QUrl::fromLocalFile(t.thumbnail).toString();

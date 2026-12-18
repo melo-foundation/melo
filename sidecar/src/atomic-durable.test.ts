@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, rmSync, readFileSync, statSync } from "fs";
-import { tmpdir } from "os";
+import { rmSync, readFileSync, statSync } from "fs";
 import { join } from "path";
+import { tempDir } from "./test-temp";
 
 const calls: string[] = [];
 vi.mock("fs", async (importOriginal) => {
@@ -13,15 +13,12 @@ vi.mock("fs", async (importOriginal) => {
   };
 });
 
-// the setup file loaded atomic.ts with the real fs
 vi.resetModules();
 const { writeFileAtomic, renameReplacing } = await import("./atomic");
 
-// A crash after rename but before the data reaches the disk leaves an empty file
-// under the new name: the data is flushed before the rename.
 describe("durable atomic writes", () => {
   let dir: string;
-  beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "melo-durable-")); calls.length = 0; });
+  beforeEach(() => { dir = tempDir("melo-durable-"); calls.length = 0; });
   afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
 
   it("flushes the temp file before it replaces the old one", () => {
@@ -46,8 +43,6 @@ describe("durable atomic writes", () => {
   });
 });
 
-// Windows refuses to replace a file another process holds open (yt-dlp reading
-// the jar, a scanner): the rename is retried, not given up.
 describe("renameReplacing", () => {
   const busy = (code: string) => Object.assign(new Error(code), { code });
 

@@ -1,23 +1,19 @@
-// melo.settings in a running plugin: its own values at start, the new bag after a
-// write, a changed event per key, the store's values again after any restart,
-// and nothing of any other plugin's.
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "fs";
-import { tmpdir } from "os";
+import { rmSync, writeFileSync, mkdirSync } from "fs";
 import { join, resolve } from "path";
 import { execSync } from "child_process";
 import { initPlugins, pluginSearch, pushPluginSettings, restartPlugin, sourceList, _resetForTests } from "./manager";
+import { tempDir } from "../test-temp";
 
 const HOST = resolve(__dirname, "../../dist/melo-plugin-host.mjs");
 let root: string;
 beforeAll(() => { execSync("npm run build", { cwd: resolve(__dirname, "../..") }); }, 120000);
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "melo-pset-"));
+  root = tempDir("melo-pset-");
   for (const id of ["alpha", "beta"]) writeSettingsPlugin(id);
 });
 afterEach(async () => { await _resetForTests(); rmSync(root, { recursive: true, force: true }); });
 
-// search answers with what the plugin can see: its token, and every change event
 function writeSettingsPlugin(id: string) {
   const dir = join(root, "plugins", id);
   mkdirSync(dir, { recursive: true });
@@ -65,7 +61,6 @@ async function seen(id: string) {
   const r = await pluginSearch(id, "q");
   return JSON.parse(r.tracks[0].id);
 }
-// polls until the (possibly restarting) plugin reports what `ok` wants
 async function seenWhen(id: string, ok: (v: any) => boolean) {
   let last: any;
   for (let i = 0; i < 100; i++) {
@@ -92,7 +87,6 @@ describe("melo.settings", () => {
     for (let i = 0; i < 20 && a.now !== "pasted"; i++) { await new Promise((r) => setTimeout(r, 50)); a = await seen("alpha"); }
     expect(a.now).toBe("pasted");
     expect(a.changes).toEqual([["token", "pasted"]]);
-    // the other plugin is told nothing
     const b = await seen("beta");
     expect(b.now).toBe("b-secret");
     expect(b.changes).toEqual([]);
@@ -117,7 +111,7 @@ describe("melo.settings", () => {
   it("starts with the store's values again after a restart", async () => {
     boot();
     await until(() => sourceList().length === 2);
-    stored.alpha.token = "while-stopped";        // written with no push
+    stored.alpha.token = "while-stopped";
     restartPlugin("alpha");
     const a = await seenWhen("alpha", (v) => v.seenAtStart === "while-stopped");
     expect(a.seenAtStart).toBe("while-stopped");
@@ -133,8 +127,6 @@ describe("melo.settings", () => {
     expect(a.seenAtStart).toBe("after-crash");
   });
 
-  // The write lands inside spawn's read of the store: the read returns the old
-  // bag, the write's push comes before the spawn bag is on the pipe.
   it("keeps a write that lands while spawn reads the store", async () => {
     let raced = false;
     boot((id) => {
@@ -153,9 +145,6 @@ describe("melo.settings", () => {
   });
 });
 
-// Through the real store: the child gets pluginSettings(id, schema), so an
-// undeclared stored key, an undeclared write and another plugin's keys never
-// reach it, and an unset key arrives as its default.
 describe("melo.settings through the settings store", () => {
   let store: typeof import("./settings-store");
   beforeEach(async () => {
@@ -208,8 +197,6 @@ describe("melo.settings through the settings store", () => {
 });
 
 describe("melo.settings.set", () => {
-  // A plugin that writes its own `token` when searched for "write", then reports
-  // its current value and the change events it saw.
   function writeWriterPlugin() {
     const dir = join(root, "plugins", "writer");
     mkdirSync(dir, { recursive: true });
@@ -241,20 +228,18 @@ export default function activate(melo) {
     const settingsChanged: string[] = [];
     initPlugins({ pluginsDir: join(root, "plugins"), pluginDataRoot: join(root, "plugin-data"),
       box: null, hostPath: HOST, enabled: { writer: true }, grants: {}, onChanged: () => {},
-      onSettingsChanged: (id) => { settingsChanged.push(id); },   // -> C++ refreshes that plugin's QML bridge
+      onSettingsChanged: (id) => { settingsChanged.push(id); },
       settingsFor: (id) => (id === "writer" ? { ...store } : {}),
       setSettingFor: (id, _schema, key, value) => {
-        if (id === "writer") store[key] = value;    // the store the Settings UI reads
+        if (id === "writer") store[key] = value;
         return { ...store };
       } });
     await until(() => sourceList().some((s) => s.id === "writer"));
 
-    await pluginSearch("writer", "write");           // the plugin writes its own setting
-    expect(store.token).toBe("from-plugin");         // persisted in melo's settings store
-    // the shell is told which plugin changed, so its MeloUiSettings re-fetches
+    await pluginSearch("writer", "write");
+    expect(store.token).toBe("from-plugin");
     expect(settingsChanged).toContain("writer");
 
-    // pushed back to the plugin: its get() and changed event follow
     let a = await seen("writer");
     for (let i = 0; i < 20 && a.now !== "from-plugin"; i++) { await new Promise((r) => setTimeout(r, 50)); a = await seen("writer"); }
     expect(a.now).toBe("from-plugin");

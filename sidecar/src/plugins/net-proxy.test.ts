@@ -1,15 +1,15 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
 import { createServer, type Server } from "http";
 import { execSync } from "child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "fs";
-import { tmpdir } from "os";
+import { mkdirSync, writeFileSync, rmSync } from "fs";
 import { join, resolve } from "path";
 import { createServer as createTcpServer, type Server as TcpServer } from "net";
 import { duplexPair } from "stream";
-import { serveChannel, isPrivateAddress, type Lookup, type ProxyRoute } from "./net-proxy";
+import { serveChannel, isPrivateAddress, isCloudMetadataAddress, onConnectTime, type Lookup, type ProxyRoute } from "./net-proxy";
 import { ChannelClient, CLOSE, DATA, FAIL, FrameReader, INITIAL_WINDOW, MAX_PAYLOAD, MAX_STREAMS, OK, OPEN,
          TunnelStream, formatTarget, frame, parseTarget } from "./channel";
 import { initPlugins, listPlugins, _resetForTests } from "./manager";
+import { tempDir } from "../test-temp";
 
 let server: Server, port = 0;
 let hold: TcpServer, holdPort = 0, bigSrv: TcpServer, bigPort = 0, echo: TcpServer, echoPort = 0;
@@ -36,11 +36,19 @@ afterEach(() => { hits.length = 0; });
 describe("isPrivateAddress", () => {
   it.each(["127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1",
            "0.0.0.0", "224.0.0.1", "::1", "::", "fe80::1", "fd00::1", "::ffff:127.0.0.1",
-           "::ffff:7f00:1", "64:ff9b::10.0.0.1", "not an ip"])
+           "::ffff:7f00:1", "64:ff9b::10.0.0.1", "not an ip",
+           "0::1", "0:0:0:0:0:0:0:1", "0000:0000::0001", "0::", "0:0:0:0:0:0:0:0", "::0:1", "0:0::0:0:1",
+           "FE80::1", "fe80:0::1%eth0", "fec0::1", "fc00::1", "FD12:3456::1", "ff02::1",
+           "::127.0.0.1", "0:0:0:0:0:ffff:192.168.1.1", "64:ff9b::a9fe:a9fe", "64:ff9b:1::1",
+           "2002:c0a8:0101::1", "2002:7f00:1::", "2001::1", "2001:0:4136:e378:8000:63bf:3fff:fdd2", "2001:db8::1",
+           "1:2:3:4:5:6:7", "1::2::3", "::g"])
     ("%s is private", (ip) => expect(isPrivateAddress(ip)).toBe(true));
-  it.each(["93.184.216.34", "8.8.8.8", "172.32.0.1", "2606:4700::6810:84e5", "::ffff:8.8.8.8"])
+  it.each(["93.184.216.34", "8.8.8.8", "172.32.0.1", "2606:4700::6810:84e5", "::ffff:8.8.8.8",
+           "2002:0808:0808::1", "64:ff9b::8.8.8.8", "2a00:1450:4001::200e"])
     ("%s is public", (ip) => expect(isPrivateAddress(ip)).toBe(false));
 });
+
+const local = (p: () => number): ProxyRoute => ({ network: [], server: () => ({ host: "127.0.0.1", port: p() }) });
 
 function pair(route: ProxyRoute, lookup: Lookup = async () => ["93.184.216.34"]) {
   const [a, b] = duplexPair();
@@ -80,7 +88,10 @@ describe("channel frames", () => {
   it("parses targets", () => {
     expect(parseTarget("Example.com:443")).toEqual({ host: "example.com", port: 443 });
     expect(parseTarget(formatTarget("::1", 80))).toEqual({ host: "::1", port: 80 });
-    for (const bad of ["x", "x:0", "x:70000", "::1:80", "a b:1", "[x]:1"]) expect(parseTarget(bad)).toBeNull();
+    for (const bad of ["x", "x:0", "x:70000", "::1:80", "a b:1", "[x]:1", "[1::2::3]:80", "[fe80::1%25eth0]:80"])
+      expect(parseTarget(bad)).toBeNull();
+    expect(parseTarget("[0:0:0:0:0:0:0:1]:80")).toEqual({ host: "::1", port: 80 });
+    expect(parseTarget("[FD00:0::0005]:4533")).toEqual({ host: "fd00::5", port: 4533 });
   });
 });
 
@@ -105,22 +116,101 @@ describe("the plugin network channel", () => {
 
   it("connects to the address it checked, with one lookup", async () => {
     let lookups = 0;
-    const { client, close } = pair({ network: ["svc.test"] }, async () => { lookups++; return lookups === 1 ? ["127.0.0.1"] : ["10.9.9.9"]; });
-    // svc.test is named exactly, so its local address is allowed
+    const { client, close } = pair({ network: [], server: () => ({ host: "svc.test", port }) },
+                                   async () => { lookups++; return lookups === 1 ? ["127.0.0.1"] : ["10.9.9.9"]; });
     expect(await get(await open(client, "svc.test", port))).toMatch(/ok$/);
     expect(lookups).toBe(1);
     close();
   });
 
-  it("tunnels to a local address the manifest names exactly, IPv4 and IPv6", async () => {
-    const { client, close } = pair({ network: ["127.0.0.1"] });
-    expect(await get(await open(client, "127.0.0.1", port))).toMatch(/ok$/);
-    expect(hits).toEqual(["/through"]);
+  it("tells each upstream connect's time by the host asked for", async () => {
+    const times: Array<[string, number]> = [];
+    onConnectTime((host, ms) => times.push([host, ms]));
+    try {
+      const { client, close } = pair({ network: [], server: () => ({ host: "svc.test", port }) }, async () => ["127.0.0.1"]);
+      expect(await get(await open(client, "svc.test", port))).toMatch(/ok$/);
+      close();
+    } finally { onConnectTime(undefined); }
+    expect(times).toHaveLength(1);
+    expect(times[0][0]).toBe("svc.test");
+    expect(times[0][1]).toBeGreaterThanOrEqual(0);
+    expect(times[0][1]).toBeLessThan(1000);
+  });
+
+  it("moves to the next address it checked when the first does not connect", async () => {
+    const { client, close } = pair({ network: [], server: () => ({ host: "svc.test", port }) }, async () => ["::1", "127.0.0.1"]);
+    expect(await get(await open(client, "svc.test", port))).toMatch(/ok$/);
+    close();
+  });
+
+  it("a host the manifest names reaches public addresses only", async () => {
+    const { client, close } = pair({ network: ["127.0.0.1", "::1", "router.example"], onRefuse },
+                                   async () => ["192.168.1.1"]);
+    for (const [host, p] of [["127.0.0.1", port], ["::1", port], ["router.example", 22]] as const)
+      await expect(open(client, host, p)).rejects.toThrow(/local or private address/);
+    expect(hits).toEqual([]);
+    close();
+  });
+
+  it("a server setting's host is reachable, private or not", async () => {
+    const lit = pair({ network: [], server: () => ({ host: "127.0.0.1", port }) });
+    expect(await get(await open(lit.client, "127.0.0.1", port))).toMatch(/ok$/);
+    lit.close();
+    const named = pair({ network: [], server: () => ({ host: "nas.lan", port }) }, async () => ["127.0.0.1"]);
+    expect(await get(await open(named.client, "nas.lan", port))).toMatch(/ok$/);
+    named.close();
+    for (const ip of ["169.254.169.254", "100.100.100.200"]) {
+      const meta = pair({ network: [], server: () => ({ host: ip, port: 80 }) });
+      await expect(open(meta.client, ip, 80)).rejects.toThrow(/local or private address/);
+      meta.close();
+    }
+    expect(isCloudMetadataAddress("100.100.100.201")).toBe(false);
+    expect(isCloudMetadataAddress("::ffff:100.100.100.200")).toBe(true);
+    expect(hits).toEqual(["/through", "/through"]);
+  });
+
+  it("another private host stays refused", async () => {
+    const { client, close } = pair({ network: [], server: () => ({ host: "127.0.0.1", port }), onRefuse },
+                                   async () => ["127.0.0.1"]);
+    await expect(open(client, "localhost", port)).rejects.toThrow(/not in the manifest network allowlist/);
+    await expect(open(client, "127.0.0.1", holdPort)).rejects.toThrow(/not in the manifest network allowlist/);
+    await expect(open(client, "10.0.0.5", port)).rejects.toThrow(/not in the manifest network allowlist/);
+    const listed = pair({ network: ["*.example.com"], server: () => ({ host: "127.0.0.1", port }) },
+                        async () => ["127.0.0.1"]);
+    await expect(open(listed.client, "api.example.com", port)).rejects.toThrow(/local or private address/);
+    listed.close();
+    expect(hits).toEqual([]);
+    close();
+  });
+
+  it("a loopback listener is not reached by any spelling a manifest lists", async () => {
+    const v6 = createServer((_q, r) => { hits.push("v6"); r.end("secret"); });
+    await new Promise<void>((res) => v6.listen(0, "::1", res));
+    const v6Port = (v6.address() as any).port;
+    const spellings = ["0:0:0:0:0:0:0:1", "0::1", "0000:0000::0001", "::1"];
+    const { client, close } = pair({ network: spellings });
+    for (const lit of spellings)
+      await expect(open(client, lit, v6Port)).rejects.toThrow(/allowlist|local or private address/);
+    expect(hits).toEqual([]);
+    close();
+    v6.close();
+  });
+
+  it("a changed server closes the tunnels it allowed, and refuses the old host", async () => {
+    let server = { host: "127.0.0.1", port: echoPort };
+    const { client, close } = pair({ network: [], server: () => server });
+    const s = await open(client, "127.0.0.1", echoPort);
+    s.resume();
+    const ended = new Promise((res) => s.on("end", res));
+    server = { host: "10.0.0.9", port: 4533 };
+    close.recheck();
+    await ended;
+    await expect(open(client, "127.0.0.1", echoPort)).rejects.toThrow(/not in the manifest network allowlist/);
     close();
   });
 
   it("refuses a bad target and a replayed id", async () => {
-    const { raw, close } = pair({ network: ["127.0.0.1"] });
+    const { raw, close } = pair(local(() => port));
     const frames: [number, number, string][] = [];
     const r = new FrameReader((id, t, p) => frames.push([id, t, p.toString()]), () => {});
     raw.on("data", (b: Buffer) => r.push(b));
@@ -133,7 +223,7 @@ describe("the plugin network channel", () => {
   });
 
   it("caps open streams", async () => {
-    const { client, close } = pair({ network: ["127.0.0.1"] });
+    const { client, close } = pair(local(() => holdPort));
     const held = await Promise.all(Array.from({ length: MAX_STREAMS }, () => open(client, "127.0.0.1", holdPort)));
     await expect(open(client, "127.0.0.1", holdPort)).rejects.toThrow(/too many streams/);
     held[0].destroy();
@@ -145,14 +235,15 @@ describe("the plugin network channel", () => {
   });
 
   it("holds a stream that is not read to its window, without stalling another", async () => {
-    const { client, close } = pair({ network: ["127.0.0.1"] });
+    let at = bigPort;
+    const { client, close } = pair(local(() => at));
     const big = await open(client, "127.0.0.1", bigPort);
     big.pause();
     big.write("go");
     await new Promise((res) => setTimeout(res, 500));
     expect(big.readableLength).toBeLessThanOrEqual(INITIAL_WINDOW);
     expect(big.readableLength).toBeGreaterThan(0);
-    // a second stream still completes
+    at = port;
     expect(await get(await open(client, "127.0.0.1", port))).toMatch(/ok$/);
     const chunks: Buffer[] = [];
     big.on("data", (d) => chunks.push(d));
@@ -165,7 +256,7 @@ describe("the plugin network channel", () => {
   }, 20000);
 
   it("carries an upload larger than the window intact", async () => {
-    const { client, close } = pair({ network: ["127.0.0.1"] });
+    const { client, close } = pair(local(() => echoPort));
     const s = await open(client, "127.0.0.1", echoPort);
     const got: Buffer[] = [];
     s.on("data", (d) => got.push(d));
@@ -179,14 +270,13 @@ describe("the plugin network channel", () => {
   }, 20000);
 
   it("closes a stream that sends past its window", async () => {
-    const { raw, close } = pair({ network: ["127.0.0.1"] });
+    const { raw, close } = pair(local(() => holdPort));
     const frames: [number, number][] = [];
     const r = new FrameReader((id, t) => frames.push([id, t]), () => {});
     raw.on("data", (b: Buffer) => r.push(b));
     raw.write(frame(1, OPEN, Buffer.from(`127.0.0.1:${holdPort}`)));
     await new Promise((res) => setTimeout(res, 200));
     const chunk = Buffer.alloc(MAX_PAYLOAD);
-    // one write, so no credit can come back between the frames
     raw.write(Buffer.concat(Array.from({ length: INITIAL_WINDOW / MAX_PAYLOAD + 1 }, () => frame(1, DATA, chunk))));
     await new Promise((res) => setTimeout(res, 200));
     expect(frames).toEqual([[1, OK], [1, CLOSE]]);
@@ -194,7 +284,7 @@ describe("the plugin network channel", () => {
   });
 
   it("closes the whole channel on a malformed frame", async () => {
-    const { client, raw, close } = pair({ network: ["127.0.0.1"] });
+    const { client, raw, close } = pair(local(() => holdPort));
     const s = await open(client, "127.0.0.1", holdPort);
     s.on("error", () => {});
     const closed = new Promise((res) => s.on("close", res));
@@ -204,20 +294,19 @@ describe("the plugin network channel", () => {
   });
 });
 
-// A plugin that skips the fetch wrapper and drives Node's own HTTP dispatcher
-// still reaches the network only through the channel.
 describe("a plugin process", () => {
   let root: string;
   afterEach(async () => { await _resetForTests(); rmSync(root, { recursive: true, force: true }); });
 
-  it("cannot reach an unlisted host through Node's dispatcher", async () => {
-    root = mkdtempSync(join(tmpdir(), "melo-proxy-"));
+  it("cannot reach another host through Node's dispatcher", async () => {
+    root = tempDir("melo-proxy-");
     const dir = join(root, "plugins", "sneak");
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "manifest.json"), JSON.stringify({
       id: "sneak", name: "sneak", version: "1.0.0", apiVersion: 3,
       capabilities: ["source"], entry: { sidecar: "main.js" },
-      permissions: { network: ["127.0.0.1"] },
+      settings: [{ key: "server", type: "text", label: "Server" }],
+      permissions: { server: "server" },
     }));
     writeFileSync(join(dir, "main.js"),
       "export default async function activate() {\n"
@@ -231,7 +320,8 @@ describe("a plugin process", () => {
       + "}\n");
     initPlugins({ pluginsDir: join(root, "plugins"), pluginDataRoot: join(root, "plugin-data"),
                   box: null, hostPath: resolve(__dirname, "../../dist/melo-plugin-host.mjs"),
-                  enabled: { sneak: true }, grants: {}, onChanged: () => {} });
+                  enabled: { sneak: true }, grants: {}, onChanged: () => {},
+                  settingsFor: () => ({ server: `http://127.0.0.1:${port}` }) });
     const t0 = Date.now();
     while (listPlugins()[0].state !== "error" && Date.now() - t0 < 10000) await new Promise((r) => setTimeout(r, 50));
     expect(listPlugins()[0].error).toMatch(/^REPORT refused/);

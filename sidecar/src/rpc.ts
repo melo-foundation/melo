@@ -1,8 +1,6 @@
-// Newline-delimited JSON-RPC 2.0 over stdio.
-// HARD RULE: stdout carries protocol only; all logging goes to stderr.
-
 import { createInterface } from "readline";
 import { show } from "./show";
+import { failureDetail, netCause } from "./net-error";
 
 type Handler = (params: any) => Promise<unknown> | unknown;
 
@@ -13,7 +11,6 @@ export function method(name: string, fn: Handler): void {
 }
 
 let requestHook: ((name: string, params: unknown) => void) | null = null;
-/** Called with each request's method and params before its handler. */
 export function onRequest(fn: (name: string, params: unknown) => void): void {
   requestHook = fn;
 }
@@ -26,9 +23,6 @@ export function log(...args: unknown[]): void {
   process.stderr.write(args.map(String).join(" ") + "\n");
 }
 
-// Error codes melo's UI acts on: -32040 bot wall, -32041 bot wall with the browser's
-// cookies too, -32042 not available in this country, -32030 network
-// (PlayerState::failCauseFor).
 export class RpcError extends Error {
   constructor(public code: number, message: string, public data?: unknown) {
     super(message);
@@ -41,7 +35,12 @@ function respond(write: Write, id: unknown, body: object): void {
   write(JSON.stringify({ jsonrpc: "2.0", id, ...body }) + "\n");
 }
 
-/** One line of stdin: at most one reply through `write`, and a request with an id always gets one. */
+function failureLine(e: any): string {
+  if (!(e instanceof RpcError) && e?.name !== "PluginCallError") return e?.stack ?? String(e);
+  const named = e.plugin && !String(e.message ?? "").startsWith(`${e.plugin}: `);
+  return `${named ? `${e.plugin}: ` : ""}${e.message}`;
+}
+
 export async function handleLine(line: string, write: Write): Promise<void> {
   if (!line.trim()) return;
   let msg: any;
@@ -51,14 +50,13 @@ export async function handleLine(line: string, write: Write): Promise<void> {
     respond(write, null, { error: { code: -32700, message: "parse error" } });
     return;
   }
-  // valid JSON that is no request object ("null", "[]", "5") answers as JSON-RPC's invalid request
   if (msg === null || typeof msg !== "object" || Array.isArray(msg)) {
     respond(write, null, { error: { code: -32600, message: "invalid request" } });
     return;
   }
   const { id, method: name, params } = msg;
   const fn = handlers.get(name);
-  try { requestHook?.(name, params); } catch { /* a hook never fails a request */ }
+  try { requestHook?.(name, params); } catch { }
   if (!fn) {
     if (id !== undefined) respond(write, id, { error: { code: -32601, message: `unknown method ${show(name)}` } });
     return;
@@ -67,26 +65,45 @@ export async function handleLine(line: string, write: Write): Promise<void> {
     const result = await fn(params ?? {});
     if (id !== undefined) respond(write, id, { result: result ?? null });
   } catch (e: any) {
-    log(`[rpc] ${name} failed:`, e?.stack ?? e);
+    const net = !(e instanceof RpcError) && netCause(e) !== "";
+    const message = net ? failureDetail(e) : String(e?.message ?? e);
+    log(`[rpc] ${name} failed:`, net ? message : failureLine(e));
     if (id !== undefined) {
       const code = e instanceof RpcError ? e.code : -32000;
-      respond(write, id, { error: { code, message: String(e?.message ?? e), data: e?.data } });
+      respond(write, id, { error: { code, message, data: e?.data } });
     }
   }
 }
 
-export function run(): void {
-  // Node exits on an unhandled rejection (since v15), so an async handler
-  // throwing outside its try would kill the sidecar mid-playback. Report and
-  // keep serving, on stderr only: stdout is the NDJSON protocol.
+const DRAIN_MS = 2000;
+
+export function run(o: { input?: NodeJS.ReadableStream; write?: Write; exit?: (code: number) => void; drainMs?: number } = {}): void {
+  const write: Write = o.write ?? ((out) => process.stdout.write(out));
+  const exit = o.exit ?? ((code: number) => process.exit(code));
+  let gone = false;
+  const leave = () => { if (!gone) { gone = true; exit(0); } };
+  if (!o.input) {
+    process.stdout.on("error", leave);
+    process.stderr.on("error", leave);
+    for (const sig of ["SIGTERM", "SIGHUP"] as const) process.on(sig, leave);
+  }
+  const report = (what: string) => { if (!gone) process.stderr.write(`[sidecar] ${what}\n`); };
   process.on("unhandledRejection", (reason) => {
-    process.stderr.write(`[sidecar] unhandled rejection: ${reason instanceof Error ? reason.stack : String(reason)}\n`);
+    report(`unhandled rejection: ${reason instanceof Error ? reason.stack : String(reason)}`);
   });
   process.on("uncaughtException", (err) => {
-    process.stderr.write(`[sidecar] uncaught exception: ${err?.stack ?? String(err)}\n`);
+    report(`uncaught exception: ${err?.stack ?? String(err)}`);
   });
 
-  const rl = createInterface({ input: process.stdin, terminal: false });
-  rl.on("line", (line) => handleLine(line, (out) => process.stdout.write(out)));
-  rl.on("close", () => process.exit(0));
+  const running = new Set<Promise<void>>();
+  const rl = createInterface({ input: o.input ?? process.stdin, terminal: false });
+  rl.on("line", (line) => {
+    const p = handleLine(line, write).finally(() => running.delete(p));
+    running.add(p);
+  });
+  rl.on("close", () => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const cap = new Promise<void>((ok) => { timer = setTimeout(ok, o.drainMs ?? DRAIN_MS); });
+    void Promise.race([Promise.allSettled([...running]), cap]).then(() => { clearTimeout(timer); exit(0); });
+  });
 }

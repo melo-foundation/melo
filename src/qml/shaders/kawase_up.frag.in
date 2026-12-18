@@ -1,7 +1,4 @@
 #version 440
-// Dual Kawase, upsample half. Eight taps in a ring, the diagonals weighted
-// double, which is what keeps the result smooth rather than boxy as the chain
-// unwinds — the artefact a plain repeated box blur gives.
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 layout(std140, binding = 0) uniform buf {

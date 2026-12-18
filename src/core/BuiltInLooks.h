@@ -1,7 +1,5 @@
 #pragma once
 
-// The picker's look of each built-in theme as shipped (ThemeStore::themeLook).
-// tst_themebuiltin checks it against the themes and prints the table to paste when they move.
 inline constexpr const char* kBuiltInLooks = R"({
 "brutalissimo":{"palette":{"window":"#ffffff"},"settings":{"cornerStyle":"squared","opacity":{"window":1},"windowRadius":0}},
 "gel":{"palette":{"window":"#e9e9e9"},"settings":{"cornerStyle":"squared","opacity":{"window":1},"windowRadius":11}},

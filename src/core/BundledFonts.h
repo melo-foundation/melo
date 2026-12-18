@@ -4,14 +4,11 @@
 #include <QSet>
 #include <QStringList>
 
-// The fonts melo ships. The default family loads at start; the others load
-// the first time a theme's `font` resolves to them.
 namespace BundledFonts {
 
 inline QStringList& dirs() { static QStringList d; return d; }
 inline QSet<QString>& loaded() { static QSet<QString> s; return s; }
 
-// family -> its file pattern in a fonts folder
 inline const QList<QPair<QString, QString>>& onDemand() {
     static const QList<QPair<QString, QString>> t{
         {QStringLiteral("Selawik"), QStringLiteral("selawk*.ttf")},
@@ -41,7 +38,6 @@ inline int addFiles(const QString& dir, const QStringList& patterns, const QStri
     return n;
 }
 
-// Every font in `folders` except the on-demand families; returns the files loaded.
 inline int loadAtStart(const QStringList& folders) {
     dirs() = folders;
     QStringList skip;
@@ -52,7 +48,6 @@ inline int loadAtStart(const QStringList& folders) {
     return n;
 }
 
-// An on-demand family with files in the fonts folders.
 inline bool isBundled(const QString& family) {
     const QString p = patternOf(family);
     if (p.isEmpty()) return false;
@@ -61,7 +56,6 @@ inline bool isBundled(const QString& family) {
     return false;
 }
 
-// Loads an on-demand family once; true when it is loaded now.
 inline bool ensure(const QString& family) {
     if (loaded().contains(family)) return true;
     const QString p = patternOf(family);
@@ -72,4 +66,4 @@ inline bool ensure(const QString& family) {
     return loaded().contains(family);
 }
 
-}  // namespace BundledFonts
+}

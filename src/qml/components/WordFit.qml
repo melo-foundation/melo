@@ -2,9 +2,6 @@ import QtQuick
 import ".."
 import "wordfit.js" as WF
 
-// A strip of tabs or chips (SelectTabs) fitted into `room`: their padding goes first, to `keep` a
-// side (unset: a separator's half and gap(1)), then the widest words elide under one cap. Reads only
-// the tabs' natural widths, so nothing it sets feeds back. A tab takes widthOf(tab) and roomOf(tab).
 QtObject {
     id: wf
     property Row strip: null

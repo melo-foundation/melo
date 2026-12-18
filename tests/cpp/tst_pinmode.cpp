@@ -2,8 +2,6 @@
 
 #include "PinMode.h"
 
-// Which pin route a session gets: KWin's script, the X11 hint, the
-// compositor's window menu, or nothing.
 class TstPinMode : public QObject {
     Q_OBJECT
 private slots:
@@ -49,7 +47,6 @@ private slots:
         QCOMPARE(pinModeFor(platform, desktops, kwin, forced), want);
     }
 
-    // Whether KWin's scripting API is the one melo's scripts are written for.
     void kwinScripting_data() {
         QTest::addColumn<QString>("platform");
         QTest::addColumn<bool>("onBus");

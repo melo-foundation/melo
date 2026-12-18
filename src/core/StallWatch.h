@@ -7,8 +7,6 @@
 #include <cstdio>
 #include <thread>
 
-// Logs each time the GUI thread stops answering for a second or more ("Not Responding"
-// starts at 5 s): when it began and how long it lasted.
 class StallWatch {
 public:
     StallWatch() {

@@ -1,10 +1,6 @@
 .pragma library
 .import "creatorpage.js" as CP
 
-// The Subscriptions page's words and menus, kept out of the view so tests can
-// read them: a row's age and marks, and the left pane's channel and group menus.
-
-// "5m", "3h", "2d", "4w", "6mo", "1y"; "" for no time
 function age(ms, now) {
     if (!ms) return ""
     const d = Math.max(0, (now || Date.now()) - ms)
@@ -26,7 +22,6 @@ function duration(s) {
     return h > 0 ? h + ":" + (m < 10 ? "0" : "") + m + ":" + ss : m + ":" + ss
 }
 
-// the badges a row carries, in order
 function marks(r) {
     const out = []
     if (r.upcoming) out.push("Upcoming")
@@ -38,13 +33,10 @@ function marks(r) {
 
 function playable(r) { return !r.upcoming && !r.membersOnly }
 
-// "Updated 5m ago" style live state for the header
 function updated(at, now) {
     return at ? "Updated " + age(at, now) + " ago" : ""
 }
 
-// The menu of one channel row. ctx: { reader, subs, nav, signedIn, rpc(method, params),
-// newGroup(channelId), play(tracks) }
 function channelActs(row, ctx) {
     const acts = []
     const key = "c:" + row.channelId
@@ -84,7 +76,6 @@ function channelActs(row, ctx) {
     return acts
 }
 
-// The menu of the All row
 function allActs(row, ctx) {
     const acts = [{ label: "Play all", act: () => ctx.play(ctx.reader.playAllTracks("all")) },
         { label: "Shuffle all", act: () => ctx.play(ctx.reader.playAllTracks("all"), true) }]
@@ -95,14 +86,12 @@ function allActs(row, ctx) {
     return acts
 }
 
-// a local subscription from this identity's list to every account's, or back
 function moveList(ctx, ch, to) {
     const from = to === "every" ? "" : "every"
     ctx.rpc("subs/add", { channel: { id: ch.id, name: ch.name, avatar: ch.avatar }, scope: to })
     ctx.rpc("subs/remove", { id: ch.id, scope: from })
 }
 
-// The menu of one group row. ctx as above, plus rename(groupId), count of groups.
 function groupActs(row, index, ctx) {
     const acts = []
     const key = "g:" + row.groupId

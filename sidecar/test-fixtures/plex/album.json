@@ -1,0 +1,48 @@
+{
+ "MediaContainer": {
+  "size": 1,
+  "allowSync": true,
+  "identifier": "com.plexapp.plugins.library",
+  "librarySectionID": 1,
+  "librarySectionTitle": "Bands",
+  "Metadata": [
+   {
+    "ratingKey": "2",
+    "key": "/library/metadata/2/children",
+    "parentRatingKey": "1",
+    "guid": "local://2",
+    "parentGuid": "local://1",
+    "type": "album",
+    "title": "Alpha",
+    "parentKey": "/library/metadata/1",
+    "librarySectionTitle": "Bands",
+    "librarySectionID": 1,
+    "librarySectionKey": "/library/sections/1",
+    "parentTitle": "Alpha Band",
+    "summary": "",
+    "index": 1,
+    "year": 2024,
+    "thumb": "/library/metadata/2/thumb/1796918305",
+    "originallyAvailableAt": "2024-01-01",
+    "leafCount": 2,
+    "viewedLeafCount": 0,
+    "addedAt": 1796918305,
+    "updatedAt": 1796918305,
+    "loudnessAnalysisVersion": "2",
+    "Image": [
+     {
+      "alt": "Alpha",
+      "type": "coverPoster",
+      "url": "/library/metadata/2/thumb/1796918305"
+     }
+    ],
+    "UltraBlurColors": {
+     "topLeft": "122d54",
+     "topRight": "325ca0",
+     "bottomRight": "2f5ca1",
+     "bottomLeft": "325ca0"
+    }
+   }
+  ]
+ }
+}

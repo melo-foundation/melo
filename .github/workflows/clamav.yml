@@ -1,0 +1,73 @@
+name: clamav
+
+# Scans the artifacts a build made with ClamAV; a detection fails the caller's run.
+on:
+  workflow_call:
+    inputs:
+      artifacts:
+        description: artifact names to download and scan, as a download-artifact pattern
+        type: string
+        required: true
+      dwarfs:
+        description: install dwarfsextract, for a DwarFS AppImage
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  clamav:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          pattern: ${{ inputs.artifacts }}
+          path: scan
+          merge-multiple: true
+
+      - name: ClamAV
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends clamav squashfs-tools zstd unzip rpm2cpio cpio
+          # the package starts its own updater on the system database; this job keeps its own
+          sudo systemctl stop clamav-freshclam || true
+
+      - name: dwarfsextract
+        if: inputs.dwarfs
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/dwarfs-universal" https://github.com/mhx/dwarfs/releases/download/v0.15.6/dwarfs-universal-0.15.6-Linux-x86_64
+          echo "50891c38ba359db8271819a6cbf6aaa8068681523f0c4f2b8242007a45edaa28  $RUNNER_TEMP/dwarfs-universal" | sha256sum -c
+          chmod +x "$RUNNER_TEMP/dwarfs-universal"
+          mkdir -p "$RUNNER_TEMP/bin"
+          ln -s ../dwarfs-universal "$RUNNER_TEMP/bin/dwarfsextract"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - id: day
+        run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+      # a day's signatures, kept: ClamAV's mirrors refuse runners that download the full set too often
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: clamdb
+          key: clamav-db-${{ steps.day.outputs.day }}
+          restore-keys: clamav-db-
+
+      # Ubuntu's AppArmor profile keeps freshclam to its own config and /var/lib/clamav
+      - name: Signatures
+        run: |
+          mkdir -p clamdb
+          sudo cp -a clamdb/. /var/lib/clamav/
+          sudo chown -R clamav:clamav /var/lib/clamav
+          if ! sudo freshclam --stdout; then
+            ls /var/lib/clamav/*.c[vl]d >/dev/null 2>&1 || { echo "::error::no ClamAV signatures: freshclam failed and none are cached"; exit 1; }
+            echo "::warning::freshclam failed; scanning with the cached signatures"
+          fi
+          cp /var/lib/clamav/*.c[vl]d /var/lib/clamav/*.sign /var/lib/clamav/freshclam.dat clamdb/ 2>/dev/null || true
+          ls -l /var/lib/clamav
+
+      - name: Scan
+        run: scripts/clamscan-release.sh scan/*

@@ -96,7 +96,7 @@ public:
 private:
     QScopedPointer<QOffscreenX11GLXContextData> d;
 };
-#endif // QT_CONFIG(xcb_glx_plugin)
+#endif
 
 QT_END_NAMESPACE
 

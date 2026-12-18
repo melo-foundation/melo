@@ -3,12 +3,10 @@ import ".."
 import "../.."
 import "reach.js" as Reach
 
-// The tints: the theme's own, or with `scoped` the Everything reach's scope's.
 Column {
     id: trs
     property var ed: null
     property bool scoped: false
-    // the tint whose shift rows show
     property string shiftOpen: ""
 
     function editTint(t, colour, at) {
@@ -43,7 +41,6 @@ Column {
         label: trs.scoped ? "Tints in " + Reach.scopeWords(trs.ed.reach.scope, ThemeEdit.scopeLabels)[Reach.isElement(trs.ed.reach.scope) ? 0 : 1]
                           : "Tints"
         value: trs.scoped ? "" : String(ThemeBackend.tints.length)
-        // as wide as the tints' controls below it
         controlWidth: Theme.ctl(40) + Theme.gap(4) + Theme.ctl(22)
     }
     Repeater {
@@ -67,7 +64,6 @@ Column {
                 objectName: (trs.scoped ? "scopedTint:" : "tint:") + tr.modelData.name
                 label: tr.modelData.name
                 edited: tr.own !== undefined || tr.shifted || tr.layerCount > 0
-                // a desktop colour names itself, unless the tint is called that
                 readonly property string follows: tr.modelData.follows && tr.modelData.follows !== tr.modelData.name
                                                   ? String(tr.modelData.follows) : ""
                 value: trs.scoped ? (tr.own !== undefined ? tr.colour : "theme")
@@ -109,7 +105,6 @@ Column {
                     }
                 }
             }
-            // what the tint adds to every place: Shift… in its ⋯
             TintShiftRows {
                 menu: trs.ed.menu
                 tint: tcol.modelData
@@ -117,7 +112,6 @@ Column {
             }
         }
     }
-    // the list's own actions, under it
     Row {
         objectName: trs.scoped ? "" : "tintsFooter"
         visible: !trs.scoped

@@ -5,9 +5,6 @@ import "../../src/qml"
 import "../../src/qml/views"
 import "../../src/qml/components"
 
-// A page's scrollbar sits at the page's right edge, not the capped column's,
-// and the scrollbar inset's right side is measured from that edge.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_scrollbaredge.qml
 Item {
     id: rootItem
     width: 1600; height: 500
@@ -99,13 +96,10 @@ Item {
             bar.position = 0
             wait(20)
             fuzzyCompare(list.contentY, list.originY, 1, "the bar moves the list")
-            // a drag on the thumb scrolls
             const c = bar.contentItem.mapToItem(rootItem, bar.contentItem.width / 2, bar.contentItem.height / 2)
             mouseDrag(rootItem, c.x, c.y, 0, 150)
             wait(20)
             verify(list.contentY > list.originY + 50, "dragging the thumb scrolls: " + list.contentY)
-            // the wheel over the bar goes to the list (WheelScroll reads
-            // Settings, which the runner lacks, so the handler is checked)
             const ws = bar.children.filter((c) => c.target !== undefined && c.chain !== undefined)
             compare(ws.length, 1)
             compare(ws[0].target, list)

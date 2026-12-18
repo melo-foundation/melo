@@ -1,8 +1,3 @@
-// The things on screen a theme styles, each with the roles it draws and the
-// keys it owns. An item names its element with `property string themeElement`.
-// Role rows: { r: role, l: label }. Key rows: { k: key, l: label, kind, … }
-// where kind is select (options), slider (from, to, step), toggle, inset
-// (sub: the structure in `insets`), layout (a slot's bar) or font.
 .pragma library
 .import "../bgcontrols.js" as Bg
 
@@ -11,7 +6,6 @@ var tabStyles = [ { value: "filled", label: "Filled" }, { value: "pill", label: 
                   { value: "button", label: "Button" }, { value: "bracket", label: "Brackets" } ]
 var iconStyles = [ { value: "bare", label: "Bare" }, { value: "button", label: "Button" } ]
 var keyStyles = iconStyles.concat([ { value: "text", label: "Text" } ])
-// the roles a toned picture's dark and light ends take
 var ART_ROLES = [ { value: "text", label: "Text" }, { value: "textDim", label: "Text dim" }, { value: "accent", label: "Accent" },
                   { value: "window", label: "Window" }, { value: "page", label: "Page" }, { value: "card", label: "Card" } ]
 var separators = [ { value: "none", label: "None" }, { value: "|", label: "|" }, { value: "/", label: "/" } ]
@@ -23,15 +17,12 @@ var knobShapes = [ { value: "round", label: "Round" }, { value: "square", label:
 var volumeShapes = [ { value: "", label: "Slider" }, { value: "round", label: "Round" }, { value: "square", label: "Square" } ]
 var backKinds = [ { value: "surface", label: "Surface" }, { value: "none", label: "None" },
                   { value: "floating", label: "Floating" } ]
-// radii.<kind>: a class, a pill, or Fixed px (the row after it)
 var radiusOptions = [ { value: "", label: "Default" }, { value: "small", label: "Small" }, { value: "medium", label: "Medium" },
                       { value: "large", label: "Large" }, { value: "full", label: "Full" }, { value: "fixed", label: "Fixed" } ]
 function radiusRows(kind, l) {
     return [ { k: "radii", path: [kind], l: l, kind: "select", options: radiusOptions, fixedLabel: "Fixed" },
              { k: "radii", path: [kind], l: l + " px", kind: "slider", from: 0, to: 32, step: 1, fixed: true } ]
 }
-// typeRamp: the step the Type rows edit, and its fields
-// Labels and Content: the case every label or content text without its own takes (textCase)
 var typeSteps = [ { value: "labels", label: "Labels" }, { value: "content", label: "Content" },
                   { value: "caption", label: "Caption" }, { value: "small", label: "Small" }, { value: "body", label: "Body" },
                   { value: "bodyLarge", label: "Body large" }, { value: "subtitle", label: "Subtitle" },
@@ -57,11 +48,9 @@ var TYPE_ROWS = [
     { k: "typeRamp", path: ["$step", "weight"], l: "Type weight", kind: "select", number: true, when: "step",
       options: [ { value: "", label: "Default" } ].concat(weights) },
     { k: "typeRamp", path: ["$step", "tracking"], l: "Tracking", kind: "slider", from: -2, to: 4, step: 0.1, when: "step" },
-    // Labels and Content write textCase.labels and textCase.content; unset is None
     { k: "textCase", path: ["$step"], l: "Case", kind: "select", when: "role", options: [
         { value: "", label: "None" }, { value: "upper", label: "Upper" },
         { value: "smallcaps", label: "Small caps" }, { value: "title", label: "Title" } ] },
-    // a style's own case; Default is its role's (Labels or Content)
     { k: "typeRamp", path: ["$step", "case"], l: "Case", kind: "select", when: "step", options: [
         { value: "", label: "Default" }, { value: "none", label: "None" }, { value: "upper", label: "Upper" },
         { value: "smallcaps", label: "Small caps" }, { value: "title", label: "Title" } ] } ]
@@ -99,6 +88,7 @@ var ELEMENTS = [
         { k: "blur", l: "Blur", kind: "toggle" },
         { k: "focusRingWidth", l: "Focus ring width", kind: "slider", from: 1, to: 4, step: 1, def: 2 },
         { k: "focusRingOffset", l: "Focus ring gap", kind: "slider", from: -4, to: 6, step: 1, def: 1 },
+        { k: "focusRingRadius", l: "Focus ring corners", kind: "slider", from: -1, to: 24, step: 1, def: -1 },
         { k: "tabularFigures", l: "Tabular figures", kind: "toggle" },
         { k: "opacityInherit", l: "Opacity inherits", kind: "toggle" },
         { k: "edgeMerge", l: "Merged edges", kind: "toggle" },
@@ -301,7 +291,7 @@ var ELEMENTS = [
             .concat(radiusRows("button", "Corners"), radiusRows("iconButton", "Icon button corners")) },
 
     { id: "textInput", label: "Text input", parent: "header",
-      roles: [ { r: "input", l: "Face" }, { r: "inputFocus", l: "Focus" }, { r: "border", l: "Border" }, { r: "borderStrong", l: "Border focus" },
+      roles: [ { r: "input", l: "Face" }, { r: "inputFocus", l: "Focus" }, { r: "inputDisabled", l: "Disabled" }, { r: "border", l: "Border" }, { r: "borderStrong", l: "Border focus" },
                { r: "text", l: "Text" }, { r: "textFaint", l: "Placeholder" },
                { r: "inputLine", l: "Line" }, { r: "inputFocusLine", l: "Focus line" },
                { r: "selection", l: "Selection" }, { r: "textOnSelection", l: "Selected text" } ],
@@ -322,7 +312,7 @@ var ELEMENTS = [
 
     { id: "toggle", label: "Toggle", parent: "window",
       roles: [ { r: "toggleOff", l: "Off" }, { r: "toggleOn", l: "On" }, { r: "toggleKnob", l: "Knob" },
-               { r: "checkBox", l: "Box" }, { r: "checkBoxOn", l: "Box on" }, { r: "checkMark", l: "Check" },
+               { r: "checkBox", l: "Box" }, { r: "checkBoxOn", l: "Box on" }, { r: "checkBoxDisabled", l: "Box disabled" }, { r: "checkMark", l: "Check" },
                { r: "checkBoxBorder", l: "Box edge" } ],
       keys: [ { k: "toggleStyle", l: "Style", kind: "select", options: [
                   { value: "switch", label: "Switch" }, { value: "checkbox", label: "Checkbox" } ] },
@@ -397,7 +387,7 @@ var ELEMENTS = [
 
     { id: "menu", label: "Menu", parent: "window",
       roles: [ { r: "menu", l: "Face" }, { r: "hover", l: "Hover" }, { r: "text", l: "Text" }, { r: "textDim", l: "Text dim" },
-               { r: "menuRule", l: "Separator" } ],
+               { r: "menuRule", l: "Separator" }, { r: "menuSkeleton", l: "Loading" } ],
       keys: [ { k: "menuBlur", l: "Blur", kind: "toggle" },
               { k: "menuRows", l: "Entries", kind: "select", options: [
                   { value: "plain", label: "Plain" }, { value: "list", label: "List" } ] },
@@ -431,6 +421,16 @@ var ELEMENTS = [
               { k: "insets", sub: "settingsHover", l: "Face inset", kind: "inset" },
               { k: "insets", sub: "settingsSection", l: "Section inset", kind: "inset" } ]
             .concat(radiusRows("settingsRow", "Corners"), TYPE_ROWS) },
+
+    { id: "settingsTree", label: "Settings tree", parent: "window",
+      roles: [ { r: "panel", l: "Face" }, { r: "tabFace", l: "Entry" }, { r: "tabFaceHover", l: "Entry hover" },
+               { r: "tabFaceActive", l: "Open entry" }, { r: "selected", l: "Selected" }, { r: "hover", l: "Hover" },
+               { r: "tabLine", l: "Underline" }, { r: "text", l: "Text" } ],
+      keys: [ { k: "pageTabs", l: "Entries", kind: "select", options: tabStyles },
+              { k: "pageTabGap", l: "Entry gap", kind: "slider", from: -1, to: 16, step: 1, def: -1 },
+              { k: "insets", sub: "settingsTree", l: "Inset", kind: "inset" },
+              { k: "insets", sub: "settingsTreeChild", l: "Group entry inset", kind: "inset" },
+              { k: "insets", sub: "settingsTreeChildText", l: "Group words inset", kind: "inset" } ].concat(radiusRows("tab", "Corners")) },
 
     { id: "lyrics", label: "Lyrics", parent: "window",
       roles: [ { r: "lyricCurrent", l: "Current line" }, { r: "lyricRest", l: "Other lines" }, { r: "textOverArt", l: "Text over art" } ],
@@ -469,14 +469,11 @@ var ELEMENTS = [
               { k: "visualizerOpacity", l: "Visualizer opacity", kind: "slider", from: 0, to: 1, step: 0.05 } ] }
 ]
 
-// roles that take an ::edge where their component draws none until it is set
 var EDGED = [ "toggleOff", "toggleOn", "sliderTrack", "sliderKnob", "volumeTrack", "volumeKnob", "hover", "hoverPress",
               "selected", "selectedHover", "settingsRow", "mark", "row", "rowAlt", "card", "cardArt", "input", "inputFocus",
               "toast", "primaryFace" ]
-// kinds that cast a ::shadow, by node
 var SHADOWED = [ "Surface.Card", "Surface.Menu", "Surface.Tooltip", "Surface.Dialog", "Surface.Chrome", "Surface.Player" ]
 
-// the player bar's Layout row: which slot it arranges
 var SLOTS = [ { value: "barMain", label: "Main" }, { value: "barNp", label: "Now playing" },
               { value: "barMini", label: "Mini player" } ]
 var BACKS = { barMain: "backMain", barNp: "backNp", barMini: "backMini" }
@@ -489,17 +486,15 @@ function labelOf(id) {
     var e = byId(id)
     return e ? e.label : id
 }
-// the element and its parents, nearest first
 function chain(id) {
     var out = [], e = byId(id)
     while (e) { out.push(e.id); e = e.parent ? byId(e.parent) : null }
     return out
 }
 
-// a role's name where it is shown on its own ("follows Selected")
 var ROLE_LABELS = {
     window: "Window", page: "Page", title: "Title bar", chrome: "Header", player: "Player bar",
-    card: "Card", cardSelected: "Card selected", cardHover: "Card hover", cardPress: "Card press", cardSelectedHover: "Card selected hover", button: "Button", input: "Text input", hover: "Hover",
+    card: "Card", cardSelected: "Card selected", cardHover: "Card hover", cardPress: "Card press", cardSelectedHover: "Card selected hover", button: "Button", input: "Text input", inputDisabled: "Text input disabled", hover: "Hover",
     buttonHover: "Button hover", buttonPress: "Button press", buttonActive: "Button active", buttonActiveHover: "Button active hover",
     closeFace: "Close face", closeFaceHover: "Close face hover", titleButton: "Title bar button",
     titleButtonHover: "Title bar button hover", tabFace: "Tab face", tabFaceHover: "Tab face hover",
@@ -510,11 +505,11 @@ var ROLE_LABELS = {
     iconFacePress: "Icon toggle press", iconFaceActive: "Icon toggle on", iconFaceActiveHover: "Icon toggle on hover", iconFaceActivePress: "Icon toggle on press", selected: "Selected", selectedHover: "Selected hover", hoverPress: "Hover press", sliderTrack: "Slider track",
     sliderFill: "Slider fill", sliderKnob: "Slider knob", volumeTrack: "Volume track",
     volumeFill: "Volume fill", volumeKnob: "Volume knob", toggleOff: "Toggle off", toggleOn: "Toggle on",
-    toggleKnob: "Toggle knob", checkBox: "Checkbox", checkBoxOn: "Checkbox on",
+    toggleKnob: "Toggle knob", checkBox: "Checkbox", checkBoxOn: "Checkbox on", checkBoxDisabled: "Checkbox disabled",
     checkBoxBorder: "Checkbox edge", scrollbar: "Scrollbar", scrollbarTrack: "Scrollbar track",
     scrollbarThumb: "Scrollbar thumb", scrubber: "Scrubber", scrubberTrack: "Scrubber track",
     scrubberKnob: "Scrubber knob", panel: "Panel", panelHeader: "Panel header", dialog: "Dialog",
-    menu: "Menu", toast: "Toast", tooltip: "Tooltip", skeleton: "Loading bars", accent: "Accent",
+    menu: "Menu", toast: "Toast", tooltip: "Tooltip", skeleton: "Loading bars", menuSkeleton: "Menu skeleton", accent: "Accent",
     accentHover: "Accent hover", accentPress: "Accent press", tabLine: "Tab underline", border: "Border", borderStrong: "Strong border",
     windowBorder: "Window border", text: "Text", textSoft: "Text soft", textDim: "Text dim",
     textFaint: "Text faint", textOverArt: "Text over art", control: "Controls", controlOff: "Controls off",
@@ -527,6 +522,5 @@ var ROLE_LABELS = {
 }
 function roleLabel(r) { return ROLE_LABELS[r] !== undefined ? ROLE_LABELS[r] : r }
 
-// the window ground's bottom layer: the background, then its own knobs
 var BACKGROUND_ROWS = [ { k: "background", l: "Background", kind: "background" } ].concat(
     Bg.EXTRAS.map(function (e) { return { k: "background", l: e.l, kind: "bgextra", extra: e } }))

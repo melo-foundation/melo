@@ -1,8 +1,6 @@
 import QtQuick
 import ".."
 
-// A list row's resting face and its ::edge, under the row's hover and selected
-// faces; rowAlt on odd rows. Each part is built only while the palette sets it.
 Item {
     id: face
     objectName: "rowFace"
@@ -26,7 +24,6 @@ Item {
             borderWidth: face.box ? face.lineW : 0
         }
     }
-    // the lines on the sides `rowEdge` names: a plain colour bare, a fill or blend a Surface
     readonly property var lines: edge.length === 0 ? [] : sides === "both" ? ["top", "bottom"]
          : sides === "top" || sides === "bottom" ? [sides] : []
     readonly property bool lineFill: edge.length > 0 && (Theme.layered(Theme.role(edge)) || Theme.role(edge).source === "adaptive"

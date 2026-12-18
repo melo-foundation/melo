@@ -2,16 +2,9 @@
 #include "QueueModel.h"
 #include "SuggestionsModel.h"
 
-// Hand-forwarded rather than proxied, because every proxy hands back a route to
-// the source (see the header): sourceModel as a property, and mapToSource()
-// returning an index whose QML value type carries the source model pointer.
-// This mirror creates its own indices, so neither route exists.
 MeloUiQueueView::MeloUiQueueView(QueueModel* src, QObject* parent)
     : QAbstractListModel(parent), src_(src) {
     if (!src_) return;
-    // 1:1 flat list, so every source range forwards verbatim. QueueModel emits
-    // the destination row already adjusted for beginMoveRows, so pass it on
-    // untouched rather than re-deriving it.
     connect(src_, &QAbstractItemModel::rowsAboutToBeInserted, this,
             [this](const QModelIndex&, int first, int last) { beginInsertRows({}, first, last); });
     connect(src_, &QAbstractItemModel::rowsInserted, this, [this] { endInsertRows(); });
@@ -29,17 +22,12 @@ MeloUiQueueView::MeloUiQueueView(QueueModel* src, QObject* parent)
             [this](const QModelIndex& tl, const QModelIndex& br, const QList<int>& roles) {
                 emit dataChanged(index(tl.row()), index(br.row()), roles);
             });
-    // `active` and `played` depend on currentIndex, and QueueModel::move()
-    // updates current_ after endMoveRows(), so a view refreshing on the move
-    // draws them one step stale. Re-announce both roles on every current change.
     connect(src_, &QueueModel::currentIndexChanged, this, [this] {
         const int n = rowCount();
         if (n > 0)
             emit dataChanged(index(0), index(n - 1),
                              {QueueModel::ActiveRole, QueueModel::PlayedRole});
     });
-    // The source outlives this object in melo, but a plugin's view must not be
-    // left reading a dead model if that ever stops being true.
     connect(src_, &QObject::destroyed, this, [this] {
         beginResetModel();
         src_ = nullptr;
@@ -53,8 +41,11 @@ int MeloUiQueueView::rowCount(const QModelIndex& parent) const {
 
 QVariant MeloUiQueueView::data(const QModelIndex& idx, int role) const {
     if (!src_ || !idx.isValid() || idx.row() >= src_->rowCount()) return {};
-    // The source index is created and consumed here; only the QVariant escapes,
-    // so no QueueModel-owned QModelIndex is ever visible to QML.
+    if (role == QueueModel::PageUrlRole) {
+        const Track t = src_->at(idx.row());
+        const QString page = sharedPage(t.pageUrl, t.privateLink);
+        return (!page.isEmpty() && onServer_ && onServer_(page)) ? QString() : page;
+    }
     return src_->data(src_->index(idx.row(), 0), role);
 }
 

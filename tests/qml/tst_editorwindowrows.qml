@@ -4,13 +4,10 @@ import "../../src/qml"
 import "../../src/qml/components/appearance"
 import "../../src/qml/components/appearance/elements.js" as E
 
-// The theme editor's window rows: each control exists, writes its theme key
-// and clears it.
 Item {
     id: root
     width: 420; height: 900
 
-    // DropMenu's openAt, keeping the rows for the test to act on
     QtObject {
         id: menuStub
         property var rows: []
@@ -29,7 +26,6 @@ Item {
         ShapeRows { width: 400; menu: menuStub; theirs: ({}) }
     }
 
-    // ColorPicker's open, answering with a colour at once
     QtObject {
         id: pickerStub
         property var answer: "#123456"
@@ -42,7 +38,6 @@ Item {
         BandRows { width: 400; menu: menuStub; picker: pickerStub; theirs: ({}) }
     }
 
-    // the arranger as KnobNum calls it: each write marked a preview or a commit
     QtObject {
         id: arrStub
         property var pickedItem: ({})
@@ -58,7 +53,6 @@ Item {
         KnobNum { width: 400; arranger: arrStub; label: "Corners"; key: "corners"; lo: 0; hi: 24; value: 6 }
     }
 
-    // a theme setting's row, over settings the test hands it
     property var theirs: ({})
     Component {
         id: keyC
@@ -103,7 +97,6 @@ Item {
             verify(menuStub.act("Corners"))
             compare(last().k, "windowShape")
             compare(last().v.corners.length, 4)
-            // a path, then cleared
             s.settings = ({ windowShape: { path: "M0 0 H10 V10 Z", box: [10, 10], slice: [1, 1, 1, 1] } })
             compare(row.value, "Path")
             mouseClick(find(s, "shapeKind"))
@@ -135,7 +128,6 @@ Item {
             const sl = find(s, "shapeNums:slice")
             sl.text = "90, 44, 90, 40"; sl.editingFinished()
             compare(last().v.slice, [90, 44, 90, 40])
-            // a wrong count writes nothing and puts the value back
             const n = root.writes.length
             sl.text = "1 2"; sl.editingFinished()
             compare(root.writes.length, n)
@@ -144,7 +136,6 @@ Item {
             verify(menuStub.act("Keep edges"))
             compare(last().v.fit, "crop")
             compare(last().v.path, "M0 0 H200 V160 H0 Z")
-            // the path, typed
             find(s, "shapeEditor").changed({ path: "M0 0 H5 V5 Z", box: [5, 5] })
             compare(last().v.path, "M0 0 H5 V5 Z")
         }
@@ -191,28 +182,23 @@ Item {
             compare(JSON.stringify(last().v), "{}")
         }
         function test_bands_width_colour_role_remove() {
-            // gel's: a role, a tinted colour, a plain colour
             const tinted = { colour: "#d0eaea", tint: { id: "aqua", l: 0.096, c: 0.634, h: 0.343 } }
             const b = bandRows(({ bands: [{ role: "windowBorderOuter", width: 2 }, { colour: tinted, width: 2 },
                                           { colour: "#afd9d9", width: 2 }] }))
             compare(find(b, "band:0").value, "2 · Outer line")
             find(b, "bandWidth:2").committed(5)
             compare(last().v.bands[2], ({ width: 5, colour: "#afd9d9" }))
-            // the tint ref stays as written
             compare(last().v.bands[1], ({ width: 2, colour: tinted }))
             compare(last().v.bands[0], ({ width: 2, role: "windowBorderOuter" }))
-            // an own colour, from the picker, tint and all
             pickerStub.answer = ({ colour: "#ff0000", tint: { id: "aqua", l: 0, c: 1, h: 0 } })
             mouseClick(find(b, "bandColour:2"))
             compare(pickerStub.opened, "#afd9d9")
             compare(last().v.bands[2].colour, ({ colour: "#ff0000", tint: { id: "aqua", l: 0, c: 1, h: 0 } }))
-            // a band that follows a role edits the role
             const n = root.writes.length
             pickerStub.answer = "#00ff00"
             mouseClick(find(b, "bandColour:0"))
             compare(root.writes.length, n)
             compare(root.roleWrites[root.roleWrites.length - 1], ({ r: "windowBorderOuter", c: "#00ff00" }))
-            // follow a role, then own colour again, then remove
             mouseClick(find(b, "bandMenu:2"))
             compare(menuStub.rows.map(r => r.label), ["Own colour", "Border", "Outer line", "Inner line", "Light", "Remove"])
             verify(menuStub.act("Inner line"))
@@ -253,12 +239,10 @@ Item {
             g.importFrom("/x/queue.svg")
             compare(last().k, "glyphs")
             compare(JSON.stringify(last().v), JSON.stringify({ queue: entry }))
-            // Own with none opens the dialog
             g.name = "eq"
             mouseClick(find(g, "glyphSource:own"))
             compare(opened, 2)
             compare(g.importFor, "eq")
-            // back to the built-in
             g.name = "queue"
             g.settings = ({ glyphs: { queue: entry, play: entry } })
             compare(row.value, "Own")
@@ -289,7 +273,6 @@ Item {
             compare(last().v.play.smooth, false)
         }
     
-        // a drag: the readout follows the handle, the bar previews, one write on release
         function drag(sl, fx) {
             mousePress(sl, sl.width * 0.2, sl.height / 2)
             mouseMove(sl, sl.width * 0.5, sl.height / 2)
@@ -329,7 +312,6 @@ Item {
             compare(root.writes.length, 1)
             compare(String(last().v.corners[1].size), r.value)
         }
-        // ---- the engine's keys: every one has a row ----
         function rowsOf(id) { return E.byId(id).keys }
         function hasRow(id, k, path) {
             return rowsOf(id).some(r => r.k === k && JSON.stringify(r.path || null) === JSON.stringify(path || null))
@@ -343,27 +325,23 @@ Item {
             for (const c of ["small", "medium", "large"]) verify(hasRow("theme", "radii", [c]), "radii." + c)
             for (const f of ["size", "line", "weight", "tracking", "case"]) verify(hasRow("theme", "typeRamp", ["$step", f]), "typeRamp " + f)
             for (const f of ["fast", "move", "swap", "toggle", "face", "curve", "faceCurve"]) verify(hasRow("theme", "motion", [f]), "motion." + f)
-            const flat = { focusRingWidth: "theme", focusRingOffset: "theme", tabularFigures: "theme", toggleTrackHeight: "toggle",
+            const flat = { focusRingWidth: "theme", focusRingOffset: "theme", focusRingRadius: "theme", tabularFigures: "theme", toggleTrackHeight: "toggle",
                            toggleKnobSize: "toggle", menuRowHeight: "menu", selectedWeight: "listRow", tabLineHeight: "viewTabs",
                            tabLineInset: "viewTabs", tabLineRadius: "viewTabs", inputFocus: "textInput", pageActions: "button",
                            cardGap: "card", badgePlace: "card", badgeInset: "card", edgeMerge: "theme", headerGrid: "theme", pageTitle: "pageHeader", pageHeaderRule: "pageHeader" }
             for (const k in flat) verify(hasRow(flat[k], k), k)
-            // every step of the ramp is offered
             const steps = rowsOf("theme").find(r => r.kind === "local").options.map(o => o.value)
             for (const st of ["caption", "small", "body", "bodyLarge", "subtitle", "title", "display", "label", "cardTitle", "cardMeta",
                               "rowTitle", "rowMeta", "heading", "npTitle", "npArtist", "barTitle", "barArtist", "settingsLabel",
                               "pageTitle", "shelfTitle", "barTime", "windowTitle", "placeholder", "account", "sectionLabel"])
                 verify(steps.indexOf(st) >= 0, st)
-            // a row is a label, its value and its options: no sentence for a label
             for (const el of E.ELEMENTS) for (const r of el.keys) verify(String(r.l).split(" ").length <= 4 && !/[.,;:]/.test(r.l), r.l)
         }
-        // Look adds an "Edge width" row for the picked edge: no element row takes that name, and none repeats one
         function test_row_labels_are_distinct() {
             for (const el of E.ELEMENTS) {
                 const seen = {}
                 for (const r of el.keys) {
                     verify(r.l !== "Edge width", el.id + ": " + r.k)
-                    // a Type row for Labels and Content never shows beside a style's row of that name
                     const name = r.l + (r.when === "role" ? "#role" : "")
                     verify(seen[name] === undefined, el.id + ": two rows " + r.l)
                     seen[name] = 1
@@ -375,7 +353,6 @@ Item {
         function keyRow(spec, settings) {
             return createTemporaryObject(keyC, root, { spec: spec, settings: settings, writer: root.writer })
         }
-        // radii.<kind>: a class, Full, Default (unset) or Fixed px in the row after it
         function test_a_radius_row_writes_its_field() {
             root.theirs = ({})
             const spec = E.byId("card").keys.filter(r => r.k === "radii" && r.path[0] === "card")
@@ -398,18 +375,15 @@ Item {
             compare(keyRow(spec[0], ({ radii: { card: 6 } })).value, "Fixed")
             find(px2, "keySlider:radii:card:px").committed(10)
             compare(last(), ({ k: "radii", v: { card: 10 } }))
-            // Default takes the field out; the last one out takes the key out
             sel = keyRow(spec[0], ({ radii: { card: 6 } }))
             sel.openSelect(sel)
             verify(menuStub.act("Default"))
             compare(last(), ({ k: "radii", v: null }))
-            // Theme puts back the theme's own
             root.theirs = ({ radii: { card: 3 } })
             sel = keyRow(spec[0], ({ radii: { card: 6 } }))
             sel.reset()
             compare(last(), ({ k: "radii", v: { card: 3 } }))
         }
-        // a window key's word: typed and Enter writes windowButtonWords.<name>, cleared takes it out
         function test_window_key_words_write_and_clear() {
             root.theirs = ({})
             const spec = E.byId("titleBar").keys.filter(r => r.k === "windowButtonWords")
@@ -432,7 +406,6 @@ Item {
             t2.text = ""; t2.editingFinished()
             compare(last(), ({ k: "windowButtonWords", v: null }), "the last word out takes the key out")
         }
-        // tabPad: a side dragged keeps the other; a number reads as both sides
         function test_tab_padding_sides() {
             root.theirs = ({})
             for (const el of ["viewTabs", "chips"]) {
@@ -448,7 +421,6 @@ Item {
             find(r, "keySlider:tabPad:right").committed(3)
             compare(last(), ({ k: "tabPad", v: { left: 10, right: 3 } }))
         }
-        // the Type rows edit the step the Type row names
         function test_type_rows_edit_their_step() {
             root.theirs = ({})
             const rows = E.TYPE_ROWS
@@ -463,13 +435,10 @@ Item {
             compare(last(), ({ k: "typeRamp", v: { cardTitle: { size: 15, case: "upper" } } }))
             compare(E.typeStepOf("card"), "cardTitle")
             compare(E.typeStepOf("theme"), "body")
-            // the step row writes no key
             const step = createTemporaryObject(keyC, root, { spec: rows[0], settings: ({}), writer: root.writer, typeStep: "body" })
             compare(step.value, "Body")
             verify(!step.edited)
         }
-        // Labels and Content: a Case row that reads and writes textCase.<role>, None when unset; a style's
-        // own rows hide there, and the style rows hide the role's Case
         function test_labels_and_content_case() {
             root.theirs = ({})
             const steps = E.TYPE_ROWS[0].options.map(o => o.value)
@@ -495,14 +464,12 @@ Item {
                 verify(!createTemporaryObject(keyC, root, { spec: stepCase, settings: ({}), writer: root.writer, typeStep: role }).visible, role + " step case")
             }
             verify(!createTemporaryObject(keyC, root, { spec: roleCase, settings: ({}), writer: root.writer, typeStep: "cardTitle" }).visible)
-            // a select with no "" option reads its `def` when unset
             const fade = E.MOTION_ROWS.find(r => r.path[0] === "fade")
             compare(createTemporaryObject(keyC, root, { spec: fade, settings: ({}), writer: root.writer }).value, "Fade")
             const own = createTemporaryObject(keyC, root, { spec: stepCase, settings: ({}), writer: root.writer, typeStep: "cardTitle" })
             verify(own.visible)
             compare(own.value, "Default")
         }
-        // motion: a bezier curve the select cannot name shows as Custom and stays
         function test_motion_rows() {
             root.theirs = ({})
             const curve = E.MOTION_ROWS.find(r => r.path[0] === "curve")
@@ -515,7 +482,6 @@ Item {
             compare(Number(find(fast, "keySlider:motion:fast").value), 120)
         }
 
-        // ---- a surface's shadow ----
         function shadowRows(entry, edited) {
             const s = createTemporaryObject(shadowC, root, { entry: entry, edited: edited === true })
             s.write = (e) => root.writes.push({ k: "shadow", v: e === undefined ? "reset" : JSON.parse(JSON.stringify(e)) })
@@ -585,7 +551,6 @@ Item {
             compare(tin.text, ">")
             tin.text = "||"; tin.editingFinished()
             compare(JSON.stringify(last().v), JSON.stringify({ play: { text: "||" } }))
-            // switching to another glyph while the field is focused commits the old edit and shows the new glyph
             g.settings = ({ glyphs: { play: { text: "||" }, left: { text: "<" } } })
             tin.forceActiveFocus()
             tin.text = "U"
@@ -599,21 +564,17 @@ Item {
             root.theirs = ({})
             const curveSel = E.MOTION_ROWS.find(r => r.path[0] === "curve" && r.kind === "select")
             const curvePts = E.MOTION_ROWS.find(r => r.path[0] === "curve" && r.kind === "bezier")
-            // choosing Custom seeds a cubic bezier
             const s = keyRow(curveSel, ({ motion: { curve: "linear" } }))
             s.openSelect(s)
             verify(menuStub.act("Custom"))
             compare(last().v.curve, [0.33, 0, 0.67, 1])
-            // editing bezier points clamps x1/x2 to 0..1 and writes 4 numbers
             const b = keyRow(curvePts, ({ motion: { curve: [0.33, 0, 0.67, 1] } }))
             verify(b.visible)
             const bin = find(b, "bezierField:motion:curve:bezier").textInput
             bin.text = "0.2, 0.1, 0.8, 1"; bin.editingFinished()
             compare(last().v.curve, [0.2, 0.1, 0.8, 1])
-            // hidden when curve is a named string
             verify(!keyRow(curvePts, ({ motion: { curve: "linear" } })).visible)
 
-            // pageTitle toggle reflects object values as On and preserves them when already On
             const ptSpec = E.byId("pageHeader").keys.find(r => r.k === "pageTitle" && r.kind === "toggle")
             const pt = keyRow(ptSpec, ({ pageTitle: { fit: "caps", gap: 3 } }))
             compare(pt.value, "On")
@@ -624,7 +585,6 @@ Item {
             find(pt, "keyToggle:pageTitle").toggled(false)
             compare(last(), ({ k: "pageTitle", v: false }))
 
-            // capCentre: true reads as Capitals
             const ccSpec = E.byId("pageHeader").keys.find(r => r.k === "capCentre")
             compare(keyRow(ccSpec, ({ capCentre: true })).value, "Capitals")
         }

@@ -1,16 +1,12 @@
-// Fills in the channel id of library entries saved before melo kept one: one
-// light `player` request per video, in the background, resumable. An entry
-// with an answer (found, or the video is gone) carries channelChecked and is
-// never asked about again; an entry with no answer yet is asked next launch.
 import type { LibraryTrack } from "./library";
 import { videoIdOf } from "./tagging";
 import { USER_AGENT } from "./platform";
 import { webClientVersion } from "./client-version";
 
 export type ChannelAnswer =
-  | { kind: "found"; channelId: string }
-  | { kind: "gone" }      // deleted, private or terminated: no channel to find
-  | { kind: "later" };    // no answer (network, rate limit, bot wall): ask again another time
+  | { kind: "found"; channelId: string; published?: string }
+  | { kind: "gone" }
+  | { kind: "later" };
 
 export interface BackfillDeps {
   tracks: () => LibraryTrack[];
@@ -18,21 +14,17 @@ export interface BackfillDeps {
   mark: (id: string, channelId: string | null) => void;
   save: () => void;
   changed: () => void;
-  // true while a track is starting to play: the backfill waits
   busy: () => boolean;
   sleep: (ms: number) => Promise<void>;
-  // the one id the library pairs with a name, for a video that is gone
   byName?: (name: string) => string;
+  published?: (id: string, date: string) => void;
 }
 
 export interface BackfillResult { asked: number; found: number; gone: number; later: number; stopped: boolean }
 
-// 2 requests a second at most
 export const BACKFILL_GAP_MS = 500;
 const BUSY_WAIT_MS = 1000;
-// marks saved and shown at the first answer, then every 10, so a kill loses at most 10
 const SAVE_EVERY = 10;
-// 3 unanswered in a row is an outage or a wall: stop until next launch
 const LATER_RUN_STOP = 3;
 
 let stopRequested = false;
@@ -52,8 +44,6 @@ export async function runBackfill(d: BackfillDeps): Promise<BackfillResult> {
   let unsaved = 0, laterRun = 0;
   const flush = () => { if (unsaved) { d.save(); d.changed(); unsaved = 0; } };
   try {
-    // the list as it stands now, newest first as the Library shows it; an entry
-    // added meanwhile carries its own id
     const pending = d.tracks().filter(needsChannel)
       .sort((a, b) => (b.addedAt ?? 0) - (a.addedAt ?? 0)).map((t) => ({ id: t.id, videoId: videoIdOf(t)!, name: t.channel }));
     for (let i = 0; i < pending.length; i++) {
@@ -61,7 +51,6 @@ export async function runBackfill(d: BackfillDeps): Promise<BackfillResult> {
       while (d.busy() && !stopRequested) await d.sleep(BUSY_WAIT_MS);
       if (stopRequested) { out.stopped = true; break; }
       const p = pending[i];
-      // an entry removed, or filled by a stream resolve, since the list was taken
       const now = d.tracks().find((t) => t.id === p.id);
       if (!now || !needsChannel(now)) continue;
       if (i > 0 || out.asked > 0) await d.sleep(BACKFILL_GAP_MS);
@@ -74,7 +63,7 @@ export async function runBackfill(d: BackfillDeps): Promise<BackfillResult> {
         continue;
       }
       laterRun = 0;
-      if (a.kind === "found") { d.mark(p.id, a.channelId); out.found++; }
+      if (a.kind === "found") { d.mark(p.id, a.channelId); d.published?.(p.id, a.published ?? ""); out.found++; }
       else { d.mark(p.id, d.byName?.(p.name) || null); out.gone++; }
       if (++unsaved >= SAVE_EVERY || out.found + out.gone === 1) flush();
     }
@@ -85,11 +74,44 @@ export async function runBackfill(d: BackfillDeps): Promise<BackfillResult> {
   return out;
 }
 
-/** The answer a `player` response gives for a video's channel. */
+export function publishedOf(data: any): string {
+  const m = data?.microformat?.playerMicroformatRenderer ?? data?.microformat?.microformatDataRenderer;
+  const d = String(m?.publishDate || m?.uploadDate || "").slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : "";
+}
+
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const pad = (n: number) => String(n).padStart(2, "0");
+const dayOf = (y: number, m: number, d: number) => (m >= 1 && m <= 12 && d >= 1 && d <= 31 ? `${y}-${pad(m)}-${pad(d)}` : String(y));
+
+export function publishedOfDateText(text: string, now = new Date()): string {
+  const s = String(text ?? "");
+  const years = [...s.matchAll(/(?<!\d)((?:19|20)\d\d)(?!\d)/g)].map((m) => Number(m[1]));
+  if (years.length !== 1 || years[0] > now.getFullYear()) return "";
+  const y = years[0];
+  const ymd = /(?<!\d)(\d{4})\s*[/.\-年년]\s*(\d{1,2})\s*[/.\-월月]\s*(\d{1,2})(?!\d)/.exec(s);
+  const en = /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? (\d{1,2}), (\d{4})\b/i.exec(s);
+  const day = ymd ? dayOf(y, Number(ymd[2]), Number(ymd[3]))
+    : en ? dayOf(y, MONTHS.indexOf(en[1].toLowerCase()) + 1, Number(en[2])) : String(y);
+  return day > now.toISOString().slice(0, 10) ? "" : day;
+}
+
+export async function askPublished(player: () => Promise<ChannelAnswer>, page: () => Promise<string>): Promise<string | null> {
+  const a = await player().catch((): ChannelAnswer => ({ kind: "later" }));
+  if (a.kind === "found" && a.published) return a.published;
+  const line = await page().catch(() => null);
+  const day = line === null ? "" : publishedOfDateText(line);
+  if (day) return day;
+  return a.kind === "later" ? null : "";
+}
+
 export function channelAnswerOf(status: number, data: any): ChannelAnswer {
   if (status === 429 || status >= 500 || !data) return { kind: "later" };
   const id = data?.videoDetails?.channelId;
-  if (typeof id === "string" && /^UC[\w-]{22}$/.test(id)) return { kind: "found", channelId: id };
+  if (typeof id === "string" && /^UC[\w-]{22}$/.test(id)) {
+    const published = publishedOf(data);
+    return { kind: "found", channelId: id, ...(published ? { published } : {}) };
+  }
   const ps = data?.playabilityStatus;
   const st: string = ps?.status ?? "";
   const reason = `${ps?.reason ?? ""} ${(ps?.messages ?? []).join(" ")}`.toLowerCase();
@@ -99,7 +121,6 @@ export function channelAnswerOf(status: number, data: any): ChannelAnswer {
   return { kind: "later" };
 }
 
-// ~10 KB a video, no cookies: a channel id needs no identity
 export async function fetchVideoChannel(videoId: string, fetchFn: typeof fetch = fetch): Promise<ChannelAnswer> {
   const origin = "https://www.youtube.com";
   let res: Response;
@@ -114,7 +135,6 @@ export async function fetchVideoChannel(videoId: string, fetchFn: typeof fetch =
   return channelAnswerOf(res.status, data);
 }
 
-/** The library's backfill, started once after launch. */
 export function startLibraryBackfill(lib: typeof import("./library"), busy: () => boolean,
                                      changed: () => void, log: (m: string) => void): void {
   void runBackfill({
@@ -126,6 +146,7 @@ export function startLibraryBackfill(lib: typeof import("./library"), busy: () =
     busy,
     sleep: (ms) => new Promise((ok) => setTimeout(ok, ms)),
     byName: lib.channelIdForName,
+    published: (id, date) => { const t = lib.trackById(id); if (t && lib.wantsPublished(t)) lib.storePublished(id, date); },
   }).then((r) => {
     if (r.asked) log(`[channels] backfill: ${r.found} found, ${r.gone} gone, ${r.later} unanswered of ${r.asked}${r.stopped ? ", stopped" : ""}`);
   }).catch((e) => log(`[channels] backfill failed: ${String(e)}`));

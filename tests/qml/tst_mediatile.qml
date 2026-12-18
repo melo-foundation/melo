@@ -3,9 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// A card's edge can be the point of it. A bevelled card is a bevel around a
-// picture, unless the picture covers the bevel, so the picture and the text
-// can each be kept inside the card's edge band.
 Item {
     width: 400; height: 400
     MediaTile { id: tile; width: 160; title_: "A title"; meta_: "meta" }
@@ -18,7 +15,6 @@ Item {
         function initTestCase() { Theme.held = true }
         function cleanupTestCase() { Theme.held = false }
         function cleanup() { delete Theme.ts.insets; delete Theme.ts.cardArtCorners; delete Theme.ts.cardArtInset; Theme.tsChanged() }
-        // one number a side: art all round, text left/right/bottom
         function set(art, text) {
             const ins = {}
             if (art !== undefined) ins.cardArt = art
@@ -27,6 +23,28 @@ Item {
         }
         function thumb() { for (const c of tile.children) if (c.shimmer !== undefined) return c; return null }
         function textBlock() { for (const c of tile.children) if (c.tscale !== undefined) return c; return null }
+
+        function test_a_server_cover_names_the_cards_source() {
+            const fake = Qt.createQmlObject("import QtQuick; QtObject { property int revision: 0; "
+                + "function signs(u) { return u.startsWith('http://192.168.1.5:4533/') } }", tile)
+            const cover = "http://192.168.1.5:4533/rest/getCoverArt?id=1&size=600"
+            function img(item) {
+                for (const c of (item || tile).children) {
+                    if (c.retainWhileLoading !== undefined) return c
+                    const deeper = img(c)
+                    if (deeper) return deeper
+                }
+                return null
+            }
+            GridUi.signer = fake
+            tile.art = cover
+            tile.artSource = "opensubsonic"
+            tryVerify(() => String(img().source).indexOf("image://thumb/src/opensubsonic/") === 0, 1000, String(img().source))
+            tile.artSource = ""
+            tryVerify(() => String(img().source).indexOf("image://thumb/src/") < 0, 1000, String(img().source))
+            GridUi.signer = null
+            tile.art = ""
+        }
 
         function test_the_playing_card_has_its_own_face_and_no_hover() {
             function ground() { for (const c of tile.children) if (c.role !== undefined) return c; return null }
@@ -44,7 +62,6 @@ Item {
             mouseMove(tile, 300, 300)
         }
 
-        // the playing card's words take the selection inks, the rest the page's
         function test_the_playing_card_takes_the_selection_inks() {
             const col = textBlock().children[0]
             const title = col.children[0], meta = col.children[1]
@@ -55,7 +72,6 @@ Item {
             compare(title.ink, "text")
         }
 
-        // the card's edge where the theme names one: flat, layered, and per state
         function test_the_card_takes_the_themes_edge() {
             function ground() { return findChild(tile, "cardEdge") }
             compare(ground(), null, "no edge unless named")
@@ -82,7 +98,6 @@ Item {
             compare(ground(), null)
         }
 
-        // every object under an item
         function objects(o) {
             const seen = []
             function walk(x) {
@@ -94,11 +109,9 @@ Item {
             walk(o)
             return seen.length
         }
-        // a card without an edge holds no edge Loader
         function test_no_edge_builds_no_holder() {
             for (const c of tile.data) verify(!(c instanceof Loader), "no Loader on the card")
         }
-        // a card built with an edge builds its rings once, none to throw away
         function test_a_new_card_builds_its_rings_once() {
             const before = Object.assign({}, Theme.p)
             Theme.p["@parts"] = true
@@ -116,7 +129,6 @@ Item {
                 Theme.pChanged(); wait(20)
             }
         }
-        // a plain-colour edge is one bare ring; a fill in any state builds the full Surface
         function test_a_plain_edge_costs_one_object() {
             const before = Object.assign({}, Theme.p)
             Theme.p["@parts"] = true
@@ -153,8 +165,6 @@ Item {
             compare(objects(tile), bare)
         }
 
-        // a surface's ring: the plain border, or the styled fill's mask (reading `border`
-        // on any other Rectangle would give it one)
         function ringOf(s) {
             const rings = findChild(s, "surfaceRings")
             if (!rings) return s && s.border !== undefined ? s : null
@@ -164,8 +174,6 @@ Item {
             return styled ? styled.children[0].children[0] : null
         }
         function ringWidth(s) { const r = ringOf(s); return r ? r.border.width : 0 }
-        // an edge's width: 1 unless the entry says, a fill edge too, per state, clamped,
-        // restyled in place
         function test_the_edge_takes_its_width() {
             function edge() { return findChild(tile, "cardEdge") }
             const before = Object.assign({}, Theme.p)
@@ -203,7 +211,6 @@ Item {
             Theme.pChanged(); wait(20)
         }
 
-        // any surface's ring: the ::edge entry's width where it has one, else the caller's own
         function test_a_surfaces_ring_takes_the_edge_width() {
             const before = Object.assign({}, Theme.p)
             Theme.p["border"] = "#808080"
@@ -224,7 +231,6 @@ Item {
             Theme.pChanged(); wait(20)
         }
 
-        // the picture's own frame where the theme names cardArt::edge, nothing otherwise
         function test_the_picture_takes_the_themes_frame() {
             compare(findChild(tile, "cardArtEdge"), null, "no frame unless named")
             const before = Object.assign({}, Theme.p)
@@ -251,7 +257,6 @@ Item {
             Theme.pChanged()
             tryVerify(() => findChild(tile, "cardArtEdge") === null, 1000)
         }
-        // the duration badge: black at .75 and white words unless the theme sets them
         function test_the_badge_takes_the_themes_colours() {
             compare(Theme.badge, Qt.rgba(0, 0, 0, 0.75))
             compare(Theme.badgeInk, Qt.color("#ffffff"))
@@ -280,7 +285,6 @@ Item {
             verify(t.height < Math.floor(tile.width * 9 / 16), "narrower, so shorter")
             compare(t.bottomRadius, t.radius, "inside the card, all four corners")
         }
-        // From the left, the right and the bottom; the top is the picture
         function test_the_texts_inset_is_three_sided() {
             set(8, 12)
             const t = thumb(), b = textBlock()
@@ -311,13 +315,11 @@ Item {
             Theme.ts.cardArtCorners = "round"; Theme.tsChanged(); wait(20)
             compare(thumb().radius, Theme.radiusLg)
         }
-        // the legacy single-number key still reads
         function test_the_old_key_still_reads() {
             Theme.ts.cardArtInset = 8; Theme.tsChanged(); wait(20)
             compare(Theme.cardInset("cardArt", "left"), 8)
             fuzzyCompare(thumb().x, 8 * tile.unit, 0.01)
         }
-        // And four sides: the picture's top and the text's top are their own
         function test_each_side_is_its_own() {
             Theme.ts.insets = ({ cardArt: { left: 4, top: 10, right: 2, bottom: 0 }, cardText: { left: 3, top: 5, right: 7, bottom: 9 } })
             Theme.tsChanged(); wait(20)

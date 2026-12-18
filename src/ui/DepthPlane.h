@@ -3,15 +3,12 @@
 #include <QQuickItem>
 #include "../vis/MeloEngineOnly.h"
 
-// One depth of a window, between two siblings: its children draw in window
-// coordinates wherever it sits. Empty, it watches nothing and never changes.
 class DepthPlane : public QQuickItem {
     Q_OBJECT
     Q_PROPERTY(QString depth READ depth WRITE setDepth NOTIFY depthChanged)
     Q_PROPERTY(bool empty READ empty NOTIFY emptyChanged)
 public:
     explicit DepthPlane(QQuickItem* parent = nullptr);
-    // melo's engines only
     void componentComplete() override {
         QQuickItem::componentComplete();
         meloEngineOwns(this, "DepthPlane", true);

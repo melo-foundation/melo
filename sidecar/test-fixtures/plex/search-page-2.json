@@ -1,0 +1,64 @@
+{
+ "MediaContainer": {
+  "size": 1,
+  "totalSize": 2,
+  "offset": 1,
+  "identifier": "com.plexapp.plugins.library",
+  "Metadata": [
+   {
+    "allowSync": true,
+    "librarySectionID": 1,
+    "librarySectionTitle": "Bands",
+    "parentKey": "/library/metadata/2",
+    "personal": true,
+    "ratingKey": "3",
+    "key": "/library/metadata/3",
+    "parentRatingKey": "2",
+    "grandparentRatingKey": "1",
+    "guid": "local://3",
+    "parentGuid": "local://2",
+    "grandparentGuid": "local://1",
+    "type": "track",
+    "title": "First",
+    "grandparentKey": "/library/metadata/1",
+    "grandparentTitle": "Alpha Band",
+    "parentTitle": "Alpha",
+    "summary": "",
+    "index": 1,
+    "parentIndex": 1,
+    "parentYear": 2024,
+    "thumb": "/library/metadata/2/thumb/1796237146",
+    "parentThumb": "/library/metadata/2/thumb/1796237146",
+    "duration": 30000,
+    "addedAt": 1796237139,
+    "Media": [
+     {
+      "id": 1,
+      "duration": 30000,
+      "audioChannels": 2,
+      "audioCodec": "flac",
+      "container": "flac",
+      "Part": [
+       {
+        "id": 1,
+        "key": "/library/parts/1/1796237139/file.flac",
+        "duration": 30000,
+        "file": "/music/Alpha Band/Alpha/01 First.flac",
+        "size": 3914766,
+        "container": "flac",
+        "hasThumbnail": "1"
+       }
+      ]
+     }
+    ],
+    "Image": [
+     {
+      "alt": "First",
+      "type": "coverPoster",
+      "url": "/library/metadata/2/thumb/1796237146"
+     }
+    ]
+   }
+  ]
+ }
+}

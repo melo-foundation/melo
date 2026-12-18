@@ -1,0 +1,31 @@
+{
+  "id": "jellyfin",
+  "name": "Jellyfin",
+  "version": "0.1.0",
+  "apiVersion": 3,
+  "author": "melo",
+  "description": "Your own Jellyfin server",
+  "sources": { "kind": "server", "multiInstance": true, "mayBeLocal": true },
+  "capabilities": ["source"],
+  "source": {
+    "download": true,
+    "roles": ["stream", "catalogue", "library"],
+    "listsQuality": true,
+    "quality": {
+      "typical": { "codec": "flac", "lossless": true, "sampleRate": 44100, "bitDepth": 16 },
+      "streams": [
+        { "codec": "flac", "lossless": true, "sampleRate": 44100, "bitDepth": 16 },
+        { "codec": "flac", "lossless": true, "sampleRate": 96000, "bitDepth": 24 }
+      ]
+    }
+  },
+  "entry": { "sidecar": "main.js" },
+  "settings": [
+    { "key": "server", "type": "text", "label": "Server", "placeholder": "http://192.168.1.10:8096", "connect": true, "required": true },
+    { "key": "user", "type": "text", "label": "User", "connect": true, "required": true },
+    { "key": "password", "type": "secret", "label": "Password", "connect": true }
+  ],
+  "permissions": {
+    "server": "server"
+  }
+}

@@ -791,6 +791,9 @@
                 }
             ]
         },
+        "focusRing": {
+            "kind": "accent"
+        },
         "graph": {
             "colour": "#008484",
             "tint": {
@@ -895,6 +898,17 @@
                         "id": "silver",
                         "l": 0.133
                     }
+                }
+            ]
+        },
+        "menuSkeleton": {
+            "layers": [
+                {
+                    "kind": "skeleton"
+                },
+                {
+                    "kind": "text",
+                    "opacity": 0.25
                 }
             ]
         },
@@ -3703,6 +3717,36 @@
                         "h": 3.751,
                         "id": "aqua",
                         "l": -0.069
+                    },
+                    "/scopes/settings.treeChildren/tabFaceActive": {
+                        "c": 0.964,
+                        "h": 4.564,
+                        "id": "aqua",
+                        "l": -0.015
+                    },
+                    "/scopes/settings.treeChildren/tabFaceActiveHover": {
+                        "c": 0.964,
+                        "h": 4.564,
+                        "id": "aqua",
+                        "l": -0.015
+                    },
+                    "/scopes/settings.treeChildren/tabFaceActivePress": {
+                        "c": 0.964,
+                        "h": 4.564,
+                        "id": "aqua",
+                        "l": -0.015
+                    },
+                    "/scopes/settings.treeChildren/tabFaceHover": {
+                        "c": 2.954,
+                        "h": 3.747,
+                        "id": "silver",
+                        "l": 0.076
+                    },
+                    "/scopes/settings.treeChildren/tabFacePress": {
+                        "c": 2.954,
+                        "h": 3.747,
+                        "id": "silver",
+                        "l": 0.076
                     }
                 },
                 "tints": {
@@ -3884,6 +3928,18 @@
                         "hue": 247.857,
                         "id": "silver",
                         "l": 0.151
+                    },
+                    "/scopes/settings.treeChildren/tabFaceHover": {
+                        "dc": 0.008,
+                        "hue": 255.506,
+                        "id": "silver",
+                        "l": 0.114
+                    },
+                    "/scopes/settings.treeChildren/tabFacePress": {
+                        "dc": 0.008,
+                        "hue": 255.506,
+                        "id": "silver",
+                        "l": 0.114
                     }
                 },
                 "tints": {
@@ -4065,6 +4121,18 @@
                         "hue": 359.993,
                         "id": "silver",
                         "l": 0.149
+                    },
+                    "/scopes/settings.treeChildren/tabFaceHover": {
+                        "dc": 0.008,
+                        "hue": 10.996,
+                        "id": "silver",
+                        "l": 0.113
+                    },
+                    "/scopes/settings.treeChildren/tabFacePress": {
+                        "dc": 0.008,
+                        "hue": 10.996,
+                        "id": "silver",
+                        "l": 0.113
                     }
                 },
                 "tints": {
@@ -4246,6 +4314,18 @@
                         "hue": 136.558,
                         "id": "silver",
                         "l": 0.149
+                    },
+                    "/scopes/settings.treeChildren/tabFaceHover": {
+                        "dc": 0.007,
+                        "hue": 133.378,
+                        "id": "silver",
+                        "l": 0.113
+                    },
+                    "/scopes/settings.treeChildren/tabFacePress": {
+                        "dc": 0.007,
+                        "hue": 133.378,
+                        "id": "silver",
+                        "l": 0.113
                     }
                 },
                 "tints": {
@@ -4427,6 +4507,18 @@
                         "hue": 301.427,
                         "id": "silver",
                         "l": 0.151
+                    },
+                    "/scopes/settings.treeChildren/tabFaceHover": {
+                        "dc": 0.008,
+                        "hue": 306.027,
+                        "id": "silver",
+                        "l": 0.113
+                    },
+                    "/scopes/settings.treeChildren/tabFacePress": {
+                        "dc": 0.008,
+                        "hue": 306.027,
+                        "id": "silver",
+                        "l": 0.113
                     }
                 },
                 "tints": {
@@ -5430,6 +5522,36 @@
                         "hue": 89.876,
                         "id": "aqua",
                         "l": -0.063
+                    },
+                    "/scopes/settings.treeChildren/tabFaceActive": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "aqua",
+                        "l": -0.009
+                    },
+                    "/scopes/settings.treeChildren/tabFaceActiveHover": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "aqua",
+                        "l": -0.009
+                    },
+                    "/scopes/settings.treeChildren/tabFaceActivePress": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "aqua",
+                        "l": -0.009
+                    },
+                    "/scopes/settings.treeChildren/tabFaceHover": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "silver",
+                        "l": 0.08
+                    },
+                    "/scopes/settings.treeChildren/tabFacePress": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "silver",
+                        "l": 0.08
                     }
                 },
                 "tints": {
@@ -6445,6 +6567,36 @@
                         "h": 0.077,
                         "id": "aqua",
                         "l": -0.068
+                    },
+                    "/scopes/settings.treeChildren/tabFaceActive": {
+                        "c": 0.98,
+                        "h": 0.002,
+                        "id": "aqua",
+                        "l": -0.012
+                    },
+                    "/scopes/settings.treeChildren/tabFaceActiveHover": {
+                        "c": 0.98,
+                        "h": 0.002,
+                        "id": "aqua",
+                        "l": -0.012
+                    },
+                    "/scopes/settings.treeChildren/tabFaceActivePress": {
+                        "c": 0.98,
+                        "h": 0.002,
+                        "id": "aqua",
+                        "l": -0.012
+                    },
+                    "/scopes/settings.treeChildren/tabFaceHover": {
+                        "c": 2.571,
+                        "h": 8.795,
+                        "id": "silver",
+                        "l": 0.075
+                    },
+                    "/scopes/settings.treeChildren/tabFacePress": {
+                        "c": 2.571,
+                        "h": 8.795,
+                        "id": "silver",
+                        "l": 0.075
                     }
                 },
                 "tints": {
@@ -7460,6 +7612,36 @@
                         "h": -4.295,
                         "id": "aqua",
                         "l": -0.066
+                    },
+                    "/scopes/settings.treeChildren/tabFaceActive": {
+                        "c": 1.158,
+                        "h": -1.306,
+                        "id": "aqua",
+                        "l": -0.015
+                    },
+                    "/scopes/settings.treeChildren/tabFaceActiveHover": {
+                        "c": 1.158,
+                        "h": -1.306,
+                        "id": "aqua",
+                        "l": -0.015
+                    },
+                    "/scopes/settings.treeChildren/tabFaceActivePress": {
+                        "c": 1.158,
+                        "h": -1.306,
+                        "id": "aqua",
+                        "l": -0.015
+                    },
+                    "/scopes/settings.treeChildren/tabFaceHover": {
+                        "c": 3.049,
+                        "h": -6.667,
+                        "id": "silver",
+                        "l": 0.078
+                    },
+                    "/scopes/settings.treeChildren/tabFacePress": {
+                        "c": 3.049,
+                        "h": -6.667,
+                        "id": "silver",
+                        "l": 0.078
                     }
                 },
                 "tints": {
@@ -8475,6 +8657,36 @@
                         "h": -1.961,
                         "id": "aqua",
                         "l": -0.065
+                    },
+                    "/scopes/settings.treeChildren/tabFaceActive": {
+                        "c": 0.922,
+                        "h": -0.779,
+                        "id": "aqua",
+                        "l": -0.014
+                    },
+                    "/scopes/settings.treeChildren/tabFaceActiveHover": {
+                        "c": 0.922,
+                        "h": -0.779,
+                        "id": "aqua",
+                        "l": -0.014
+                    },
+                    "/scopes/settings.treeChildren/tabFaceActivePress": {
+                        "c": 0.922,
+                        "h": -0.779,
+                        "id": "aqua",
+                        "l": -0.014
+                    },
+                    "/scopes/settings.treeChildren/tabFaceHover": {
+                        "c": 3.063,
+                        "h": 2.173,
+                        "id": "silver",
+                        "l": 0.077
+                    },
+                    "/scopes/settings.treeChildren/tabFacePress": {
+                        "c": 3.063,
+                        "h": 2.173,
+                        "id": "silver",
+                        "l": 0.077
                     }
                 },
                 "tints": {
@@ -9490,6 +9702,36 @@
                         "h": -2.022,
                         "id": "aqua",
                         "l": -0.065
+                    },
+                    "/scopes/settings.treeChildren/tabFaceActive": {
+                        "c": 1.44,
+                        "h": 0.082,
+                        "id": "aqua",
+                        "l": -0.013
+                    },
+                    "/scopes/settings.treeChildren/tabFaceActiveHover": {
+                        "c": 1.44,
+                        "h": 0.082,
+                        "id": "aqua",
+                        "l": -0.013
+                    },
+                    "/scopes/settings.treeChildren/tabFaceActivePress": {
+                        "c": 1.44,
+                        "h": 0.082,
+                        "id": "aqua",
+                        "l": -0.013
+                    },
+                    "/scopes/settings.treeChildren/tabFaceHover": {
+                        "c": 2.176,
+                        "h": 3.826,
+                        "id": "silver",
+                        "l": 0.08
+                    },
+                    "/scopes/settings.treeChildren/tabFacePress": {
+                        "c": 2.176,
+                        "h": 3.826,
+                        "id": "silver",
+                        "l": 0.08
                     }
                 },
                 "tints": {
@@ -9569,6 +9811,7 @@
                     "hover": 0.35,
                     "input": 0.35,
                     "menu": 0.65,
+                    "menuSkeleton": 0.35,
                     "page": 0.35,
                     "panel": 1,
                     "panelHeader": 0.35,
@@ -9590,6 +9833,58 @@
                 "visualizerOpacityMode": "master"
             }
         ]
+    },
+    "scopes": {
+        "settings.treeChildren": {
+            "border": "#00000000",
+            "borderStrong": "#00000000",
+            "tabFace": "#00000000",
+            "tabFaceActive": {
+                "colour": "#c7e9e9",
+                "tint": {
+                    "c": 0.822,
+                    "h": 0.202,
+                    "id": "aqua",
+                    "l": 0.088
+                }
+            },
+            "tabFaceActiveHover": {
+                "colour": "#c7e9e9",
+                "tint": {
+                    "c": 0.822,
+                    "h": 0.202,
+                    "id": "aqua",
+                    "l": 0.088
+                }
+            },
+            "tabFaceActivePress": {
+                "colour": "#c7e9e9",
+                "tint": {
+                    "c": 0.822,
+                    "h": 0.202,
+                    "id": "aqua",
+                    "l": 0.088
+                }
+            },
+            "tabFaceHover": {
+                "colour": "#e7f3f3",
+                "tint": {
+                    "dc": 0.008,
+                    "hue": 196.943,
+                    "id": "silver",
+                    "l": 0.113
+                }
+            },
+            "tabFacePress": {
+                "colour": "#e7f3f3",
+                "tint": {
+                    "dc": 0.008,
+                    "hue": 196.943,
+                    "id": "silver",
+                    "l": 0.113
+                }
+            }
+        }
     },
     "settings": {
         "backMain": "surface",
@@ -9631,6 +9926,7 @@
         "cornerStyle": "squared",
         "floatInset": 10,
         "floatOffset": 0,
+        "focusRingWidth": 3,
         "font": "Liberation Sans, Noto Sans, Red Hat Display",
         "fontWeight": 400,
         "glassContrast": 1,
@@ -9647,6 +9943,32 @@
                     "M7 9H9V13H7Z",
                     "M3 11H5V13H3Z",
                     "M11 11H13V13H11Z"
+                ],
+                "sw": 0,
+                "vb": 15
+            },
+            "centre": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M7 5H9V7H7Z",
+                    "M5 7H7V9H5Z",
+                    "M7 7H9V9H7Z",
+                    "M9 7H11V9H9Z",
+                    "M7 9H9V11H7Z"
+                ],
+                "sw": 0,
+                "vb": 15
+            },
+            "channel": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M5 3H11V5H5Z",
+                    "M5 5H7V7H5Z",
+                    "M9 5H11V7H9Z",
+                    "M5 7H11V9H5Z",
+                    "M3 11H13V13H3Z"
                 ],
                 "sw": 0,
                 "vb": 15
@@ -9694,6 +10016,82 @@
                 "sw": 0,
                 "vb": 15
             },
+            "copy": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M3 3H7V5H3Z",
+                    "M3 5H7V7H3Z",
+                    "M9 9H13V11H9Z",
+                    "M9 11H13V13H9Z"
+                ],
+                "sw": 0,
+                "vb": 15
+            },
+            "dislike": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M3 3H13V5H3Z",
+                    "M3 7H13V9H3Z",
+                    "M5 9H11V11H5Z",
+                    "M7 11H9V13H7Z"
+                ],
+                "sw": 0,
+                "vb": 15
+            },
+            "down": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M3 5H5V7H3Z",
+                    "M11 5H13V7H11Z",
+                    "M5 7H7V9H5Z",
+                    "M9 7H11V9H9Z",
+                    "M7 9H9V11H7Z"
+                ],
+                "sw": 0,
+                "vb": 15
+            },
+            "downLeft": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M5 3H7V5H5Z",
+                    "M5 5H7V7H5Z",
+                    "M5 7H7V9H5Z",
+                    "M5 9H7V11H5Z",
+                    "M7 9H9V11H7Z",
+                    "M9 9H11V11H9Z",
+                    "M11 9H13V11H11Z"
+                ],
+                "sw": 0,
+                "vb": 15
+            },
+            "downRight": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M9 3H11V5H9Z",
+                    "M9 5H11V7H9Z",
+                    "M9 7H11V9H9Z",
+                    "M3 9H5V11H3Z",
+                    "M5 9H7V11H5Z",
+                    "M7 9H9V11H7Z",
+                    "M9 9H11V11H9Z"
+                ],
+                "sw": 0,
+                "vb": 15
+            },
+            "download": {
+                "fill": true,
+                "ink": 12.825,
+                "paths": [
+                    "M9 1H11V3H9ZM9 3H11V5H9ZM9 5H11V7H9ZM3 7H5V9H3ZM9 7H11V9H9ZM15 7H17V9H15ZM5 9H7V11H5ZM9 9H11V11H9ZM13 9H15V11H13ZM7 11H13V13H7ZM9 13H11V15H9ZM1 17H19V19H1Z"
+                ],
+                "sw": 0,
+                "vb": 20
+            },
             "eq": {
                 "fill": true,
                 "ink": 12.825,
@@ -9710,6 +10108,17 @@
                     "M7 3H9V5H7Z",
                     "M7 7H9V9H7Z",
                     "M7 11H9V13H7Z"
+                ],
+                "sw": 0,
+                "vb": 15
+            },
+            "keyboard": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M3 4H5V6H3ZM7 4H9V6H7ZM11 4H13V6H11Z",
+                    "M3 7H5V9H3ZM7 7H9V9H7ZM11 7H13V9H11Z",
+                    "M5 10H11V12H5Z"
                 ],
                 "sw": 0,
                 "vb": 15
@@ -9747,6 +10156,46 @@
                 "sw": 0,
                 "vb": 15
             },
+            "left": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M9 3H11V5H9Z",
+                    "M7 5H9V7H7Z",
+                    "M5 7H7V9H5Z",
+                    "M7 9H9V11H7Z",
+                    "M9 11H11V13H9Z"
+                ],
+                "sw": 0,
+                "vb": 15
+            },
+            "like": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M7 3H9V5H7Z",
+                    "M5 5H11V7H5Z",
+                    "M3 7H13V9H3Z",
+                    "M3 11H13V13H3Z"
+                ],
+                "sw": 0,
+                "vb": 15
+            },
+            "link": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M3 5H7V7H3Z",
+                    "M9 5H13V7H9Z",
+                    "M3 7H5V9H3Z",
+                    "M7 7H9V9H7Z",
+                    "M11 7H13V9H11Z",
+                    "M3 9H7V11H3Z",
+                    "M9 9H13V11H9Z"
+                ],
+                "sw": 0,
+                "vb": 15
+            },
             "lock": {
                 "fill": true,
                 "ink": 9.75,
@@ -9762,6 +10211,20 @@
                 "sw": 0,
                 "vb": 15
             },
+            "lyrics": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M5 3H7V5H5Z",
+                    "M9 3H11V5H9Z",
+                    "M5 5H11V7H5Z",
+                    "M5 7H11V9H5Z",
+                    "M7 9H9V11H7Z",
+                    "M5 11H11V13H5Z"
+                ],
+                "sw": 0,
+                "vb": 15
+            },
             "maximize": {
                 "fill": true,
                 "ink": 9.75,
@@ -9772,6 +10235,22 @@
                     "M9 9H11V11H9Z",
                     "M3 11H5V13H3Z",
                     "M11 11H13V13H11Z"
+                ],
+                "sw": 0,
+                "vb": 15
+            },
+            "mini": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M3 3H13V5H3Z",
+                    "M3 5H5V7H3Z",
+                    "M11 5H13V7H11Z",
+                    "M3 7H5V9H3Z",
+                    "M7 7H13V9H7Z",
+                    "M3 9H5V11H3Z",
+                    "M7 9H13V11H7Z",
+                    "M3 11H13V13H3Z"
                 ],
                 "sw": 0,
                 "vb": 15
@@ -9802,6 +10281,21 @@
                 ],
                 "sw": 0,
                 "vb": 20
+            },
+            "paste": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M7 3H9V5H7Z",
+                    "M3 5H13V7H3Z",
+                    "M3 7H5V9H3Z",
+                    "M11 7H13V9H11Z",
+                    "M3 9H5V11H3Z",
+                    "M11 9H13V11H11Z",
+                    "M3 11H13V13H3Z"
+                ],
+                "sw": 0,
+                "vb": 15
             },
             "pause": {
                 "fill": true,
@@ -9834,6 +10328,18 @@
                 ],
                 "sw": 0,
                 "vb": 20
+            },
+            "plugin": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M5 3H7V6H5ZM9 3H11V6H9Z",
+                    "M3 6H13V9H3Z",
+                    "M5 9H11V11H5Z",
+                    "M7 11H9V14H7Z"
+                ],
+                "sw": 0,
+                "vb": 15
             },
             "plus": {
                 "fill": true,
@@ -9873,16 +10379,82 @@
                 "sw": 0,
                 "vb": 20
             },
+            "refresh": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M5 3H11V5H5Z",
+                    "M11 5H13V7H11Z",
+                    "M5 7H7V9H5Z",
+                    "M11 7H13V9H11Z",
+                    "M11 9H13V11H11Z",
+                    "M5 11H11V13H5Z"
+                ],
+                "sw": 0,
+                "vb": 15
+            },
+            "repeat": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M3 3H11V5H3Z",
+                    "M3 5H5V7H3Z",
+                    "M11 9H13V11H11Z",
+                    "M5 11H13V13H5Z"
+                ],
+                "sw": 0,
+                "vb": 15
+            },
+            "repeatOne": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M3 3H11V5H3Z",
+                    "M3 5H5V7H3Z",
+                    "M7 7H9V9H7Z",
+                    "M11 9H13V11H11Z",
+                    "M5 11H13V13H5Z"
+                ],
+                "sw": 0,
+                "vb": 15
+            },
             "restore": {
                 "fill": true,
                 "ink": 9.75,
                 "paths": [
                     "M3 3H13V5H3Z",
-                    "M7 7H9V9H7Z",
+                    "M3 7H5V9H3Z",
+                    "M11 7H13V9H11Z",
                     "M5 9H7V11H5Z",
                     "M9 9H11V11H9Z",
-                    "M3 11H5V13H3Z",
-                    "M11 11H13V13H11Z"
+                    "M7 11H9V13H7Z"
+                ],
+                "sw": 0,
+                "vb": 15
+            },
+            "revert": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M5 3H11V5H5Z",
+                    "M3 5H5V7H3Z",
+                    "M3 7H5V9H3Z",
+                    "M9 7H11V9H9Z",
+                    "M3 9H5V11H3Z",
+                    "M5 11H11V13H5Z"
+                ],
+                "sw": 0,
+                "vb": 15
+            },
+            "right": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M5 3H7V5H5Z",
+                    "M7 5H9V7H7Z",
+                    "M9 7H11V9H9Z",
+                    "M7 9H9V11H7Z",
+                    "M5 11H7V13H5Z"
                 ],
                 "sw": 0,
                 "vb": 15
@@ -9933,6 +10505,96 @@
                 "sw": 0,
                 "vb": 20
             },
+            "solo": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M3 3H5V5H3Z",
+                    "M11 3H13V5H11Z",
+                    "M7 7H9V9H7Z",
+                    "M3 11H5V13H3Z",
+                    "M11 11H13V13H11Z"
+                ],
+                "sw": 0,
+                "vb": 15
+            },
+            "source": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M3 3H5V5H3ZM7 3H13V5H7ZM3 5H13V7H3ZM3 9H5V11H3ZM7 9H13V11H7ZM3 11H13V13H3Z"
+                ],
+                "sw": 0,
+                "vb": 15
+            },
+            "subscribe": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M5 3H11V5H5Z",
+                    "M5 5H7V7H5Z",
+                    "M9 5H11V7H9Z",
+                    "M3 7H13V9H3Z",
+                    "M7 11H9V13H7Z"
+                ],
+                "sw": 0,
+                "vb": 15
+            },
+            "swatches": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M3 3H9V5H3Z",
+                    "M3 5H9V7H3Z",
+                    "M5 7H11V9H5Z",
+                    "M5 9H11V11H5Z"
+                ],
+                "sw": 0,
+                "vb": 15
+            },
+            "up": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M7 5H9V7H7Z",
+                    "M5 7H7V9H5Z",
+                    "M9 7H11V9H9Z",
+                    "M3 9H5V11H3Z",
+                    "M11 9H13V11H11Z"
+                ],
+                "sw": 0,
+                "vb": 15
+            },
+            "upLeft": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M5 5H7V7H5Z",
+                    "M7 5H9V7H7Z",
+                    "M9 5H11V7H9Z",
+                    "M11 5H13V7H11Z",
+                    "M5 7H7V9H5Z",
+                    "M5 9H7V11H5Z",
+                    "M5 11H7V13H5Z"
+                ],
+                "sw": 0,
+                "vb": 15
+            },
+            "upRight": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M3 5H5V7H3Z",
+                    "M5 5H7V7H5Z",
+                    "M7 5H9V7H7Z",
+                    "M9 5H11V7H9Z",
+                    "M9 7H11V9H9Z",
+                    "M9 9H11V11H9Z",
+                    "M9 11H11V13H9Z"
+                ],
+                "sw": 0,
+                "vb": 15
+            },
             "vis": {
                 "fill": true,
                 "ink": 12.825,
@@ -9941,6 +10603,30 @@
                 ],
                 "sw": 0,
                 "vb": 20
+            },
+            "volume": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M5 5H9V7H5Z",
+                    "M3 7H9V9H3Z",
+                    "M11 7H13V9H11Z",
+                    "M5 9H9V11H5Z"
+                ],
+                "sw": 0,
+                "vb": 15
+            },
+            "volumeMute": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M5 5H9V7H5Z",
+                    "M3 7H9V9H3Z",
+                    "M5 9H9V11H5Z",
+                    "M11 9H13V11H11Z"
+                ],
+                "sw": 0,
+                "vb": 15
             }
         },
         "header": "stacked",
@@ -10014,6 +10700,12 @@
                 "top": 12
             },
             "settingsHover": 0,
+            "settingsTreeChild": {
+                "bottom": 3,
+                "left": 0,
+                "right": 0,
+                "top": 3
+            },
             "tabs": {
                 "bottom": 5,
                 "left": 10,

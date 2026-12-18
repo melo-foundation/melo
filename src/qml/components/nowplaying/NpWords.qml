@@ -2,8 +2,6 @@ import QtQuick
 import ".."
 import "../.."
 
-// The words, however the style wants them: synced lines that follow the song,
-// or one block when the source had no timings.
 Item {
     id: root
     readonly property string themeElement: "lyrics"
@@ -12,12 +10,9 @@ Item {
     property int align: Text.AlignLeft
     property color activeColor: Theme.lyricCurrent
     property color restColor: Theme.lyricRest
-    // Set on a full-bleed photograph: the legibility halo stops being a taste
-    // knob and is always on, because the background is not ours to choose.
     property bool overArt: false
     property real gap: 14
     property bool follow: true
-    // handed to both surfaces: what to do when the words have no further to go
     property var chain: null
 
     readonly property var lines: np ? np.lines : []
@@ -39,8 +34,6 @@ Item {
         delegate: Text {
             required property int index
             required property var modelData
-            // -1 means the first line has not come round yet, which is not the
-            // same as being far from it — the words stay legible-dim
             readonly property int away: root.activeLine < 0
                                         ? -1 : Math.abs(index - root.activeLine)
             width: list.width

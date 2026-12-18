@@ -2,18 +2,14 @@ import QtQuick
 import ".."
 import "../.."
 
-// One glyph of the theme, by name: its source, a picture to import (an SVG or a
-// picture, theme-format.md glyphs) and an imported picture's Tint and Pixelated.
 Column {
     id: gr
     width: parent ? parent.width : 300
     property string name: "play"
-    // what the rows read and where they write; tests swap them
     property var settings: typeof ThemeBackend !== "undefined" ? ThemeBackend.authoredSettings : ({})
     property var theirs: (gr.settings, typeof ThemeBackend !== "undefined" ? ThemeBackend.themeValue("glyphs") : undefined)
     property var writer: (k, v) => AppearanceDraft.setKey(k, v)
     property var importer: (path) => ThemeBackend.importGlyph(path)
-    // the file dialog's tag: each copy of the rows imports only its own
     property string tag: "editor-glyph-import"
     property var opener: () => Portal.openFile(gr.tag, "Import glyph", "Images",
                                                ["*.svg", "*.png", "*.webp", "*.jpg", "*.jpeg", "*.gif", "*.bmp"], false)
@@ -22,7 +18,6 @@ Column {
     readonly property var own: gr.map[gr.name]
     readonly property bool isImage: gr.own !== undefined && gr.own !== null && typeof gr.own.image === "string"
     readonly property bool isText: gr.own !== undefined && gr.own !== null && typeof gr.own.text === "string"
-    // the importer's word on the last file, by glyph name
     property var errors: ({})
 
     function hasOwn(n) { return gr.map[n] !== undefined }
@@ -49,11 +44,9 @@ Column {
         e[key] = value
         gr.setGlyph(gr.name, e)
     }
-    // the file the dialog gave, for the glyph shown when it opened
     property string importFor: ""
     function startImport(n) { gr.importFor = n || gr.name; gr.opener() }
     function importFrom(path) { gr.importInto(gr.importFor.length ? gr.importFor : gr.name, path) }
-    // a file read for glyph `n`, from the dialog or dropped on its cell; true when it took
     function importInto(n, path) {
         const r = gr.importer(path) || ({})
         const e = Object.assign({}, gr.errors)

@@ -28,14 +28,14 @@ QByteArray deflateRaw(const QByteArray& in) {
     return out;
 }
 
-// 1980-01-01 00:00: the archive's bytes depend on its content only
 constexpr quint16 kDosTime = 0;
 constexpr quint16 kDosDate = (0 << 9) | (1 << 5) | 1;
 
-}   // namespace
+}
 
-void ZipWriter::add(const QString& name, const QByteArray& data) {
+void ZipWriter::add(const QString& name, const QByteArray& data, quint32 mode) {
     Entry e;
+    e.mode = mode;
     e.name = name.toUtf8();
     e.size = data.size();
     e.crc = quint32(::crc32(::crc32(0L, Z_NULL, 0), reinterpret_cast<const Bytef*>(data.constData()),
@@ -63,7 +63,7 @@ QByteArray ZipWriter::finish() const {
         put32(dir, e.crc); put32(dir, quint32(e.payload.size())); put32(dir, quint32(e.size));
         put16(dir, quint16(e.name.size())); put16(dir, 0); put16(dir, 0);
         put16(dir, 0); put16(dir, 0);
-        put32(dir, quint32(0100644) << 16);   // a regular file, rw-r--r--
+        put32(dir, e.mode << 16);
         put32(dir, offset);
         dir.append(e.name);
     }

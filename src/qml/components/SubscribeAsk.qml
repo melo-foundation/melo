@@ -1,10 +1,6 @@
 import QtQuick
 import ".."
 
-// The Subscribe setting's Ask: where a signed-in browser's subscribe (or
-// unsubscribe) goes. "Always do this" stores the answer as the setting.
-// ask(channel, subscribing) shows it; chosen(channel, subscribing, target)
-// reports the answer, "youtube" or "melo"; Escape or a click outside drops it.
 Item {
     id: dlg
     anchors.fill: parent
@@ -15,7 +11,6 @@ Item {
     property bool subscribing: true
     property bool always: false
     signal chosen(var channel, bool subscribing, string target)
-    // the setting the tick writes; Main hands in Settings
     property var settings: null
 
     function ask(c, on) {
@@ -33,11 +28,10 @@ Item {
     }
 
     readonly property var bodyItem: body.item
-    // On Memory Low the body is built when the dialog opens
     Loader {
         id: body
         anchors.fill: parent
-        active: dlg.visible || GridUi.memory !== "low"
+        active: dlg.visible || !GridUi.releaseClosed
         sourceComponent: Item {
             anchors.fill: parent
             property alias panel: panel
@@ -80,7 +74,6 @@ Item {
                               + (dlg.channel && dlg.channel.name ? dlg.channel.name : "channel")
                         elide: Text.ElideRight
                         ink: "text"
-                        // the theme's heading where its ramp names one
                     step: Theme.stepSet("heading") ? "heading@14" : ""
                     font { pixelSize: Theme.stepSet("heading") ? Theme.fs(14, "heading") : Theme.fs(14); family: Theme.fontFamily
                            weight: Theme.stepSet("heading") ? Theme.fw(Font.Bold, "heading@14") : Font.Bold }

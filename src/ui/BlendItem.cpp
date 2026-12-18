@@ -18,21 +18,12 @@ using GPS = QSGMaterialShader::GraphicsPipelineState;
 struct ModeSpec {
     const char* name;
     GPS::BlendFactor src;
-    GPS::BlendFactor dst;      // a flat colour covers its whole rectangle
+    GPS::BlendFactor dst;
     GPS::BlendOp op;
-    // A texture has empty parts where a colour has none. Where the source is
-    // a layer, the destination factor must leave uncovered pixels alone; Zero
-    // there wipes every pixel the glyphs do not cover to black.
     GPS::BlendFactor texDst;
-    // Min and Max cannot be made alpha-aware in one pass — min(0, dst) is 0,
-    // so an uncovered pixel goes black however the factors are set. Refused
-    // for a texture rather than approximated into something that reads as a
-    // rendering fault.
     bool texOk;
 };
 
-// Everything below is plumbing to get these rows to the GPU; none of it
-// reads the framebuffer.
 const ModeSpec kModes[] = {
     {"normal",   GPS::One,              GPS::OneMinusSrcAlpha, GPS::BlendOp::Add,
      GPS::OneMinusSrcAlpha, true},
@@ -61,10 +52,6 @@ public:
     BlendShader() {
         setShaderFileName(VertexStage, QStringLiteral(":/melo/shaders/blend.vert.qsb"));
         setShaderFileName(FragmentStage, QStringLiteral(":/melo/shaders/blend.frag.qsb"));
-        // Without this the override is never called. updateGraphicsPipelineState
-        // is only consulted for shaders that declare they will change it, so
-        // omitting the flag renders every mode with the default One /
-        // OneMinusSrcAlpha — the source colour, flat, blending with nothing.
         setFlag(UpdatesGraphicsPipelineState, true);
     }
     bool updateUniformData(RenderState& state, QSGMaterial* newMat, QSGMaterial* oldMat) override;
@@ -103,25 +90,14 @@ public:
     }
     QColor color = Qt::white;
     int mode = 0;
-    // The provider, not the texture. A layer's texture is not valid when
-    // updatePaintNode runs — asking then hands back one whose size is -1x-1.
-    // Qt's own ShaderEffect keeps the provider and fetches in
-    // updateSampledImage, which runs during rendering. So does this.
     QSGTextureProvider* provider = nullptr;
-    // read the source's alpha as coverage and ignore its colour — see
-    // blend_tex.frag for why a glyph layer needs this
     bool maskOnly = false;
-    // the item's size in DEVICE pixels, so the sampler can tell 1:1 from scaled
     float devW = 0, devH = 0;
 };
 
 class BlendMaterial : public QSGMaterial {
 public:
     BlendMaterial() {
-        // Without this the renderer is entitled to treat the node as opaque
-        // and skip blending entirely, which is the one thing this material is
-        // for. It also keeps it out of the opaque batch, where the depth
-        // pre-pass would let it cover what it is supposed to blend with.
         setFlag(Blending, true);
     }
     QSGMaterialType* type() const override { static QSGMaterialType t; return &t; }
@@ -138,8 +114,6 @@ public:
     int mode = 0;
 };
 
-// The uniform block is identical in both shaders: mat4 at 0, vec4 at 64,
-// float at 80.
 static void writeBlendUniforms(QSGMaterialShader::RenderState& state, QByteArray* buf,
                                const QColor& c) {
     Q_ASSERT(buf->size() >= 84);
@@ -160,7 +134,6 @@ bool BlendTexShader::updateUniformData(RenderState& state, QSGMaterial* newMat, 
     QByteArray* buf = state.uniformData();
     const auto* mat = static_cast<BlendTexMaterial*>(newMat);
     writeBlendUniforms(state, buf, mat->color);
-    // std140: maskOnly is the float after qt_Opacity, at 84
     Q_ASSERT(buf->size() >= 88);
     const float mo = mat->maskOnly ? 1.f : 0.f;
     std::memcpy(buf->data() + 84, &mo, 4);
@@ -173,11 +146,6 @@ void BlendTexShader::updateSampledImage(RenderState& state, int binding, QSGText
     QSGTextureProvider* p = static_cast<BlendTexMaterial*>(newMat)->provider;
     QSGTexture* t = p ? p->texture() : nullptr;
     if (t) {
-        // The sampler takes the texture's filtering, and one still asking for
-        // mipmaps it lacks samples as zero, so set it here, as Qt's
-        // ShaderEffect does. Nearest at 1:1, since Linear softens blended text
-        // at fractional scale; Linear when the texture is drawn scaled, or it
-        // aliases.
         const auto* m = static_cast<BlendTexMaterial*>(newMat);
         const QSize ts = t->textureSize();
         const bool oneToOne = ts.isValid() && m->devW > 0
@@ -186,7 +154,6 @@ void BlendTexShader::updateSampledImage(RenderState& state, int binding, QSGText
         t->setMipmapFiltering(QSGTexture::None);
         t->setHorizontalWrapMode(QSGTexture::ClampToEdge);
         t->setVerticalWrapMode(QSGTexture::ClampToEdge);
-        // It may also still have pending operations; nothing else here flushes them.
         t->commitTextureOperations(state.rhi(), state.resourceUpdateBatch());
     }
     *texture = t;
@@ -208,7 +175,6 @@ bool BlendTexShader::updateGraphicsPipelineState(RenderState&, GraphicsPipelineS
 }
 
 bool BlendShader::updateUniformData(RenderState& state, QSGMaterial* newMat, QSGMaterial*) {
-    // std140: mat4 at 0 (64 bytes), vec4 at 64 (16), float at 80.
     QByteArray* buf = state.uniformData();
     Q_ASSERT(buf->size() >= 84);
     if (state.isMatrixDirty()) {
@@ -216,9 +182,6 @@ bool BlendShader::updateUniformData(RenderState& state, QSGMaterial* newMat, QSG
         std::memcpy(buf->data(), m.constData(), 64);
     }
     const auto* mat = static_cast<BlendMaterial*>(newMat);
-    // NOT premultiplied. The scene graph's usual materials premultiply because
-    // they blend One / OneMinusSrcAlpha; these factors do not all use alpha at
-    // all, and premultiplying would darken every mode by its own alpha.
     const float c[4] = {float(mat->color.redF()), float(mat->color.greenF()),
                         float(mat->color.blueF()), float(mat->color.alphaF())};
     std::memcpy(buf->data() + 64, c, 16);
@@ -237,9 +200,6 @@ bool BlendShader::updateGraphicsPipelineState(RenderState&, GraphicsPipelineStat
     ps->srcColor = s.src;
     ps->dstColor = s.dst;
     ps->opColor = s.op;
-    // Alpha blends as a normal draw (One / OneMinusSrcAlpha). Keeping the
-    // destination alpha drops the colour over transparent regions and leaves
-    // colour that later draws composite against the wrong alpha.
     ps->separateBlendFactors = true;
     ps->srcAlpha = GPS::One;
     ps->dstAlpha = GPS::OneMinusSrcAlpha;
@@ -247,7 +207,7 @@ bool BlendShader::updateGraphicsPipelineState(RenderState&, GraphicsPipelineStat
     return true;
 }
 
-} // namespace
+}
 
 BlendItem::BlendItem(QQuickItem* parent) : QQuickItem(parent) {
     setFlag(ItemHasContents, true);
@@ -273,9 +233,6 @@ void BlendItem::setSource(QQuickItem* item) {
     if (item == source_) return;
     if (source_) disconnect(source_, nullptr, this, nullptr);
     source_ = item;
-    // Not textureProvider() here: it is render-thread only, and from a property
-    // write it makes a ShaderEffectSource build its layer before the window has
-    // an RHI (null QRhi in QSGRhiLayer::setSize). updatePaintNode picks it up.
     if (source_)
         connect(source_, &QQuickItem::destroyed, this, [this] { source_ = nullptr; update(); });
     update();
@@ -305,21 +262,13 @@ QSGNode* BlendItem::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
     QSGTextureProvider* provider = nullptr;
     if (source_) {
         if (source_->isTextureProvider()) provider = source_->textureProvider();
-        // The texture changes as the source repaints; without this a blended
-        // Text would keep showing whatever it said when it was first drawn.
-        // Connected HERE because this is the render thread — see setSource.
         if (provider && provider != watched_) {
             if (watchConn_) disconnect(watchConn_);
             watched_ = provider;
             watchConn_ = connect(provider, &QSGTextureProvider::textureChanged,
                                  this, [this] { update(); });
         }
-        // A source that provides nothing draws nothing, rather than a flat
-        // rectangle over the very thing it was asked to blend.
         if (!provider) { delete old; return nullptr; }
-        // Not scheduleUpdate(): during node update it sizes the layer before
-        // the window has an RHI and crashes in QSGRhiLayer::setSize on the
-        // first expose. A hidden source hands over an empty texture either way.
     }
     const bool textured = provider != nullptr;
 
@@ -335,8 +284,6 @@ QSGNode* BlendItem::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
         return nullptr;
     }
 
-    // The two paths use different vertex layouts, so a node built for one
-    // cannot be reused for the other.
     auto* node = static_cast<QSGGeometryNode*>(old);
     if (node && (dynamic_cast<BlendTexMaterial*>(node->material()) != nullptr) != textured) {
         delete node;
@@ -357,10 +304,6 @@ QSGNode* BlendItem::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
     auto* g = node->geometry();
     const float w = float(width()), h = float(height());
     if (textured) {
-        // normalizedTextureSubRect(), not 0..1: a layer texture can be padded
-        // or atlased, and 0..1 stretches the padding so glyph edges fall
-        // between texels. A provider with no texture yet reads as the full rect
-        // until the next frame.
         QRectF sub(0, 0, 1, 1);
         if (provider)
             if (QSGTexture* t = provider->texture())

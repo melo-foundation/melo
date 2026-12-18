@@ -4,20 +4,12 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// An adaptive reader over the video samples the video, not what is under it:
-// the picture is copied into its window's ground, and follows every frame.
-// The pixel cases need an RHI backend:
-// QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=rhi QSG_RHI_BACKEND=opengl \
-//     qmltestrunner -input tests/qml/tst_groundvideo.qml
 Rectangle {
     id: scene
     width: 200; height: 220
     color: "black"
-    // Main's `Theme.anyAdaptive`: off, the ground is never a layer
     property bool anyAdaptive: true
 
-    // Main's shape: the ground, then a view holding the video and a reader over it.
-    // mainContent hides in mini mode, where the popup's readers still read it.
     Item {
         id: mainContent
         anchors.fill: parent
@@ -27,7 +19,6 @@ Rectangle {
             layer.enabled: scene.anyAdaptive && Theme.adaptiveUsers > 0
             readonly property Item readItem: groundRead.texture
             Rectangle { width: 200; height: 100; color: "#202020" }
-            // below it, a ramp both ways: a reader reading the wrong place shows
             Item {
                 y: 100; width: 200; height: 120
                 Rectangle {
@@ -56,20 +47,18 @@ Rectangle {
         GroundPicture {
             id: picture
             x: 100; width: 100; height: 100
-            Rectangle { id: video; anchors.fill: parent; color: "#e0e0e0" }   // the VideoSurface's place
+            Rectangle { id: video; anchors.fill: parent; color: "#e0e0e0" }
         }
         HueLum { id: reader; x: 120; y: 20; width: 40; height: 40; backdrop: Theme.backdrop; lum: -1 }
-        // Fit: the picture item covers the page, the frame is painted in part of it
         GroundPicture {
             id: fitPicture
-            visible: false   // shown by the Fit cases only
+            visible: false
             y: 100; width: 200; height: 120
-            Rectangle { id: fitFrame; color: "#101010" }   // where the VideoSurface paints
+            Rectangle { id: fitFrame; color: "#101010" }
         }
         HueLum { id: fitReader; y: 100; width: 200; height: 120; backdrop: Theme.backdrop; lum: -1 }
     }
 
-    // a secondary window with a ground of its own, as MeloWindow has
     Window {
         id: second
         width: 100; height: 100
@@ -105,7 +94,6 @@ Rectangle {
             failOnWarning(/Binding loop/)
             Theme.backdrop = ground
         }
-        // per test function: a failOnWarning lasts for the function it is called in
         function init() { failOnWarning(/is not assigned a valid texture provider/) }
         function cleanupTestCase() { second.visible = false }
         function gpu() { return scene.GraphicsInfo.api !== GraphicsInfo.Software }
@@ -136,7 +124,6 @@ Rectangle {
             video.color = "#e0e0e0"
             waitForRendering(scene)
             const img = grabImage(scene)
-            // lum -1 inverts: #e0e0e0 under it gives #1f1f1f, the ground's #202020 would give #dfdfdf
             fuzzyCompare(grey(img.pixel(140, 40)), 0x1f, 2)
             fuzzyCompare(grey(img.pixel(40, 40)), 0x20, 2, "off the reader, the ground shows")
         }
@@ -186,8 +173,6 @@ Rectangle {
             fuzzyCompare(grey(grabImage(second.contentItem).pixel(50, 50)), 0x1f, 2)
         }
 
-        // A reader that meets its window late must not turn a ground's layers on:
-        // those follow the readers' count and the palette, never a reader's write.
         function test_a_late_reader_leaves_the_ground_layers_alone() {
             scene.anyAdaptive = false
             const tex = groundRead.children[0]
@@ -204,8 +189,6 @@ Rectangle {
             r.destroy()
         }
 
-        // The over-artwork words' outline adapts by default: a palette with no
-        // adaptive role still has a reader of the ground on Now Playing.
         function test_an_adaptive_halo_counts_as_adaptive() {
             const keys = Object.keys(Theme.p)
             const saved = {}
@@ -220,11 +203,9 @@ Rectangle {
             Theme.pChanged()
         }
 
-        // Off the painted frame a reader reads exactly the ground; on it, the frame.
         function fitCase(frame) {
             tryCompare(ground.layer, "enabled", true)
             fitFrame.x = frame.x; fitFrame.y = frame.y; fitFrame.width = frame.width; fitFrame.height = frame.height
-            // the reference: no picture anywhere, so the reader samples the ground itself
             picture.visible = false
             fitPicture.visible = false
             waitForRendering(scene)
@@ -263,7 +244,6 @@ Rectangle {
             fitCase(Qt.rect(0, 30, 200, 60))
         }
 
-        // An idle reader is hidden, and a hidden ShaderEffect still syncs its samplers
         function test_an_idle_reader_binds_the_blank_not_null() {
             const blank = Theme.blankFor(scene.Window.window)
             verify(blank !== null)

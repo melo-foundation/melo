@@ -1,13 +1,14 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { spawnSync } from "child_process";
+import { spawn, spawnSync } from "child_process";
 import {
   ownTmpDirs,
-  bundledLibDir, chooseUnpackDir, findOrphans, hostGlibc, hostNeedsLibc, launchCommand, makeTempDir, privateTmp, runYtdlp, shutdownYtdlp,
+  bundledLibDir, chooseUnpackDir, findOrphans, hostGlibc, hostNeedsLibc, launchCommand, makeTempDir, privateTmp, runYtdlp, shutdownYtdlp, trackChild,
   splitConfigArgs, sweepStale,
 } from "./ytdlp-proc";
+import { tempDir } from "./test-temp";
 
 const linux = process.platform === "linux";
 const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
@@ -16,10 +17,8 @@ const until = async (ok: () => boolean, ms = 3000): Promise<boolean> => {
   return ok();
 };
 
-// Stands in for yt-dlp's release binary: a parent that starts a child and
-// waits on it, as PyInstaller's single-file build does.
 describe.skipIf(!linux)("running yt-dlp", () => {
-  const root = mkdtempSync(join(tmpdir(), "melo-proc-test-"));
+  const root = tempDir("melo-proc-test-");
   const fake = join(root, "yt-dlp");
   const pids = join(root, "pids");
   const oldCache = process.env.XDG_CACHE_HOME;
@@ -81,12 +80,10 @@ esac`);
     await expect(runYtdlp(fake, ["stubborn", f], { timeout: 300 })).rejects.toMatchObject({ killed: true });
     const [pid, dir] = readFileSync(f, "utf-8").trim().split(" ");
     expect(alive(Number(pid))).toBe(false);
-    expect(Date.now() - t0).toBeGreaterThan(3000);   // SIGINT's grace, then SIGTERM's
+    expect(Date.now() - t0).toBeGreaterThan(3000);
     expect(existsSync(dir)).toBe(false);
   }, 15000);
 
-  // a user's yt-dlp config (--cookies-from-browser, --download-archive, --print) or
-  // plugin would load into every melo run
   it("never loads the user's yt-dlp config or plugins", async () => {
     const { stdout } = await runYtdlp(fake, ["args", "-j"]);
     expect(stdout.split("---\n")[0].trim().split("\n")).toEqual(["--ignore-config", "--no-plugin-dirs", "args", "-j"]);
@@ -116,8 +113,6 @@ esac`);
     expect(stderr).toBe("é\n");
   });
 
-  // yt-dlp's own path handling: expand_path (os.path.expandvars) on --cookies,
-  // -P and -o, then -o filled as a %-template
   const python = spawnSync("python3", ["--version"]).status === 0;
   it.skipIf(!python)("reaches a folder named with $HOME, %(title)s and spaces", async () => {
     const like = join(root, "yt-dlp-like");
@@ -166,6 +161,14 @@ with open(os.path.join(x(home), x(out) % {"id": "ID", "ext": "m4a", "title": "T"
     await run;
   });
 
+  it("the sidecar exiting ends a tracked child that leads no process group", async () => {
+    const child = spawn("sleep", ["30"], { stdio: "ignore" });
+    trackChild(child);
+    await until(() => alive(child.pid!));
+    shutdownYtdlp();
+    expect(await until(() => !alive(child.pid!))).toBe(true);
+  });
+
   it("a timeout lets yt-dlp remove what it unpacked", async () => {
     mkdirSync(pids, { recursive: true });
     const f = join(pids, "unpack");
@@ -200,14 +203,24 @@ describe("where yt-dlp unpacks", () => {
   it("skips a folder it cannot use", () => {
     expect(chooseUnpackDir([{ dir: "cache", free: -1 }, { dir: "tmp", free: 0.2 * GB }])).toBe("tmp");
   });
+  it.skipIf(process.platform !== "linux")("makes the /tmp folder only when it is the one used", () => {
+    const base = tempDir("melo-unpack-test-");
+    const cache = join(base, "cache"), short = join(base, "short");
+    expect(privateTmp([cache, short])).toBe(cache);
+    expect(existsSync(short)).toBe(false);
+  });
   it("a test config's own folder, never the real cache", () => {
     expect(ownTmpDirs({ MELO_CONFIG_DIR: "/scratch/cfg", XDG_CACHE_HOME: "/home/u/.cache" })[0]).toBe(join("/scratch/cfg", "tmp"));
     expect(ownTmpDirs({ XDG_CACHE_HOME: "/home/u/.cache" })[0]).toBe(join("/home/u/.cache", "melo", "tmp"));
   });
+  it("a preview's own cache folder", () => {
+    expect(ownTmpDirs({ XDG_CACHE_HOME: "/home/u/.cache" }, "melo-preview")[0]).toBe(join("/home/u/.cache", "melo-preview", "tmp"));
+    expect(ownTmpDirs({ MELO_CONFIG_DIR: "/scratch/cfg" }, "melo-preview")[0]).toBe(join("/scratch/cfg", "tmp"));
+  });
 });
 
 describe("leftovers", () => {
-  const root = mkdtempSync(join(tmpdir(), "melo-sweep-test-"));
+  const root = tempDir("melo-sweep-test-");
   afterAll(() => rmSync(root, { recursive: true, force: true }));
   const old = (path: string, hoursAgo: number): void => {
     const t = new Date(Date.now() - hoursAgo * 3600e3);
@@ -237,7 +250,7 @@ describe("leftovers", () => {
       const p = join(base, name); mkdirSync(p); writeFileSync(join(p, "temporary.sqlite"), "x"); old(p, hoursAgo); return p;
     };
     const left = copy(own, "yt_dlpabc123", 1);
-    const reading = copy(own, "yt_dlpdef456", 0);     // a read still going
+    const reading = copy(own, "yt_dlpdef456", 0);
     const others = copy(shared, "yt_dlpghi789", 1);
     expect(sweepStale(own, [shared])).toBe(1);
     expect(existsSync(left)).toBe(false);
@@ -252,8 +265,8 @@ describe("leftovers", () => {
     const deadRun = mk(`melo-run-${dead}-aaaaaa`);
     const deadChrome = mk(`melo-chrome-${dead}-bbbbbb`);
     const deadCopies = ["melo-jar-", "melo-storage-", "melo-firefox-"].map((p) => mk(`${p}${dead}-dddddd`));
-    const liveRun = mk(`melo-run-${process.ppid}-cccccc`);   // another melo's run
-    const mine = makeTempDir("melo-run-");                    // this sidecar's, in use
+    const liveRun = mk(`melo-run-${process.ppid}-cccccc`);
+    const mine = makeTempDir("melo-run-");
     expect(sweepStale([own, privateTmp()], [])).toBeGreaterThanOrEqual(2);
     expect([deadRun, deadChrome, ...deadCopies].some(existsSync)).toBe(false);
     expect([liveRun, mine].every(existsSync)).toBe(true);
@@ -271,7 +284,6 @@ describe("leftovers", () => {
 
   it("splits only extractor args out of argv", () => {
     expect(splitConfigArgs(["-j", "url"])).toEqual({ argv: ["-j", "url"], config: "" });
-    // a quote would end the config's quoting: it stays where it was
     expect(splitConfigArgs(["--extractor-args", "a'b"]).argv).toEqual(["--extractor-args", "a'b"]);
   });
 
@@ -285,12 +297,12 @@ describe("leftovers", () => {
       writeFileSync(join(proc, String(pid), "comm"), `${comm}\n`);
     };
     p(2228, "/usr/lib/systemd/systemd", 1, "systemd");
-    p(500, "node", 400, "node");                 // a live sidecar
-    p(10, bin, 2228, "yt-dlp");                  // orphan
-    p(11, bin, 10, "yt-dlp");                    //   its child
-    p(20, bin, 500, "yt-dlp");                   // a live run
-    p(21, bin, 20, "yt-dlp");                    //   its child
-    p(30, "/usr/bin/yt-dlp", 2228, "yt-dlp");    // someone else's yt-dlp
+    p(500, "node", 400, "node");
+    p(10, bin, 2228, "yt-dlp");
+    p(11, bin, 10, "yt-dlp");
+    p(20, bin, 500, "yt-dlp");
+    p(21, bin, 20, "yt-dlp");
+    p(30, "/usr/bin/yt-dlp", 2228, "yt-dlp");
     expect(findOrphans(bin, proc).sort()).toEqual([10, 11]);
   });
 
@@ -303,16 +315,15 @@ describe("leftovers", () => {
       writeFileSync(join(proc, String(pid), "stat"), `${pid} (${comm}) S ${ppid} ${pid} ${pid} 0`);
       writeFileSync(join(proc, String(pid), "comm"), `${comm}\n`);
     };
-    // as on Ubuntu 10.04: the parent through the sidecar's links, the child through the mount
     p(10, ["/home/u/.cache/melo/tmp/melo-libc-9-x/ld-linux-x86-64.so.2", bin, "-j"], 1, "ld-linux-x86-64");
     p(11, ["/tmp/.mount_melo/shared/lib/ld-linux-x86-64.so.2", bin, "-j"], 10, "ld-linux-x86-64");
-    p(20, ["/lib64/ld-linux-x86-64.so.2", "/usr/bin/yt-dlp"], 1, "ld-linux-x86-64");   // not melo's
+    p(20, ["/lib64/ld-linux-x86-64.so.2", "/usr/bin/yt-dlp"], 1, "ld-linux-x86-64");
     expect(findOrphans(bin, proc).sort()).toEqual([10, 11]);
   });
 });
 
 describe("the anylinux AppImage's glibc", () => {
-  const root = mkdtempSync(join(tmpdir(), "melo-libc-test-"));
+  const root = tempDir("melo-libc-test-");
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
   it("is found through SHARUN_DIR when its loader is there", () => {
@@ -352,7 +363,6 @@ describe("the anylinux AppImage's glibc", () => {
     expect(hostNeedsLibc(() => false, () => [2, 16])).toBe(true);
     expect(hostNeedsLibc(() => false, () => [2, 17])).toBe(false);
     expect(hostNeedsLibc(() => false, () => [2, 42])).toBe(false);
-    // unreadable: run as the host's
     expect(hostNeedsLibc(() => false, () => null)).toBe(false);
   });
 });

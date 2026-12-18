@@ -3,10 +3,6 @@ import QtQuick
 import QtTest
 import "../../src/qml"
 
-// The queue keeps its backing when it leaves the mini player's popup for a
-// window of its own: what is painted under its rows, composited, is the same
-// colour at the same opacity in both. Main.qml, built themes, flat roles only.
-// Run: QT_QPA_PLATFORM=offscreen QML_IMPORT_PATH=tests/qml/stubs qmltestrunner -input tests/qml/tst_queuebacking.qml
 Item {
     width: 200; height: 100
 
@@ -19,14 +15,11 @@ Item {
         property var queueWin: null
         property var saved: ({})
 
-        // built-in themes as ThemeStore folds them: the window's colour and
-        // its opacity
         readonly property var themes: [
             { name: "Midnight Stars", window: "#0a1018", op: 0.5 },
             { name: "Dark Glass", window: "#0f0f0f", op: 0.35 },
             { name: "Dark", window: "#0f0f0f", op: 1 },
         ]
-        // Transparency presets: every non-floating surface at one opacity
         readonly property var presets: [ { name: "Clear", scale: 0.75 }, { name: "Glass", scale: 0.5 } ]
 
         function typeOf(o) { return String(o).split("(")[0].split("_QML")[0].replace(/QQuick/, "") }
@@ -42,7 +35,6 @@ Item {
             }
             find(main.contentItem)
             verify(panel !== null, "the popup's queue")
-            // made by its Loader at start on Smooth and Balanced
             queueWin = main.queueWin
             verify(queueWin !== null, "the queue window")
         }
@@ -67,23 +59,17 @@ Item {
             main.miniVisWanted = false
             main.miniQueueShown = true
         }
-        // one way only: putting it back asks WindowCtl, which a test has none of
         function detach() {
             main.detached = ({ queue: true, vis: false, video: false })
             queueWin.open = true
         }
 
         function ancestors(it) { const out = []; for (let a = it; a; a = a.parent) out.push(a); return out }
-        // the item opacities from `it` up to (not into) the first of `stop`
         function chain(it, stop) {
             let v = 1
             for (let a = it; a && stop.indexOf(a) < 0; a = a.parent) v *= a.opacity
             return v
         }
-        // Everything painted under the queue's rows, bottom first: each visible
-        // surface or filled rectangle that covers the queue, in paint order, its
-        // own ground among them. Opacity is relative to the queue's, so a fade
-        // over the whole popup drops out.
         function backing() {
             const top = panel.Window.window.contentItem
             const r = panel.mapToItem(top, 0, 0, panel.width, panel.height)
@@ -108,7 +94,6 @@ Item {
                          && it.color.a > 0 && covers(it)) layer(it, it.color)
                 const kids = Array.from(it.children).map((k, i) => ({ k, i }))
                 kids.sort((x, y) => x.k.z - y.k.z || x.i - y.i)
-                // the queue's own: only what it draws under its rows
                 for (const e of kids) if (it !== panel || e.k.z < 0) walk(e.k)
                 if (it === panel) done = true
             }

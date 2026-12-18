@@ -4,20 +4,24 @@ import ".."
 import "../components"
 import "../components/attach.js" as Attach
 import "../components/accountplaylists.js" as AP
+import "../components/history.js" as H
 import "../components/downloads.js" as Dl
+import "../components/sourcemenu.js" as SourceMenu
+import "../components/albumrun.js" as AlbumRun
 import "../components/textblock.js" as TB
 import "../components/count.js" as Count
 
-// Library page: header (stats, Play All, sort bar), collapsible Playlists
-// (melo's, then the signed-in account's) / Albums card sections, then all
-// tracks in the shared list / grid / compact layouts. Rows filter live via Library.filter.
 HostedView {
     id: view
-    // a container scope: everything on the page
     readonly property string themeScope: "library"
     property var contextMenu: null
-    property var trackMenu: null    // shared Main.openTrackMenu(t, sx, sy)
-    property var prompt: null       // PromptDialog instance
+    property var trackMenu: null
+    property var prompt: null
+    property var pluginSources: []
+    function toDownload(ts) {
+        return ts.filter((t) => Dl.downloadable(t, (s) => SourceMenu.downloadsFrom(s, view.pluginSources),
+                                                (id) => Library.songStreams(id)))
+    }
     property string layout: "list"
     signal changeLayout(string mode)
 
@@ -25,13 +29,11 @@ HostedView {
     property bool albumsCollapsed: Settings.uiGet("libAlbumsCollapsed", false) === true
     property bool reviewCollapsed: Settings.uiGet("libReviewCollapsed", false) === true
     onReviewCollapsedChanged: Settings.uiSet("libReviewCollapsed", reviewCollapsed)
-    // auto-tag answers held under the confidence bar, each to accept or reject
     property var reviewItems: []
     function refreshReview() {
         if (!sidecar.ready) return
         sidecar.rpc("metadata/reviewList", {}, (r) => { if (r.ok) view.reviewItems = r.result || [] })
     }
-    // a delta row that carries a review entry, or settles one on the list
     function deltaTouchesReview(d) {
         const tr = (d && d.tracks) || {}
         const listed = new Set(view.reviewItems.map((x) => x.id))
@@ -54,17 +56,23 @@ HostedView {
     Timer { id: reviewLater; interval: 150; onTriggered: view.refreshReview() }
     onPlaylistsCollapsedChanged: Settings.uiSet("libPlaylistsCollapsed", playlistsCollapsed)
     onAlbumsCollapsedChanged: Settings.uiSet("libAlbumsCollapsed", albumsCollapsed)
-    // for the deleteTrack shortcut, which acts on the hovered row
     property string hoveredTrackId: ""
     signal openPlaylist(string playlistId, string title, var tracks)
+    signal openHistory()
     signal importFiles()
 
-    // the playlist cards: Library.playlists, then AccountPlaylists.playlists
     ListModel { id: plCards; objectName: "playlistCards" }
+    readonly property var historyRows: typeof History !== "undefined" && History ? History.rows : null
     function syncCards() {
         const local = []
         for (let i = 0; i < Library.playlists.count; i++) local.push(Library.playlists.get(i))
-        AP.sync(plCards, AP.merged(local, AccountPlaylists.playlists, Library.filter))
+        const hist = historyRows ? H.card(historyRows.count > 0 ? historyRows.get(0) : null) : null
+        AP.sync(plCards, AP.merged(local, AccountPlaylists.playlists, Library.filter, hist))
+    }
+    Connections {
+        target: view.historyRows
+        function onCountChanged() { Qt.callLater(view.syncCards) }
+        function onModelReset() { Qt.callLater(view.syncCards) }
     }
     Connections {
         target: Library.playlists
@@ -76,7 +84,6 @@ HostedView {
         target: AccountPlaylists
         function onPlaylistsChanged() { Qt.callLater(view.syncCards) }
     }
-    // the filter reaches the account's cards when it reaches the library's, 120 ms on
     Connections {
         target: Library
         function onViewChanged() { cardFilter.restart() }
@@ -85,7 +92,6 @@ HostedView {
     Component.onCompleted: { syncCards(); refreshReview() }
     onVisibleChanged: if (visible) AccountPlaylists.refresh(true)
 
-    // an account playlist's first page, as the queue takes it; [] when it fails
     function accountTracks(pid, cb) {
         sidecar.rpc("yt/getPlaylistTracks", { playlistId: pid }, (r) => {
             const ts = r.ok && r.result && r.result.ok ? (r.result.tracks || []) : []
@@ -95,19 +101,19 @@ HostedView {
 
     signal createProfile(var list)
 
-    // a playlist card's menu: AP.cardActions names the entries, by where the playlist lives
     function openCardMenu(model, sx, sy) {
         if (!view.contextMenu) return
         const card = { playlistId: model.playlistId, title: model.title, link: model.link, account: model.account,
                        kind: model.kind, empty: model.empty }
         const pid = card.playlistId, title = card.title
         const pts = card.account ? [] : Library.playlistTracks(pid)
-        const nd = pts.filter((x) => !x.downloaded)
+        const nd = view.toDownload(pts)
         const tracksThen = (f) => card.account ? view.accountTracks(pid, f) : f(pts)
-        const play = (ts) => { if (ts.length) Player.playQueue(ts, 0) }
+        const play = (ts) => { if (ts.length) Player.playQueue(ts, -1, true) }
+        const key = AlbumRun.albumKey(pid, null)
         const toMelo = (dl) => AccountPlaylists.tracksOf(pid, (ts) => AccountPlaylists.copyToMelo(title, ts, dl))
         const entry = {
-            play: { label: "Play", act: () => tracksThen(play) },
+            play: { label: "Play", act: () => tracksThen((ts) => play(AlbumRun.tagged(ts, key))) },
             shuffle: { label: "Play (Shuffled)", act: () => tracksThen((ts) => play(view.shuffled(ts))) },
             download: nd.length ? { label: "Download All (" + nd.length + ")", act: () => Library.downloadAll(nd.map((x) => x.id)) } : null,
             copyToMelo: { label: "Copy to melo", act: () => toMelo(false) },
@@ -128,11 +134,9 @@ HostedView {
                 : { title: title, tracks: pts.map((x) => ({ id: x.id, youtubeId: x.youtubeId || "", duration: x.duration || 0 })) }) },
         }
         const acts = AP.cardActions(card, AccountPlaylists.signedIn).map((id) => entry[id]).filter((e) => !!e)
-        view.contextMenu.open(sx, sy, acts)
+        if (acts.length) view.contextMenu.open(sx, sy, acts)
     }
 
-    // Right-click on empty space: the library's own menu. Beneath everything,
-    // so a row, a card or a section header keeps its own.
     MouseArea {
         z: -1
         anchors.fill: parent
@@ -140,11 +144,11 @@ HostedView {
         onClicked: (m) => {
             if (!view.contextMenu) return
             const all = Library.playAllTracks(false)
-            const nd = all.filter((t) => !t.downloaded)
+            const nd = view.toDownload(all)
             const acts = [{ label: "Import Files…", act: () => view.importFiles() }]
             if (all.length) {
-                acts.push({ label: "Play All", rule: true, act: () => Player.playQueue(all, 0) })
-                acts.push({ label: "Shuffle All", act: () => Player.playQueue(Library.playAllTracks(true), 0) })
+                acts.push({ label: "Play All", rule: true, act: () => Player.playQueue(all, -1, true) })
+                acts.push({ label: "Shuffle All", act: () => Player.playQueue(Library.playAllTracks(true), -1, true) })
             }
             if (nd.length)
                 acts.push({ label: "Download All (" + nd.length + ")", act: () => Library.downloadAll(nd.map((t) => t.id)) })
@@ -159,9 +163,6 @@ HostedView {
         }
     }
 
-    // addedAt is Date.now() from the sidecar: epoch milliseconds. Recent rows
-    // read better relative and old ones read better absolute, which is the
-    // split every file manager makes.
     function fmtAdded(ms) {
         if (!ms) return ""
         const d = new Date(ms)
@@ -182,10 +183,19 @@ HostedView {
         return m + ":" + (Math.floor(s % 60) < 10 ? "0" : "") + Math.floor(s % 60)
     }
     function rowTrack(m) {
-        return { id: m.trackId, title: m.title, channel: m.channel,
-                 duration: m.duration, thumbnail: m.thumbnail,
-                 channelId: m.channelId || "", channelName: m.channelName || "",
-                 artists: m.artists || [], artistIds: m.artistIds || [] }
+        const own = Library.playable(m.trackId)
+        const t = { id: m.trackId, title: own.title || m.title, channel: own.channel || m.channel,
+                    shownTitle: own.shownTitle || "", shownArtist: own.shownArtist || "",
+                    duration: m.duration, thumbnail: m.thumbnail,
+                    source: m.source || "", pageUrl: m.pageUrl || "", privateLink: m.privateLink === true, live: m.live === true,
+                    songId: m.songId || "",
+                    channelId: m.channelId || "", channelName: m.channelName || "",
+                    artists: m.artists || [], artistIds: m.artistIds || [],
+                    songSources: m.songSources || [], songVideoId: m.songVideoId || "",
+                    songFile: own.songFile === true,
+                    songRow: Library.oneRowPerSong }
+        if (typeof m.copyCount === "number") t.copyCount = m.copyCount
+        return t
     }
     function shuffled(arr) {
         const a = arr.slice()
@@ -202,23 +212,15 @@ HostedView {
         return PlayerState.hasTrack && PlayerState.currentTrack.id === m.trackId
     }
 
-    // ONE column math for the track grid AND the playlist/album cards —
-    // fixed-width cards read smaller the moment the window grows the grid
-    // in the grid: from under the frame to the scrollbar's column
     readonly property int gridAvailW: ruled ? width - Theme.mainScrollGutter : width - GridUi.padX - Theme.mainScrollGutter
-    // headerGrid: the head's rows are rows of the window's grid and the content butts its rules
     readonly property bool ruled: Theme.headerGrid
     readonly property real rule: Theme.gridRule
-    // ...but not one width: in list layout the playlist/album cards sit in the
-    // list's centred column, so they size off it. Sized off the whole box they
-    // wrapped early past ~1020px and shuffled on every resize step.
     readonly property int cardAvailW: layout === "grid" ? gridAvailW
                                                         : GridUi.listW(gridAvailW)
     readonly property int gridCols: GridUi.colsFor(cardAvailW, GridUi.growth)
     readonly property real gridCellW: GridUi.cellWFor(cardAvailW, GridUi.growth)
 
     function activeView() { return layout === "grid" ? grid : list }
-    // ViewHost: the place it was left at, set again once the rows are laid out
     property real restoreY: NaN
     function snapshot() { return ({ y: activeView().contentY }) }
     function restore(k) { restoreY = k.y }
@@ -231,20 +233,12 @@ HostedView {
         return true
     }
 
-    // contentY as it was when the section was clicked. By the time the view
-    // reports originY changing, Qt has already clamped contentY into the new
-    // bounds, and correcting from the clamped value lands short by however
-    // much was clamped away (near the top of the header only).
     property real toggleCY: NaN
     function beginToggle() {
         const v = activeView()
         toggleCY = v ? v.contentY : NaN
     }
 
-    // ---------- shared scrollable header ----------
-    // One set of cards for both layouts: each view's header is a spacer the
-    // card column is parented into, so switching layout moves it, never
-    // rebuilds it.
     Component {
         id: libHeader
         Item {
@@ -253,31 +247,22 @@ HostedView {
         }
     }
     readonly property Flickable scroller: layout === "grid" ? grid : list
-    // the top of the scroller's viewport, in the card column's coordinates
     readonly property real cardTop: scroller.headerItem ? scroller.contentY - scroller.headerItem.y : 0
-    // a track tile's width: the cell less its margins (Theme.cardPadL, cardPadR)
-    // in the grid the section cards share the floor's leftover too, so their last rule is the scrollbar column's
     readonly property real cardW: ruled && layout === "grid" ? gridAvailW / gridCols - Theme.cardPadL - Theme.cardPadR
                                                              : gridCellW - Theme.cardPadL - Theme.cardPadR
-    // MediaTile's own implicit height at that width
     readonly property real cardH: GridUi.cellHFor(gridCellW)
 
     Column {
         id: cardHead
         parent: view.scroller.headerItem
         width: parent ? parent.width : 0
-        // in the grid the section bands and card groups share their rules
         spacing: view.ruled ? -view.rule : Theme.gap(4)
 
-        // the collapsible card sections (playlists, albums); the heading is the
-        // page's own, above the scroller
         component SectionTitle: Item {
             id: sectionTitle
             property string label
             property bool collapsed: false
             property bool collapsible: true
-            // in the grid: a band ruled above and below from frame to frame; under the track grid
-            // the first row of cards draws the rule below
             property bool ruledBelow: true
             signal toggled()
             width: parent.width
@@ -287,7 +272,6 @@ HostedView {
             Rectangle { visible: view.ruled && parent.ruledBelow; x: -view.rule; y: parent.height - view.rule
                         width: parent.width + 2 * view.rule; height: view.rule
                         color: Theme.roleColour(Theme.scoped("border", view)) }
-            // the air in the row above its label
             readonly property real lead: Math.max(0, Math.floor((height - labelRow.height) / 2))
             Row {
                 id: labelRow
@@ -301,7 +285,6 @@ HostedView {
                        name: "chevron"; size: Theme.glyph(14); strokeWidth: 2.5
                        ink: "textFaint"
                        anchors.verticalCenter: parent.verticalCenter
-                       // a theme drawing it as characters shows its open mark; a drawn chevron turns
                        textAs: Theme.mark(sectionTitle.collapsed ? "closed" : "open")
                        rotation: sectionTitle.collapsed || Theme.glyphIsText("chevron") ? 0 : 90
                        Behavior on rotation { NumberAnimation { duration: 120 } } }
@@ -310,7 +293,6 @@ HostedView {
                         onClicked: parent.toggled() }
         }
         component Cards: CardGrid {
-            // in the grid, in line with the track tiles, which sit cardPadL into their cells
             x: view.layout === "grid" ? Theme.cardPadL : 0
             width: parent.width - x
             spacing: Theme.cardPadL + Theme.cardPadR
@@ -318,8 +300,6 @@ HostedView {
             cardHeight: view.cardH
             viewTop: view.cardTop - y
             viewHeight: view.scroller.height
-            // in the grid the section's outer rule runs round every column, so a short last row
-            // ends on it and its empty cells read as one cell of the grid
             Rectangle {
                 visible: view.ruled && parent.rows > 0
                 z: 2
@@ -329,14 +309,9 @@ HostedView {
                 border.width: view.rule; border.color: Theme.roleColour(Theme.scoped("border", view))
             }
         }
-        // the tile itself is MediaTile, shared with Home, so a library card
-        // reads as the same kind of thing as a Home card
         component Card: MediaTile {
-            // a pooled card keeps whatever opacity it was released at; its shadow hides itself
             GridView.onReused: opacity = 1
             width: view.cardW
-            // in the grid exactly a row of its CardGrid tall, the merge overlap included, so the
-            // section band under it shares its bottom rule
             height: view.ruled ? view.cardH : implicitHeight
         }
 
@@ -377,9 +352,10 @@ HostedView {
                 title_: model.title
                 meta_: model.meta
                 art: model.thumbnail
-                // an account playlist loads from YouTube, signed in
-                onClicked_: view.openPlaylist(model.playlistId, model.title,
-                                              model.account ? null : Library.playlistTracks(model.playlistId))
+                artSource: model.artSource || ""
+                onClicked_: model.kind === "history" && !model.account ? view.openHistory()
+                    : view.openPlaylist(model.playlistId, model.title,
+                                        model.account ? null : Library.playlistTracks(model.playlistId))
                 onMenu: (sx, sy) => view.openCardMenu(model, sx, sy)
             }
         }
@@ -401,26 +377,25 @@ HostedView {
             model: Library.albums
             delegate: Card {
                 required property var model
-                title_: model.album
+                title_: model.label || model.album
                 meta_: model.artist + " · " + Count.of(model.trackCount, "track")
                 art: model.art
-                // an album opens like a playlist; Play is in the menu,
-                // as it is for playlists
-                onClicked_: view.openPlaylist("album:" + model.album, model.album,
+                artSource: model.artSource || ""
+                onClicked_: view.openPlaylist("album:" + model.album, model.label || model.album,
                                               Library.albumTracks(model.album))
                 onMenu: (sx, sy) => {
                     if (!view.contextMenu) return
-                    const alb = model.album
+                    const alb = model.album, albLabel = model.label || model.album
                     const ts = Library.albumTracks(alb)
                     view.contextMenu.open(sx, sy, [
-                        { label: "Play", act: () => { if (ts.length) Player.playQueue(ts, 0) } },
+                        { label: "Play", act: () => { if (ts.length) Player.playQueue(ts, -1, true) } },
                         { label: "Play (Shuffled)", act: () => {
                             const s = view.shuffled(ts)
-                            if (s.length) Player.playQueue(s, 0)
+                            if (s.length) Player.playQueue(s, -1, true)
                         } },
                         { label: "Remove All Tracks from Library", act: () => {
                             view.prompt.confirmDialog(
-                                "Remove all " + ts.length + " tracks in \"" + alb + "\" from library?",
+                                "Remove all " + ts.length + " tracks in \"" + albLabel + "\" from library?",
                                 (ok) => {
                                     if (ok !== true) return
                                     const hasDl = ts.some((x) => x.downloaded)
@@ -445,36 +420,27 @@ HostedView {
         }
     }
 
-    // the header's air down to the first thing drawn: a section label's own lead counts
     readonly property real contentAir: ruled ? -rule : Math.max(0, Theme.pageHeaderAir
         - (plCards.count > 0 || Library.albums.count > 0 || view.reviewItems.length > 0 ? playlistsTitle.lead : 0))
 
-    // ---------- tracks: list / compact ----------
-    // The page's heading — the title row and the sort bar — sits above the
-    // scroller like every other page's, measured from the page's own edge.
     Item {
         id: libHead
         objectName: "pageHeader"
         readonly property int availW: Math.max(0, parent.width - Theme.inset("pageHeader", "left")
                                                               - Theme.inset("pageHeader", "right"))
         readonly property int colW: view.layout === "grid" ? availW : GridUi.listW(availW)
-        // first under the tabs: Theme.underTabsY, from the title's ink or the sort row's box
         y: view.ruled ? 0 : Theme.underTabsY(libTitle.visible ? libTitle.inkTop
             : titleRow.y + libHeading.baselineOffset - Theme.wordInk(libHeading.font.family, libHeading.font.weight, Theme.fontPx(libHeading.font)).above)
-        // on the text axis: the page's width, the first sort key's ink and the layout keys' last on it
         readonly property bool onAxis: !view.ruled && Theme.textAxis > 0
         x: view.ruled || onAxis ? 0 : Theme.inset("pageHeader", "left") + Math.round((availW - colW) / 2)
         width: view.ruled || onAxis ? view.width : colW
         height: libHeadCol.height
-        // over the content's top cells, which share its bottom rule
         z: view.ruled ? 1 : 0
-        // in the grid: the sort row's cells, from its top rule to its bottom one
         readonly property real cellH: Theme.ctl(26) + 2 * view.rule
         Column {
             id: libHeadCol
             width: parent.width
             spacing: view.ruled ? 0 : Theme.pageHeaderAir
-            // pageTitle: the page's name in a box, Play All at its end
             PageTitleBox {
                 id: libTitle
                 readonly property string themeScope: "library.pageTitle"
@@ -487,10 +453,8 @@ HostedView {
                     readonly property string themeScope: "library.playAll"
                     intent: "pageAction"
                     visible: Theme.pageTitle && Library.totalCount > 0
-                    // y, not an anchor: an anchor taken away mid-run leaves y where it last put it
                     y: view.ruled ? 0 : Math.round((parent.height - height) / 2)
                     height: view.ruled ? libTitle.cellH : implicitHeight
-                    // in the grid as wide as the layout cells under it: one rule runs down both rows
                     width: view.ruled ? libLayoutTgl.width : implicitWidth
                     radius: view.ruled ? 0 : (Theme.radii.button < 0 ? height / 2 : Theme.radii.button)
                     borderWidth: view.ruled ? view.rule : link ? 0 : primary ? (primaryEdge.length > 0 ? 1 : 0) : 1
@@ -499,17 +463,15 @@ HostedView {
                     onClicked: {
                         const p = playAllBig.mapToItem(null, 0, playAllBig.height)
                         view.contextMenu.open(p.x, p.y, [
-                            { label: "In Order", act: () => Player.playQueue(Library.playAllTracks(false), 0) },
-                            { label: "Shuffle", act: () => Player.playQueue(Library.playAllTracks(true), 0) },
+                            { label: "In Order", act: () => Player.playQueue(Library.playAllTracks(false), -1, true) },
+                            { label: "Shuffle", act: () => Player.playQueue(Library.playAllTracks(true), -1, true) },
                         ], undefined, undefined, true)
                     }
                 }
             }
-            // title row: Library · Play All; each row its tallest control
             Item {
                 visible: !Theme.pageTitle
                 width: parent.width
-                // in the grid a row between the tabs' rule and the sort row's, its words off the frame
                 height: view.ruled ? libHead.cellH - view.rule : Math.max(titleRow.height, playAllBtn.height)
                 Row {
                     id: titleRow
@@ -527,7 +489,6 @@ HostedView {
                     readonly property string themeScope: "library.playAll"
                     intent: "pageAction"
                     anchors.right: parent.right
-                    // in the grid a cell of the row, rule to rule, on the frame, over the layout cells
                     anchors.rightMargin: view.ruled ? -view.rule : libHead.onAxis ? Theme.textAxisEnd - inkR : 0
                     y: view.ruled ? 0 : Math.round((parent.height - height) / 2)
                     height: view.ruled ? parent.height + view.rule : implicitHeight
@@ -540,21 +501,18 @@ HostedView {
                     onClicked: {
                         const p = playAllBtn.mapToItem(null, 0, playAllBtn.height)
                         view.contextMenu.open(p.x, p.y, [
-                            { label: "In Order", act: () => Player.playQueue(Library.playAllTracks(false), 0) },
-                            { label: "Shuffle", act: () => Player.playQueue(Library.playAllTracks(true), 0) },
+                            { label: "In Order", act: () => Player.playQueue(Library.playAllTracks(false), -1, true) },
+                            { label: "Shuffle", act: () => Player.playQueue(Library.playAllTracks(true), -1, true) },
                         ], undefined, undefined, true)
                     }
                 }
             }
 
-            // sort bar + layout toggle; in the grid a row of cells under the title's rule
             Item {
                 width: parent.width
                 height: view.ruled ? libHead.cellH : Math.max(sortRow.height, libLayoutTgl.height)
-                // the row's own top rule where it has no title above it
                 Rectangle { visible: view.ruled && !Theme.pageTitle; width: parent.width; height: view.rule
                             color: Theme.roleColour(Theme.scoped("border", libHead)) }
-                // its bottom rule: the content's top
                 Rectangle { visible: view.ruled; x: -view.rule; y: parent.height - view.rule; width: parent.width + 2 * view.rule; height: view.rule
                             color: Theme.roleColour(Theme.scoped("border", libHead)) }
                 SegmentTrack { strip: sortRow; style: Theme.chips; separator: Theme.chipSeparator
@@ -591,16 +549,12 @@ HostedView {
                     SortBtn { id: firstSort; key: "addedAt"; name: "Date" }
                     SortBtn { key: "title"; name: "Title" }
                     SortBtn { key: "channel"; name: "Artist" }
-                    // the last runs to the layout keys' rule in the grid: no empty box between
                     SortBtn { key: "duration"; name: "Duration"; fillTo: view.ruled ? libLayoutTgl.x + view.rule - sortRow.x : -1 }
                 }
-                // word chips short of room before the layout keys give up their padding, then elide
                 WordFit {
                     id: sortFit
                     strip: sortRow
                     on: !view.ruled && (Theme.chipSeparator !== "none" || Theme.chips === "underline" || Theme.chips === "bracket")
-                    // from where the row sits unfitted (sortRow.x follows the fitted first word); set once
-                    // its inputs settle: as a binding it re-enters itself while a theme switch relays the tabs
                     function measure() {
                         room = libLayoutTgl.x - (libHead.onAxis && firstSort ? Theme.textAxis - firstSort.naturalInkL : sortRow.x) - Theme.gap(8)
                     }
@@ -627,48 +581,27 @@ HostedView {
     ListView {
         id: list
         QQC.ScrollBar.vertical: listBar
-        // Not anchors.fill + margins: while the container is 0 tall at startup that
-        // gives a negative height, and contentY stays parked negative for the session.
-        // Held to a centred column (GridUi.listMaxW); the wheel works over the margins
-        // because WheelScroll sits on the view.
         width: view.ruled ? parent.width + view.rule : GridUi.listWidth(parent.width)
         x: view.ruled ? -view.rule : GridUi.listX(parent.width)
         y: libHead.y + libHead.height + view.contentAir
         height: Math.max(0, parent.height - y - (view.ruled ? 0 : GridUi.padBottom))
         visible: view.layout !== "grid"
-        // the layout's other view holds no delegates: it would build and keep a screenful unseen
         model: view.layout !== "grid" ? Library.tracks : null
         clip: true
         spacing: Theme.gap(2) - Theme.rowLead
-        // The header sits at negative content y (originY = -headerHeight), so the top
-        // is originY, not 0. The header is bottom-anchored and the first row stays at
-        // content y 0, so header reflow moves the header's children; while the header is
-        // in view contentY follows originY by the same delta to hold the screen still.
-        // `atTop` derives from contentY because the wheel sets it directly without
-        // starting a movement.
         property bool atTop: true
         property real lastOriginY: 0
         onContentYChanged: atTop = contentY <= originY + 1
-        // ONLY here, and once per change: originY moving IS the header
-        // resizing, and applying its delta from the other signals too shifted
-        // the view by twice the amount.
         onOriginYChanged: {
             const d = originY - lastOriginY
             lastOriginY = originY
-            // the shared header resizes with the other layout's width: a hidden
-            // view at the top stays at the top
             if (!visible) { if (atTop) contentY = originY; return }
-            // A section toggle leaves its contentY behind and is applied regardless;
-            // other origin moves (art landing mid-fling) wait, since writing contentY ends
-            // the fling (GridUi.originHold).
             if (MELO_LIB_DEBUG)
                 WindowCtl.logLine("[lib] originY " + (originY - d).toFixed(1) + " -> "
                     + originY.toFixed(1) + " (d=" + d.toFixed(1) + ")"
                     + " cy=" + contentY.toFixed(1) + " atTop=" + atTop
                     + " pays=" + (contentY < 0) + " moving=" + moving + " drag=" + dragging
                     + " ch=" + contentHeight.toFixed(1) + " h=" + height.toFixed(1))
-            // the click's value when we have it, since Qt may already have
-            // clamped contentY by now
             const toggling = !isNaN(view.toggleCY)
             const base = toggling ? view.toggleCY : contentY
             view.toggleCY = NaN
@@ -691,10 +624,6 @@ HostedView {
         readonly property bool compact: view.layout === "compact"
 
         delegate: Surface {
-            // A pooled delegate keeps what the remove transition left on it: that
-            // transition fades opacity to 0, the item is pooled still at 0, and a
-            // reused item is not an added one — so the add transition never runs
-            // and the card comes back invisible, text and all.
             ListView.onReused: opacity = 1
             id: row
             required property int index
@@ -705,10 +634,8 @@ HostedView {
             readonly property string themeScope: "row"
             radius: (Theme.radii.row < 0 ? height / 2 : Theme.radii.row)
             readonly property bool sel: view.isActive(model)
-            // a download under way marks the meta line and shimmers the row
             readonly property string dlPrefix: Downloads.prefix(model.trackId)
                                                || (model.downloading ? "\u2060" : "")
-            // on the title's baseline, as a terminal list's marker
             HoverMark { on: ma.containsMouse; line: list.compact ? cTitle : rowTitle }
             role: sel ? (ma.containsMouse ? "selectedHover" : "selected")
                  : ma.containsMouse ? (ma.pressed ? "hoverPress" : "hover") : ""
@@ -721,12 +648,9 @@ HostedView {
 
             Row {
                 anchors.fill: parent
-                // The inset is the list row's padding; the compact row trims it,
-                // never past the edge.
                 anchors.topMargin: Theme.rowPad("top", list.compact)
                 anchors.bottomMargin: Theme.rowPad("bottom", list.compact)
                 anchors.leftMargin: Theme.inset("row", "left") + (list.compact ? 2 : 0)
-                // a right-aligned value needs more air than a filled block
                 anchors.rightMargin: Theme.rowInset("right", list.compact ? 8 : 0)
                 spacing: list.compact ? 8 : 10
 
@@ -738,26 +662,21 @@ HostedView {
                     anchors.verticalCenter: parent.verticalCenter
                     shimmer: false
                     Image { id: rowImg; anchors.fill: parent
-                            // see MediaTile: not fetched while the page is hidden, and
-                            // kept once it has been shown
                             property bool everShown: false
                             onVisibleChanged: if (visible) everShown = true
                             Component.onCompleted: if (visible) everShown = true
-                            source: !(visible || everShown) ? "" : GridUi.art(row.model.thumbnail, visible, parent); retainWhileLoading: GridUi.retain; smooth: !GridUi.cellPictures
+                            source: !(visible || everShown) ? "" : GridUi.art(row.model.thumbnail, visible, parent, GridUi.srcOf(row.model)); retainWhileLoading: GridUi.retain; smooth: !GridUi.cellPictures
                             fillMode: Image.PreserveAspectCrop; asynchronous: true
                             sourceSize: GridUi.cellPictures ? GridUi.decodeSize(width, height, Screen.devicePixelRatio, GridUi.rowPx) : Qt.size(GridUi.rowPx, 0)
                             opacity: status === Image.Ready || GridUi.held(status, implicitWidth) ? 1 : 0; Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } } }
                 }
                 Column {
                     visible: !list.compact
-                    // the right-hand group reserves its own width, tick
-                    // included, so the duration is never clipped
                     width: Math.max(0, parent.width - GridUi.rowThumbW(row.width)
                                        - parent.spacing - rowRight.width - 6)
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: Theme.gap(2)
                     id: rowText
-                    // title and meta on one tint's layers: one fill pass for both; else nothing
                     readonly property var blockStack: Theme.tintLayersAny
                         ? TB.shared([rowTitle.inkRole, rowMeta.inkRole], Theme.drawsInStyled) : null
                     onBlockStackChanged: TB.wear(rowText, blockStack, Theme.textBlockEffect)
@@ -773,8 +692,6 @@ HostedView {
                             blockHost: rowText
                             width: parent.width
                             visible: !rowLinks.showing
-                            // artist and album: the artist alone reads as an
-                            // empty line at a wide column
                             text: row.dlPrefix + row.model.channel
                                   + (row.model.album ? " · " + row.model.album : "")
                             ink: Theme.selInk("textDim", row.sel)
@@ -786,7 +703,6 @@ HostedView {
                             hoverSource: ma
                             step: Theme.typeOn ? "rowMeta@11" : ""; font { pixelSize: Theme.fs(11, "rowMeta"); family: Theme.fontFamily }
                         }
-                        // hovered, each artist's name opens its channel
                         ArtistLine {
                             id: rowLinks
                             width: parent.width
@@ -801,14 +717,13 @@ HostedView {
                         }
                     }
                 }
-                Row {   // added · downloaded · duration, as one group
+                Row {
                     id: rowRight
                     visible: !list.compact
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: Theme.gap(10)
                     InkText {
                         anchors.verticalCenter: parent.verticalCenter
-                        // only once the row is wide enough to have room for it
                         visible: row.width >= 760 && text.length > 0
                         text: view.fmtAdded(row.model.addedAt)
                         ink: Theme.selInk("textSoft", row.sel)
@@ -824,7 +739,6 @@ HostedView {
                     }
                 }
 
-                // compact: title flexes, meta shrinks first (title >=80px)
                 ScrollText {
                     id: cTitle
                     visible: list.compact
@@ -835,7 +749,6 @@ HostedView {
                     hoverSource: ma
                     step: Theme.typeOn ? "rowTitle@13" : ""; font { pixelSize: Theme.fs(13, "rowTitle"); weight: Theme.rowWeight(row.sel, Theme.weightMedium, "rowTitle@13"); family: Theme.fontFamily }
                 }
-                // on the title's baseline
                 ScrollText {
                     id: cMeta
                     visible: list.compact
@@ -873,7 +786,6 @@ HostedView {
             }
         }
     }
-    // in the grid: the scrollbar's column ruled off from the rows
     Rectangle {
         visible: view.ruled
         x: parent.width - Theme.mainScrollGutter - view.rule
@@ -885,65 +797,36 @@ HostedView {
                  readonly property string themeScope: "library.listScrollbar"
                  readonly property string themeLabel: "Library scrollbar" }
 
-    // ---------- tracks: grid ----------
     GridView {
         id: grid
 
         QQC.ScrollBar.vertical: gridBar
-        // same reason as the list above: never a negative height
         y: libHead.y + libHead.height + view.contentAir
         height: Math.max(0, parent.height - y - (view.ruled ? 0 : GridUi.padBottom))
-        // LEFT-PINNED, not centred: the grid's total width moves in jumps of
-        // `cols` px while resizing, and centring made the whole grid shimmy
-        // ±cols/2 px on every step (the resize wobble). The remainder is
-        // < cols px (≤ ~8px) of right-edge slack — invisible.
         x: view.ruled ? -view.rule : GridUi.padLeft
         readonly property int cols: view.gridCols
         cellWidth: view.gridCellW
         readonly property int slack: GridUi.slackOf(view.gridAvailW, cols, cellWidth)
-        // scaled fixed-design text block — see HomeView's recGrid
         cellHeight: GridUi.cellHFor(cellWidth)
-        // full available width, not cols * cellWidth: the shared header takes
-        // its width from this, and an exact-fit grid made the title row and
-        // its buttons jump on every layout switch. The columns span it
-        // exactly — the delegate hands the floor's leftover out per column.
         width: view.gridAvailW + Theme.mainScrollGutter
         visible: view.layout === "grid"
         model: view.layout === "grid" ? Library.tracks : null
         clip: true
         reuseItems: true
-        // 400, not 2000: a big buffer builds far-off delegates that each decode a
-        // thumbnail, thrashing Qt's pixmap cache. Decode fell from 34% of cycles to 5%.
         cacheBuffer: 400
-        // The header sits at negative content y (originY = -headerHeight), so the top
-        // is originY, not 0. The header is bottom-anchored and the first row stays at
-        // content y 0, so header reflow moves the header's children; while the header is
-        // in view contentY follows originY by the same delta to hold the screen still.
-        // `atTop` derives from contentY because the wheel sets it directly without
-        // starting a movement.
         property bool atTop: true
         property real lastOriginY: 0
         onContentYChanged: atTop = contentY <= originY + 1
-        // ONLY here, and once per change: originY moving IS the header
-        // resizing, and applying its delta from the other signals too shifted
-        // the view by twice the amount.
         onOriginYChanged: {
             const d = originY - lastOriginY
             lastOriginY = originY
-            // the shared header resizes with the other layout's width: a hidden
-            // view at the top stays at the top
             if (!visible) { if (atTop) contentY = originY; return }
-            // A section toggle leaves its contentY behind and is applied regardless;
-            // other origin moves (art landing mid-fling) wait, since writing contentY ends
-            // the fling (GridUi.originHold).
             if (MELO_LIB_DEBUG)
                 WindowCtl.logLine("[lib] originY " + (originY - d).toFixed(1) + " -> "
                     + originY.toFixed(1) + " (d=" + d.toFixed(1) + ")"
                     + " cy=" + contentY.toFixed(1) + " atTop=" + atTop
                     + " pays=" + (contentY < 0) + " moving=" + moving + " drag=" + dragging
                     + " ch=" + contentHeight.toFixed(1) + " h=" + height.toFixed(1))
-            // the click's value when we have it, since Qt may already have
-            // clamped contentY by now
             const toggling = !isNaN(view.toggleCY)
             const base = toggling ? view.toggleCY : contentY
             view.toggleCY = NaN
@@ -961,10 +844,6 @@ HostedView {
         header: libHeader
 
         delegate: Item {
-            // A pooled delegate keeps what the remove transition left on it: that
-            // transition fades opacity to 0, the item is pooled still at 0, and a
-            // reused item is not an added one — so the add transition never runs
-            // and the card comes back invisible, text and all. Its shadow hides itself while pooled.
             GridView.onReused: opacity = 1
             id: cell
             required property int index
@@ -980,13 +859,11 @@ HostedView {
                 anchors.fill: parent
                 anchors.leftMargin: Theme.cardPadL; anchors.rightMargin: Theme.cardPadR
                 anchors.bottomMargin: Theme.cardPadB
-                // The floor's leftover pixels, one per column in the gap (GridUi.slackX). A
-                // Translate, not margins: margins relaid the tile every drag step (120 frames over
-                // 33ms became 440); a transform only changes the node's matrix.
                 transform: Translate { x: cell.slackX }
                 title_: cell.model.title
                 meta_: cell.model.channel
                 art: cell.model.thumbnail || ""
+                artSource: GridUi.srcOf(cell.model)
                 duration: cell.model.duration || 0
                 tipTitle: true
                 onHoveredChanged: {
@@ -1002,13 +879,11 @@ HostedView {
                  readonly property string themeScope: "library.gridScrollbar"
                  readonly property string themeLabel: "Library grid scrollbar" }
 
-    // An empty library and an empty search are different pages: this counts
-    // what the filter left, so a search matching nothing shows a message
-    // rather than a blank page.
     EmptyNote {
         readonly property string themeScope: "library.noResults"
         readonly property string themeLabel: "No results"
         area: centred ? view : view.scroller
+        floor: view.scroller.y
         visible: Library.totalCount > 0
                  && Library.tracks.count === 0
                  && plCards.count === 0
@@ -1024,6 +899,7 @@ HostedView {
         readonly property string themeScope: "library.empty"
         readonly property string themeLabel: "Library is empty"
         area: centred ? view : view.scroller
+        floor: view.scroller.y
         visible: Library.totalCount === 0 && plCards.count === 0
         spacing: Theme.gap(6)
         text: "Library is empty"
@@ -1038,9 +914,6 @@ HostedView {
         }
     }
 
-    // ONE handler, on the view rather than inside a list: a handler that
-    // fills a column-width list only takes the wheel while the pointer is
-    // over the rows, and the margin beside them is most of a wide window.
     WheelScroll { parent: view; target: view.layout === "grid" ? grid : list }
 
 }

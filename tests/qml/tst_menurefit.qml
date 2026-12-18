@@ -3,13 +3,10 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// A menu whose rows grow while it is open (an account answering) widens and is
-// placed again by the opening's rule, so on X11 it stays inside the work area.
 Item {
     id: root
     width: 600; height: 400
 
-    // an 800x600 work area
     QtObject {
         id: ctl
         function availableGeometry(w) { return Qt.rect(0, 0, 800, 600) }
@@ -27,7 +24,6 @@ Item {
             if (Qt.platform.pluginName === "wayland") skip("the compositor places popups")
             const win = root.Window.window
             const short = [{ label: "Firefox", act: () => {} }, { label: "Default", act: () => {} }]
-            // asked for near the right edge, as the title bar's account menu is
             drop.openAt(win, 760 - win.x, 40 - win.y, short, null)
             wait(50)
             verify(drop.x + drop.width <= 800, "fits when opened")

@@ -4,17 +4,14 @@
 #include <cstdio>
 
 #ifdef USE_PROJECTM4
-// ---------------------------------------------------------------- projectM 4 (C API)
 #include <projectM-4/projectM.h>
 #include <projectM-4/playlist.h>
 
 #include <atomic>
 
 #ifdef _WIN32
-// projectM calls GL through GLEW's pointers, which stay null until glewInit
 #include <GL/glew.h>
 
-// glewInit with the context current; false, logged, when an entry point projectM calls is missing
 static bool loadGlForProjectM() {
     glewExperimental = GL_TRUE;
     const GLenum rc = glewInit();
@@ -23,7 +20,6 @@ static bool loadGlForProjectM() {
                      reinterpret_cast<const char*>(glewGetErrorString(rc)));
         return false;
     }
-    // every GL 1.2+ function projectM 4.1 calls
 #define MELO_GL(f) { #f, reinterpret_cast<const void*>(f) }
     const struct { const char* name; const void* fn; } need[] = {
         MELO_GL(glActiveTexture), MELO_GL(glAttachShader), MELO_GL(glBindBuffer),
@@ -61,7 +57,7 @@ static bool loadGlForProjectM() {
 struct ProjectMWrapper::Impl {
     projectm_handle pm = nullptr;
     projectm_playlist_handle pl = nullptr;
-    std::atomic<int> lastSwitched{-1};   // playlist index from the switch callback
+    std::atomic<int> lastSwitched{-1};
 };
 
 static void onPresetFailed(const char* file, const char* message, void*) {
@@ -74,21 +70,17 @@ static void onPresetFailed(const char* file, const char* message, void*) {
         std::fprintf(stderr, "[pm4] preset failures continue — silencing the rest. If every "
                              "preset fails, the visualiser draws nothing at all.\n");
 }
-// user_data = &Impl::lastSwitched (Impl itself is class-private)
-void onPresetSwitched(bool /*is_hard_cut*/, unsigned int index, void* user) {
+void onPresetSwitched(bool , unsigned int index, void* user) {
     static_cast<std::atomic<int>*>(user)->store((int)index);
 }
 
 ProjectMWrapper::ProjectMWrapper(int fbWidth, int fbHeight,
-                                 const std::string& presetDir, const std::string& /*dataDir*/)
+                                 const std::string& presetDir, const std::string& )
     : impl_(new Impl) {
-    // projectm_create() returns NULL when the GL is insufficient, and any call
-    // on it would segfault the render thread. This is the second half of
-    // main.cpp's OpenGL 3.3 probe, for cases the probe cannot see.
 #ifdef _WIN32
     if (!loadGlForProjectM()) return;
 #endif
-    impl_->pm = projectm_create();   // requires current GL context
+    impl_->pm = projectm_create();
     if (!impl_->pm) {
         std::fprintf(stderr, "[pm4] projectm_create() failed — this GL context is not sufficient; "
                              "the visualizer will not render\n");
@@ -102,21 +94,15 @@ ProjectMWrapper::ProjectMWrapper(int fbWidth, int fbHeight,
     projectm_set_beat_sensitivity(impl_->pm, 1.0f);
     projectm_set_aspect_correction(impl_->pm, true);
 
-    // Log failed presets: a preset whose shaders do not compile is skipped
-    // silently and the frame stays black, so a build where every preset fails
-    // looks healthy. Capped, since a failing pack logs thousands of lines.
     projectm_set_preset_switch_failed_event_callback(impl_->pm, &onPresetFailed, nullptr);
 
     impl_->pl = projectm_playlist_create(impl_->pm);
-    // And again, through the playlist. projectm_playlist_create() installs its
-    // own handler over the one registered above — upstream documents this in
-    // playlist_callbacks.h, and says to register it after the playlist exists.
     projectm_playlist_set_preset_switch_failed_event_callback(impl_->pl, &onPresetFailed, nullptr);
     projectm_playlist_set_shuffle(impl_->pl, true);
     projectm_playlist_set_preset_switched_event_callback(impl_->pl, &onPresetSwitched,
                                                          &impl_->lastSwitched);
     const uint32_t added = projectm_playlist_add_path(impl_->pl, presetDir.c_str(),
-                                                      /*recurse*/ true, /*allowDuplicates*/ false);
+                                                      true, false);
     std::fprintf(stderr, "[pm4] v4 engine, presets added: %u\n", added);
     if (added > 0) projectm_playlist_play_next(impl_->pl, true);
 }
@@ -168,7 +154,6 @@ std::vector<std::string> ProjectMWrapper::presetPaths() const {
 
 void ProjectMWrapper::feedPcm(const float* interleaved, std::size_t floatCount) {
     if (!impl_->pm) return;
-    // v4: count = samples PER CHANNEL (frames), unlike v3's total-float count.
     projectm_pcm_add_float(impl_->pm, interleaved,
                            (unsigned int)(floatCount / 2), PROJECTM_STEREO);
 }
@@ -202,7 +187,6 @@ void ProjectMWrapper::setPresetLocked(bool locked) {
 }
 
 #else
-// ---------------------------------------------------------------- projectM 3.x (C++ API)
 #include <libprojectM/projectM.hpp>
 
 struct ProjectMWrapper::Impl {
@@ -228,7 +212,7 @@ ProjectMWrapper::ProjectMWrapper(int fbWidth, int fbHeight,
     s.shuffleEnabled = true;
     s.softCutRatingsEnabled = false;
 
-    impl_->pm = new projectM(s);   // requires current GL context
+    impl_->pm = new projectM(s);
     std::fprintf(stderr, "[pm3] v3 engine, playlist: %u\n", impl_->pm->getPlaylistSize());
     if (impl_->pm->getPlaylistSize() > 0)
         impl_->pm->selectPreset(static_cast<unsigned int>(std::rand()) % impl_->pm->getPlaylistSize(), true);
@@ -269,7 +253,6 @@ void ProjectMWrapper::playPresetAt(int index) {
 }
 
 std::vector<std::string> ProjectMWrapper::presetPaths() const {
-    // v3 legacy backend: no bulk item API wired — search UI stays empty
     return {};
 }
 
@@ -279,7 +262,6 @@ int ProjectMWrapper::lastSwitchedPreset() const {
 }
 
 void ProjectMWrapper::feedPcm(const float* interleaved, std::size_t floatCount) {
-    // v3: 'samples' = TOTAL interleaved floats (2x frames).
     impl_->pm->pcm()->addPCMfloat_2ch(interleaved, static_cast<int>(floatCount));
 }
 
@@ -287,8 +269,6 @@ bool ProjectMWrapper::ok() const { return impl_ && impl_->pm; }
 int ProjectMWrapper::playlistSize() const {
     return static_cast<int>(impl_->pm->getPlaylistSize());
 }
-// v3 API differs: preset duration is a no-op on the legacy backend (v4 is
-// the built path).
 void ProjectMWrapper::setBeatSensitivity(float s) { impl_->pm->setBeatSensitivity(s); }
 void ProjectMWrapper::setPresetDuration(double) {}
 void ProjectMWrapper::setShuffle(bool on) { impl_->pm->setShuffleEnabled(on); }

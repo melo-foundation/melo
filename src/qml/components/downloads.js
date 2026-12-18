@@ -1,17 +1,12 @@
 .pragma library
 .import "attach.js" as Attach
 
-// Every download's state, for every place a track shows. `st` is
-// { active: { id: { kind, state, progress } }, audio: { id: true }, video: { id: true } }:
-// what is under way, and what is downloaded. Functions return a new state.
-
 function empty() { return { active: {}, audio: {}, video: {} } }
 
 function copy(st) {
     return { active: Object.assign({}, st.active), audio: Object.assign({}, st.audio), video: Object.assign({}, st.video) }
 }
 
-// one download/state notification: queued, active, done or failed
 function withState(st, s) {
     const out = copy(st)
     if (!s || !s.videoId) return out
@@ -27,7 +22,6 @@ function withState(st, s) {
     return out
 }
 
-// library/downloads: everything at once
 function withSnapshot(snap) {
     const out = empty()
     for (const s of (snap && snap.active) || []) out.active[s.videoId] = { kind: s.kind, state: s.state, progress: Number(s.progress) || 0 }
@@ -36,9 +30,19 @@ function withSnapshot(snap) {
     return out
 }
 
-// "" | "active" | "video" | "audio": a download under way wins, then the most downloaded
+function wanted(t) {
+    return !!(t && t.id) && !t.downloaded && !String(t.id).startsWith("local-")
+}
+
+function downloadable(t, downloadsFrom, streams) {
+    if (!wanted(t)) return false
+    const s = t.source ? String(t.source) : ""
+    if (!s || s === "youtube" || downloadsFrom(s)) return true
+    for (const c of (streams ? streams(t.id) : null) || []) if (downloadsFrom(String(c))) return true
+    return false
+}
+
 function mark(st, id) {
-    // an imported file is the library's own, not a download
     if (!id || String(id).startsWith("local-")) return ""
     if (st.active[id]) return "active"
     if (st.video[id]) return "video"
@@ -46,8 +50,6 @@ function mark(st, id) {
     return ""
 }
 
-// A downloaded track's delete entries, audio then video, in its menu: [{ label, act }]. None
-// while a download of it runs. `del(kind, id)` deletes the file and keeps the track.
 function deleteEntries(st, id, del) {
     if (!id || String(id).startsWith("local-") || st.active[id]) return []
     const out = []
@@ -56,24 +58,35 @@ function deleteEntries(st, id, del) {
     return out
 }
 
-// A download under way is no words at all: the item shimmers (DownloadShimmer). The
-// line only carries this invisible mark (U+2060, zero width), so the shimmer can follow it.
 const ACTIVE = "\u2060"
 
-// the start of a track's meta line, wherever it shows: the mark while it downloads, else nothing
-function prefix(st, id) { return mark(st, id) === "active" ? ACTIVE : "" }
+function prefix(st, id, checking) { return mark(st, id) === "active" || (!!checking && !!id && checking[id] === true) ? ACTIVE : "" }
 
-// `host`, the card or row whose line is `text`, shimmers while its download runs; the
-// overlay is built then and gone after, so an item with none pays nothing.
+function withoutRemoved(checking, d) {
+    const gone = d && d.tracks && d.tracks.remove
+    if (!gone || !gone.some((id) => checking[id] === true)) return checking
+    const out = Object.assign({}, checking)
+    for (const id of gone) delete out[id]
+    return out
+}
+
+function withChecking(checking, n) {
+    if (!n || !n.ids || !n.ids.length) return checking
+    const out = Object.assign({}, checking)
+    for (const id of n.ids) {
+        if (n.on === true) out[id] = true
+        else delete out[id]
+    }
+    return out
+}
+
 function pulse(host, text) {
     if (!host) return
     Attach.sync(host, String(text || "").charAt(0) === ACTIVE, "DownloadShimmer.qml", "dlShimmer")
 }
 
-// the corner radius of the card or row a shimmer covers; a plain Item has none
 function cornerOf(item) { return item && item.radius ? item.radius : 0 }
 
-// a library delta that changes what is downloaded, against st: by library.ts downloadsNow's rules
 function deltaTouches(st, d) {
     const t = d && d.tracks
     if (!t) return true
@@ -86,4 +99,10 @@ function deltaTouches(st, d) {
         if (!!video[x.id] !== !!(x.videoFile && yt)) return true
     }
     return false
+}
+
+var ADD_CHOICES = [{ value: "both", label: "Both" }, { value: "add", label: "Add only" }, { value: "download", label: "Add + download" }]
+function addChoice(v) {
+    if (v === "add" || v === "library" || v === "playlist") return "add"
+    return v === "download" ? "download" : "both"
 }

@@ -50,10 +50,8 @@ QImage shifted(const QImage& source, const Recipe& s) {
     QImage img = source.convertToFormat(QImage::Format_ARGB32);
     if (s.none() || img.isNull()) return img;
     const int h = img.height(), w = img.width();
-    // detached once here: scanLine() from several threads would each detach
     uchar* const base = img.bits();
     const qsizetype bpl = img.bytesPerLine();
-    // one colour is worked out once per band; a 1024px picture is 4 bands
     const int bands = std::clamp(int(qint64(w) * h / (256 * 1024)), 1, std::max(1, int(std::thread::hardware_concurrency()) / 2));
     const auto run = [&](int y0, int y1) {
         QHash<QRgb, QRgb> seen;
@@ -113,7 +111,6 @@ QString bakedUrl(const QString& root, const QString& src, const Recipe& s) {
     return src;
 }
 
-// an SVG keeps its curves and an animation its frames: both are drawn as they are
 static bool stays(const QString& path) {
     const QString suf = QFileInfo(path).suffix().toLower();
     if (suf == QLatin1String("svg") || suf == QLatin1String("svgz")) return true;
@@ -138,7 +135,6 @@ bool bake(const QString& root, const QString& src, const Recipe& s) {
         r.setAutoTransform(true);
         const QImage img = r.read();
         if (img.isNull()) continue;
-        // compression 1 of 9: a bake waits on the write, not on the size
         if (!shifted(img, s).save(part + QLatin1Char('/') + to, "PNG", 90)) { QDir(part).removeRecursively(); return false; }
     }
     if (!QDir().rename(part, dir)) QDir(part).removeRecursively();
@@ -174,7 +170,7 @@ static void touch(const QString& root, const QString& src, const Recipe& s) {
     if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) f.close();
 }
 
-}   // namespace PictureBake
+}
 
 PictureBaker::PictureBaker(QString root, QObject* parent) : QObject(parent), root_(std::move(root)) {
     pool_.setMaxThreadCount(1);

@@ -4,9 +4,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// The open search filters: as much air above their controls as below, and
-// the band ends the header's bottom inset under them.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -import tests/qml/stubs -input tests/qml/tst_filterrow.qml
 Item {
     width: 200; height: 100
 
@@ -38,14 +35,12 @@ Item {
             for (const c of it.children) faces(c, out)
             return out
         }
-        // [field bottom, controls top, controls bottom, band bottom], in the band
         function measure() {
             main.showFilters = true
             const band = find(main.contentItem, it => it.themeElement === "header" && it.themeScope === "header")
             verify(band !== null)
             const row = find(band, isRow)
             verify(row !== null)
-            // the band's open animation ends at openH, then the row lays out
             tryVerify(() => band.height === band.openH, 5000)
             verify(waitForPolish(main, 5000))
             const field = find(band, it => it.themeScope === "search.field")
@@ -65,12 +60,10 @@ Item {
         }
 
         function test_default_insets() { check(measure()) }
-        // Hi-Fi's: more above the field than below it
         function test_uneven_insets() {
             Theme.ts.insets = { header: { left: 10, top: 8, right: 10, bottom: 4 } }; Theme.tsChanged(); wait(20)
             check(measure())
         }
-        // closing, the band slides up over the row: it is not taken away first
         function test_row_stays_while_closing() {
             measure()
             const row = find(main.contentItem, isRow)
@@ -78,7 +71,31 @@ Item {
             verify(row.visible)
             tryCompare(row, "visible", false, 2000)
         }
-        // a select's label sits on its centre line, at Hi-Fi's taller buttons too
+        function test_youtube_filters_and_choices() {
+            measure()
+            const row = find(main.contentItem, isRow)
+            for (const k of ["sort", "type", "uploadDate", "duration"])
+                verify(find(row, it => it.objectName === "searchFilter_" + k) !== null, k)
+            main.chooseFilter("duration", "short")
+            compare(main.buildFilters(), { duration: "short" })
+            verify(main.hasFilters)
+            main.chooseFilter("type", "playlist")
+            compare(main.buildFilters(), { type: "playlist" })
+            verify(!find(row, it => it.objectName === "searchFilter_duration").enabled)
+            main.clearFilters()
+            compare(main.buildFilters(), {})
+            verify(!main.hasFilters)
+        }
+        function test_selects_sit_in_the_row() {
+            measure()
+            const row = find(main.contentItem, isRow)
+            const sel = find(row, it => it.objectName === "searchFilter_sort")
+            compare(sel.height, find(main.contentItem, it => it.objectName === "viewTabs").tabH)
+            const g = findChild(sel, "caretGlyph")
+            verify(g.visible)
+            const mid = g.mapToItem(sel, 0, g.height / 2).y
+            verify(Math.abs(mid - sel.height / 2) <= 1, "caret " + mid + " box " + sel.height / 2)
+        }
         function test_labels_centred() {
             Theme.ts.buttonHeight = 24; Theme.tsChanged(); wait(20)
             measure()

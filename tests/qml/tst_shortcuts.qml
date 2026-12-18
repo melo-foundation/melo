@@ -130,21 +130,17 @@ Item {
             compare(SC.merged(saved).shuffle, "KeyS")
             compare(SC.merged(saved).refresh, "KeyR")
             compare(SC.toQt(SC.merged(saved).shuffle), "S")
-            // the row's Reset puts back the default, which is no key
             saved = SC.rebind(saved, SC.merged(saved), "shuffle", SC.DEFAULTS.shuffle)
             compare(SC.merged(saved).shuffle, "")
             compare(saved.shuffle, SC.NONE)
-            // Reset all stores merged(null)
             const all = SC.merged(SC.merged(null))
             for (const a of barActions) compare(all[a], "", a)
-            // taking a default key empties its old holder
             const t = SC.merged(SC.rebind({}, SC.merged(null), "like", "KeyL"))
             compare(t.like, "KeyL")
             compare(t.addToLibrary, "")
         }
 
         function test_record_shifted_keys() {
-            // Shift+key reports the SHIFTED symbol; recorder must normalize
             compare(SC.fromKeyEvent({ key: Qt.Key_Delete, modifiers: Qt.ShiftModifier }),
                     "shift+Delete")
             compare(SC.fromKeyEvent({ key: Qt.Key_L,
@@ -152,14 +148,12 @@ Item {
                     "ctrl+shift+KeyL")
             compare(SC.fromKeyEvent({ key: Qt.Key_Exclam, modifiers: Qt.ShiftModifier }),
                     "shift+Digit1")
-            // some deliveries omit the modifier when the symbol encodes it
             compare(SC.fromKeyEvent({ key: Qt.Key_Exclam, modifiers: 0 }),
                     "shift+Digit1")
             compare(SC.fromKeyEvent({ key: Qt.Key_BraceRight, modifiers: Qt.ShiftModifier }),
                     "shift+BracketRight")
             compare(SC.fromKeyEvent({ key: Qt.Key_N, modifiers: 0 }), "KeyN")
             compare(SC.fromKeyEvent({ key: Qt.Key_Escape, modifiers: 0 }), null)
-            // bare modifier press records nothing
             compare(SC.fromKeyEvent({ key: Qt.Key_Shift, modifiers: Qt.ShiftModifier }), null)
         }
 

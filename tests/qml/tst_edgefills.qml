@@ -3,11 +3,8 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// Run with a real shader backend, as tst_styledfills.qml describes. These
-// assertions distinguish a real shape field from a bounding-box decoration.
 Rectangle {
     id: scene
-    // 160 tall for the fills and probes; the slant probe sits below that
     width: 360; height: 290
     color: "#101820"
     property bool hole: true
@@ -45,8 +42,6 @@ Rectangle {
         kind: "bevel"; colourA: "#3873a8"
         params: ({ speed: 0, scale: 1, angle: 0, colours: [] })
     }
-    // A slanted anti-aliased edge drawn four times finer than its field: the true inner
-    // distance is closed form, (x - 171) cos 20 + (y + 300) sin 20 from each pixel centre.
     Item {
         width: 0; height: 0; clip: true
         Item {
@@ -59,8 +54,6 @@ Rectangle {
     }
     EdgeField { id: slantProbe; y: 165; width: 160; height: 120; mask: slantMask }
 
-    // A visible copy lets the test read the encoded field without sampling
-    // either the material's colour or a clipped-offscreen item's parent.
     EdgeField { id: probe; x: 180; width: 160; height: 120; mask: scene.usedMask }
 
     TestCase {
@@ -83,7 +76,6 @@ Rectangle {
             Theme.clock = 0
         }
         function cleanupTestCase() { Theme.held = false }
-        // the picture once two grabs an event turn apart agree
         function settled(item) {
             wait(0)
             let last = grabImage(item)
@@ -97,7 +89,6 @@ Rectangle {
         }
         function field() { return settled(probe) }
         function picture() { return settled(scene) }
-        // under the running clock no two grabs agree
         function live() { wait(40); return grabImage(scene) }
         function distance(image, x, y) { return (image.red(x, y) / 255 + image.green(x, y) / 65025) * 32 }
         function delta(a, b, x, y) {
@@ -112,8 +103,6 @@ Rectangle {
             fuzzyCompare(distance(ring, 65, 45), Math.sqrt(18) - 0.5, 0.1, "Euclidean distance round a concave corner")
             fuzzyCompare(distance(ring, 80, 60), 0, 0.01, "empty hole")
             fuzzyCompare(distance(ring, 8, 8), 0, 0.01, "outside the mask")
-            // Same Item, same bounds: only its coverage changed. The cached
-            // passes must refresh, including the pass downstream of the first.
             scene.hole = false
             const solid = field()
             fuzzyCompare(distance(solid, 80, 40), 28.5, 0.1)
@@ -122,20 +111,17 @@ Rectangle {
             const moved = field()
             fuzzyCompare(distance(moved, 80, 60), 17.5, 0.1, "moving the hole moves the field")
         }
-        // A mask finer than its field is read as each texel's area.
         function test_a_finer_mask_gives_its_edge_to_the_sub_pixel() {
             const im = settled(slantProbe)
             const a = 20 * Math.PI / 180
             let n = 0, sum = 0
             for (let y = 10; y < 110; ++y) for (let x = 10; x < 150; ++x) {
                 const t = (x + 0.5 - 171) * Math.cos(a) + (y + 0.5 + 300) * Math.sin(a)
-                // only where the slant, not the item's own border, is the nearest edge
                 if (t < 1 || t > 20 || t > Math.min(y + 0.5, 119.5 - y, 159.5 - x) - 1) continue
                 const e = distance(im, x, y) - t
                 n++; sum += e * e
             }
             verify(n > 500, "enough of the edge in view: " + n)
-            // a filtered read of the mask scores 0.154
             const rms = Math.sqrt(sum / n)
             verify(rms < 0.12, "the field places a slanted edge to a tenth of a pixel: " + rms.toFixed(3))
         }
@@ -146,7 +132,6 @@ Rectangle {
             fuzzyCompare(distance(rounded, 2, 2), 0, 0.01)
             const expected = 40 - Math.sqrt(25.5 * 25.5 * 2)
             fuzzyCompare(distance(rounded, 14, 14), expected, 1, "distance to the circular corner, not to x/y=0")
-            // Shape changes without changing the radius item's identity.
             roundedMask.radius = 0
             const square = field()
             fuzzyCompare(distance(square, 14, 14), 14.5, 0.1)
@@ -171,7 +156,6 @@ Rectangle {
             compare(ring.pixel(80, 60), scene.color, "the effect never fills a hole")
             compare(ring.pixel(8, 8), scene.color, "nothing leaks outside the shape")
             const cached = field()
-            // Opacity changes paint, never the encoded geometry.
             fill.opacity = 0.5
             const half = picture()
             fuzzyCompare(half.red(66, 60), (ring.red(66, 60) + 16) / 2, 1)
@@ -240,9 +224,6 @@ Rectangle {
             return ["contour", "rim", "trace", "tidal", "toon", "doodle"].map(kind => ({ tag: kind, kind: kind }))
         }
         function test_live_clock(data) {
-            // Snapshots at hand-assigned times prove shader maths, not that
-            // a selected style actually animates. Exercise the real driver
-            // using a palette entry with the default (nonzero) speed.
             const previous = Theme.p.text
             try {
                 fill.kind = data.kind
@@ -273,8 +254,6 @@ Rectangle {
             tryVerify(() => fill.edgePart === null)
             fill.kind = "bevel"; fill.mask = null
             tryVerify(() => fill.edgePart === null)
-            // An analytic rectangle and a full rectangular mask agree away
-            // from subpixel coverage. Both include all four texture bounds.
             const analytic = picture()
             roundedMask.radius = 0
             fill.mask = roundedMask
@@ -284,10 +263,6 @@ Rectangle {
             roundedMask.radius = 40
             fill.mask = Qt.binding(() => scene.usedMask)
         }
-        // The field keeps its texture while the size moves: re-running two
-        // nested passes each drag step is a quarter of a billion fetches on a
-        // page-sized item. It stretches until it re-runs, 100ms after the last
-        // change.
         function test_the_field_freezes_while_the_size_moves() {
             scene.usedMask = roundedMask
             const at160 = field()
@@ -305,10 +280,6 @@ Rectangle {
             tryVerify(() => !probe.settling, 1000)
         }
 
-        // A half-resolution field reports the same distances: both uniforms are
-        // in target texels, so decoding with the full-resolution reach gives
-        // logical pixels, within the half-texel bias (a whole logical pixel
-        // here).
         function test_a_coarse_field_reports_the_same_distances() {
             scene.usedMask = roundedMask
             const fine = field()
@@ -320,20 +291,12 @@ Rectangle {
             verify(!fine.equals(coarse), "and it really is a different texture")
         }
 
-        // A gradient's bands are straight, so points equally far along its axis
-        // match whatever their offset across it; a dome's bands curve round the
-        // shape, so the same two points differ.
         function test_a_dome_bends_its_bands_round_the_shape() {
-            // A 120px circle. The mask is stretched onto the fill's rect, so
-            // both have to be square for the shape to be round.
             scene.usedMask = roundedMask
             roundedMask.width = 120; roundedMask.height = 120; roundedMask.radius = 60
             fill.width = 120; fill.height = 120
-            // Two points the SAME distance along the 45 axis and different
-            // distances across it — so a gradient, whose bands are straight
-            // lines perpendicular to its axis, must give them one colour.
-            const ax = 81, ay = 81            // 30px out along the axis
-            const bx = 110, by = 53           // same, then 40px across it
+            const ax = 81, ay = 81
+            const bx = 110, by = 53
             fill.kind = "gradient"
             fill.params = ({ speed: 0, scale: 1, angle: 45, colours: ["#101010"], fit: 1 })
             const flat = picture()
@@ -344,9 +307,6 @@ Rectangle {
                              depth: 1, light: 0.5, bias: 0, spread: 1,
                              spec: 0, gloss: 16, bounce: 0, reach: 0 })
             const lit = picture()
-            // ...and a dome must not: the two face the light by different
-            // amounts, because how far the surface is turned is what it
-            // walks its ramp by.
             verify(Math.abs(lit.red(ax, ay) - lit.red(bx, by)) > 12,
                    "a dome's bands bend round the shape instead")
             roundedMask.width = 160; roundedMask.height = 120; roundedMask.radius = 40
@@ -354,8 +314,6 @@ Rectangle {
         }
 
         function test_initial_geometry_does_not_wait_for_the_slow_tick() {
-            // A fill constructed before it has a window must already have
-            // its real size, or its normal samples are a whole texture apart.
             const component = Qt.createComponent("../../src/qml/components/StyledFill.qml")
             compare(component.status, Component.Ready)
             const unattached = component.createObject(null, { width: 91, height: 27, kind: "bevel" })

@@ -1,12 +1,3 @@
-// The theme's media filter in a picture's own shader: up to four of stackblend.frag's
-// filters, in order, each mixed in by its opacity. The includer declares
-// vec3 mfSource(vec2 uv), the unfiltered colour at a texture coordinate, the sampler mfNoise
-// (BlueNoise64.h's tile, 64 x 64, one channel) and the block members mfKind, mfOpacity (one
-// layer a component), mfSize (the frame's pixels in xy), mfP2[4], mfP3[4], mfP4[4], mfP5[4], mfP6[4] (options past eight), mfPal[16] (chosen
-// colours: OKLab in xyz, rgb packed in w as r 65536 + g 256 + b), mfPalAt and mfPalN (each
-// layer's first chosen colour and how many). Cells (pixelate, dither), scanlines and the
-// noise count the frame's pixels. Error diffusion is sequential: here it is blue noise.
-
 float mfLum(vec3 c) { return dot(c, vec3(0.3, 0.59, 0.11)); }
 vec3 mfHue(vec3 c, float a) {
     const vec3 k = vec3(0.57735);
@@ -53,8 +44,6 @@ vec3 mfUnpack(float w) {
     float r = floor(w / 65536.0), g = floor((w - r * 65536.0) / 256.0);
     return vec3(r, g, w - r * 65536.0 - g * 256.0) / 255.0;
 }
-// the nearest of a layer's chosen colours and the second nearest; `match` measures nearness:
-// 0 OKLab lightness alone, 1 OKLab, 2 sRGB, 3 OKLab with hue counted twice
 void mfNearest2m(vec3 c, float at, float n, float match, out vec3 first, out vec3 second) {
     vec3 cc = clamp(c, 0.0, 1.0);
     vec3 lab = mfOklab(cc);
@@ -74,15 +63,12 @@ void mfNearest2m(vec3 c, float at, float n, float match, out vec3 first, out vec
     second = w2 < 0.0 ? first : mfUnpack(w2);
 }
 void mfNearest2(vec3 c, float at, float n, out vec3 first, out vec3 second) { mfNearest2m(c, at, n, 1.0, first, second); }
-// a palette layer: the nearest of its colours by OKLab distance, an ordered offset first
 vec3 mfPalette(vec3 c, vec4 p2, float at, float n, vec2 px) {
     if (p2.y > 0.5) c += (mfBayer8(floor(px / max(1.0, floor(p2.z + 0.5)))) - 0.5) / (max(p2.x, 2.0) - 1.0);
     vec3 a, b;
     mfNearest2(c, at, n, a, b);
     return a;
 }
-// Posterize's styles: 0 bands of OKLab lightness, the colour kept; 1 bands of lightness,
-// chroma and hue; 2 the bands' edges broken with blue noise; 3 the nearest chosen colour
 vec3 mfPosterize(vec3 c, vec4 p2, float at, float n, vec2 px) {
     if (p2.y > 2.5) { vec3 a, b; mfNearest2(c, at, n, a, b); return a; }
     float k = max(p2.x, 2.0);
@@ -96,16 +82,10 @@ vec3 mfPosterize(vec3 c, vec4 p2, float at, float n, vec2 px) {
     }
     return mfFromOklab(L);
 }
-// one channel's light for a dither's fraction: linear (gamma 1) or as stored
 vec3 mfLight(vec3 v, float linear) { return linear > 0.5 ? mfLinear(v) : v; }
-// Ordered dither by bias: MediaFilter.cpp's ditherCell. The threshold's offset
-// (bias) over the set's count, added to the colour, then the nearest of the set: a colour on one of
-// the set stays it
-// `p6`: a depth's levels a channel in yzw, fed to the dither under it
 vec3 mfDitherCell(vec3 c, vec4 p2, vec4 p3, vec4 p6, float match, float at, float n, float bias) {
     bool chosen = p3.w > 0.5 && n > 0.5;
     vec3 lv = p6.y > 0.5 ? p6.yzw : vec3(max(p2.y, 2.0));
-    // no further than Bayer 8's own offset: MediaFilter.cpp's kBiasReach
     vec3 o = vec3(clamp(bias, -0.4921875 * p2.z, 0.4921875 * p2.z)) / (chosen ? vec3(n) : lv);
     c = clamp(clamp(c, 0.0, 1.0) + o, 0.0, 1.0);
     if (chosen) {
@@ -116,7 +96,6 @@ vec3 mfDitherCell(vec3 c, vec4 p2, vec4 p3, vec4 p6, float match, float at, floa
     vec3 m = lv - 1.0;
     return floor(c * m + 0.5) / m;
 }
-// depth: p2.x 1, p3's levels a channel; else the nearest of its colours, matched by p2.y
 vec3 mfDepth(vec3 c, vec4 p2, vec4 p3, float at, float n) {
     if (p2.x > 0.5) {
         vec3 m = max(p3.xyz, vec3(2.0)) - 1.0;
@@ -128,7 +107,6 @@ vec3 mfDepth(vec3 c, vec4 p2, vec4 p3, float at, float n) {
     return a;
 }
 
-// a tint through its `n` stops from `at`: evenly spaced over lightness, each pair blended in OKLab
 vec3 mfTintRamp(float v, float at, float n) {
     float t = v * (n - 1.0), k = 0.0;
     for (int i = 0; i < 15; ++i) {
@@ -144,30 +122,28 @@ vec3 mfTintRamp(float v, float at, float n) {
     return mfFromOklab(mix(a, b, clamp(t - k, 0.0, 1.0)));
 }
 
-// one layer's per-pixel step; the cell kinds pass through here
 vec3 mfPixel(float f, vec3 c, vec4 p2, vec4 p3, float at, float n, vec2 px) {
-    if (f < 1.5) return c;                                            // none, pixelate
-    if (f < 2.5) return mfPosterize(c, p2, at, n, px);                // posterize
-    if (f < 3.5) return vec3(mfLum(c) < p2.x ? 0.0 : 1.0);           // threshold
-    if (f < 4.5) return 1.0 - c;                                      // invert
-    if (f < 5.5) return vec3(mfLum(c));                               // grey
+    if (f < 1.5) return c;
+    if (f < 2.5) return mfPosterize(c, p2, at, n, px);
+    if (f < 3.5) return vec3(mfLum(c) < p2.x ? 0.0 : 1.0);
+    if (f < 4.5) return 1.0 - c;
+    if (f < 5.5) return vec3(mfLum(c));
     if (f < 6.5) return vec3(dot(c, vec3(0.393, 0.769, 0.189)), dot(c, vec3(0.349, 0.686, 0.168)),
-                             dot(c, vec3(0.272, 0.534, 0.131)));     // sepia
-    if (f < 7.5) return mfHue(c, radians(p2.x));                      // hue shift
-    if (f < 8.5) return (c - 0.5) * p2.x + 0.5;                       // contrast
-    if (f < 9.5) return mix(vec3(mfLum(c)), c, p2.x);                 // saturate
-    if (f < 10.5) return c;                                           // dither
-    if (f < 11.5) {                                                   // scanlines
+                             dot(c, vec3(0.272, 0.534, 0.131)));
+    if (f < 7.5) return mfHue(c, radians(p2.x));
+    if (f < 8.5) return (c - 0.5) * p2.x + 0.5;
+    if (f < 9.5) return mix(vec3(mfLum(c)), c, p2.x);
+    if (f < 10.5) return c;
+    if (f < 11.5) {
         float pitch = max(p2.x, 2.0);
         return c * (1.0 - p2.y * step(pitch * 0.5, mod(px.y, pitch)));
     }
     if (f < 12.5) return n > 2.5 ? mfTintRamp(clamp(mfLum(c), 0.0, 1.0), at, n)
-                                 : mix(p2.rgb, p3.rgb, clamp(mfLum(c), 0.0, 1.0));   // tint
-    if (f < 13.5) return mfPalette(c, p2, at, n, px);                 // palette
-    return mfDepth(c, p2, p3, at, n);                                 // depth
+                                 : mix(p2.rgb, p3.rgb, clamp(mfLum(c), 0.0, 1.0));
+    if (f < 13.5) return mfPalette(c, p2, at, n, px);
+    return mfDepth(c, p2, p3, at, n);
 }
 
-// the layers below `upto` over one unfiltered colour, cells kinds left as they are
 vec3 mfChain(vec3 c, int upto, vec2 px) {
     for (int i = 0; i < 4; ++i) {
         if (i >= upto) break;
@@ -178,7 +154,6 @@ vec3 mfChain(vec3 c, int upto, vec2 px) {
     return c;
 }
 
-// dither's tone: levels (auto levels is art's alone), the midtone curve, brightness, contrast
 vec3 mfTone(vec3 c, int i) {
     float k = mfP3[i].z > 0.0 ? mfP3[i].z : 1.0;
     float mid = mfP4[i].z > 0.0 ? 1.0 / mfP4[i].z : 1.0;
@@ -186,8 +161,6 @@ vec3 mfTone(vec3 c, int i) {
     c = pow(c, vec3(mid));
     return clamp((c + mfP4[i].y - 0.5) * k + 0.5, 0.0, 1.0);
 }
-// how much of an edge a dither cell sits on, 0..1: MediaFilter.cpp's edgesOf over the eight
-// neighbouring cells, each its centre's toned colour, the far cells repeated
 float mfEdge(vec2 cell, vec2 w, vec2 e, int i, vec2 px) {
     vec2 last = max(floor(e / w + 0.5) - 1.0, vec2(0.0));
     vec3 n[9];
@@ -211,18 +184,17 @@ vec3 mfApply(vec3 c, vec2 uv) {
         float f = mfKind[i];
         if (f < 0.5) break;
         vec3 now;
-        if (f > 0.5 && f < 1.5 || f > 9.5 && f < 10.5) {               // pixelate, dither: whole cells
+        if (f > 0.5 && f < 1.5 || f > 9.5 && f < 10.5) {
             float cs = max(1.0, floor(mfP2[i].x + 0.5));
             vec2 w = e / max(vec2(1.0), floor(e / cs + 0.5));
             vec2 cell = floor(px / w), a = cell * w, b = a + w;
             vec2 q0 = mix(a, b, 0.25) / e, q1 = mix(a, b, 0.75) / e;
             now = (mfChain(mfSource(q0), i, px) + mfChain(mfSource(vec2(q1.x, q0.y)), i, px)
                  + mfChain(mfSource(vec2(q0.x, q1.y)), i, px) + mfChain(mfSource(q1), i, px)) * 0.25;
-            if (f > 9.5) {                                              // toned, then reduced to the set
+            if (f > 9.5) {
                 now = mfTone(now, i);
                 float pat = mfP2[i].w;
                 float th = pat > 2.5 ? mfBlue(cell) : pat > 1.5 ? mfDots4(cell) : pat > 0.5 ? mfIgn(cell) : mfBayer8(cell);
-                // edges: the dither eased where the toned cells step
                 float k = mfP2[i].z;
                 if (mfP6[i].x > 0.0) k *= 1.0 - clamp(mfP6[i].x, 0.0, 1.0) * mfEdge(cell, w, e, i, px);
                 now = mfDitherCell(now, mfP2[i], mfP3[i], mfP6[i], mfP4[i].x, mfPalAt[i], mfPalN[i], (th - 0.5) * k);

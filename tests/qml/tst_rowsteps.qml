@@ -3,10 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/views"
 
-// A list row's height, thumbnail and words step at one width: a thumbnail stepping on its content's
-// width steps a row inset after the height, and a window widened through that band shows tall rows
-// with small thumbnails.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_rowsteps.qml
 Item {
     id: root
     width: 700; height: 600

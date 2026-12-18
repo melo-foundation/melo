@@ -2,9 +2,6 @@
 #include <QFile>
 #include <rhi/qshader.h>
 
-// Every material's stages declare the same uniform block. AMD's OpenGL driver
-// will not link a program whose vertex and fragment blocks differ, so the
-// scene graph fails that pipeline on every frame (melo's video on Windows).
 class TstShaderBlocks : public QObject {
     Q_OBJECT
 

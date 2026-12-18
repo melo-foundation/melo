@@ -1,12 +1,7 @@
 #!/bin/sh
-# Adds melo's zypper or dnf repository unless a melo repository is already
-# configured. A file this package wrote starts with $MARK; any other is the user's.
-# posttrans: Alpha 3 owned melo.repo as a config file, and the old package's
-# removal runs after %post.
 
 MARK="# Added by the melo package and removed with it."
 SHARE=/usr/lib/melo/share/melo/repo
-# by os-release, not by directory: Alpha 3 left /etc/zypp/repos.d on Fedora
 . /etc/os-release 2>/dev/null
 case " $ID $ID_LIKE " in
     *suse*) SUSE=1 ;;

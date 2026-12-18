@@ -1,0 +1,204 @@
+name: scans
+
+# A published release's files go to VirusTotal, Triage and Hybrid Analysis, and its notes
+# get a Scans section with a link per file and service. A service without its key
+# (VT_API_KEY, TRIAGE_API_KEY, HYBRID_ANALYSIS_API_KEY) is skipped; a service that
+# fails loses its links, never the release.
+on:
+  release:
+    types: [published]
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+    secrets:
+      VT_API_KEY:
+        required: false
+      TRIAGE_API_KEY:
+        required: false
+      HYBRID_ANALYSIS_API_KEY:
+        required: false
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: release tag
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scans-${{ inputs.tag || github.event.release.tag_name }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag || github.event.release.tag_name }}
+
+jobs:
+  # the keys stay here, with a read-only token
+  upload:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    outputs:
+      links: ${{ steps.notes.outputs.links }}
+    steps:
+      - name: Files
+        id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # a draft is not public yet: its files wait for its publishing
+          draft=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json isDraft -q .isDraft 2>/dev/null || echo missing)
+          if [ "$draft" != false ]; then
+            echo "$TAG is not a published release: nothing to scan"
+            echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D files \
+            -p '*.AppImage' -p '*.deb' -p '*.rpm' -p '*.pkg.tar.zst' -p '*.exe' -p '*.zip'
+          ls -l files
+          mkdir -p links
+          echo "go=true" >> "$GITHUB_OUTPUT"
+
+      - name: VirusTotal
+        if: steps.files.outputs.go == 'true'
+        continue-on-error: true
+        env:
+          VT_API_KEY: ${{ secrets.VT_API_KEY }}
+        run: |
+          [ -n "$VT_API_KEY" ] || { echo "VT_API_KEY is not set: VirusTotal skipped"; exit 0; }
+          h="$RUNNER_TEMP/vt.h"; (umask 077; printf 'x-apikey: %s\n' "$VT_API_KEY" > "$h")
+          # the public API takes 4 requests a minute
+          last=0
+          pace() { local w=$((last + 16 - $(date +%s))); [ "$w" -le 0 ] || sleep "$w"; last=$(date +%s); }
+          for f in files/*; do
+            n=$(basename "$f")
+            url=https://www.virustotal.com/api/v3/files
+            # 32 MB and up go to a one-time upload URL; 650 MB is the most it takes
+            if [ "$(stat -c %s "$f")" -ge 33554432 ]; then
+              pace
+              url=$(curl -fsS --retry 3 --retry-delay 30 -H @"$h" https://www.virustotal.com/api/v3/files/upload_url | jq -re .data) \
+                || { echo "::warning::VirusTotal gave no upload URL for $n"; continue; }
+            fi
+            pace
+            curl -fsS --retry 3 --retry-delay 30 -H @"$h" -F "file=@$f" "$url" > /dev/null \
+              || { echo "::warning::VirusTotal refused $n"; continue; }
+            printf '%s\thttps://www.virustotal.com/gui/file/%s\n' "$n" "$(sha256sum "$f" | cut -d' ' -f1)" >> links/VirusTotal
+            echo "$n: uploaded"
+          done
+
+      - name: Triage
+        if: steps.files.outputs.go == 'true'
+        continue-on-error: true
+        env:
+          TRIAGE_API_KEY: ${{ secrets.TRIAGE_API_KEY }}
+        run: |
+          [ -n "$TRIAGE_API_KEY" ] || { echo "TRIAGE_API_KEY is not set: Triage skipped"; exit 0; }
+          h="$RUNNER_TEMP/triage.h"; (umask 077; printf 'Authorization: Bearer %s\n' "$TRIAGE_API_KEY" > "$h")
+          api=https://tria.ge/api/v0
+          # the newest Windows 10, Windows 11 and Linux machines the account may use
+          os=$(curl -fsS --retry 3 -H @"$h" "$api/resources" | jq -r '[.data[]?.resources[]?.tags[]? | select(startswith("os:"))] | unique | .[]' || true)
+          echo "machines: $(tr '\n' ' ' <<< "$os")"
+          pick() { grep -E "^os:$1" <<< "$os" | sort -V | tail -n 1 || true; }
+          w10=$(pick windows10); w11=$(pick windows11); lin=$(pick '(ubuntu|debian|linux)')
+          for f in files/*; do
+            n=$(basename "$f")
+            case "$n" in
+              *.exe) target=sample; tags=("$w10" "$w11") ;;
+              *.zip) target=melo/melo.exe; tags=("$w10" "$w11") ;;
+              *.AppImage) target=sample; tags=("$lin") ;;
+              *) continue ;;
+            esac
+            req=$(jq -cn --arg pick "$target" '{kind: "file", interactive: false, profiles: [$ARGS.positional[] | select(. != "") | {profile: {tags: [.]}, pick: $pick}]}' --args "${tags[@]}")
+            # without a machine Triage picks one itself
+            id=$(curl -fsS --retry 3 --retry-delay 30 -H @"$h" --form-string "_json=$req" -F "file=@$f" "$api/samples" | jq -re .id) \
+              || id=$(curl -fsS --retry 3 --retry-delay 30 -H @"$h" --form-string '_json={"kind":"file","interactive":false}' -F "file=@$f" "$api/samples" | jq -re .id) \
+              || { echo "::warning::Triage refused $n"; continue; }
+            printf '%s\thttps://tria.ge/%s\n' "$n" "$id" >> links/Triage
+            echo "$n: $id"
+          done
+
+      - name: Hybrid Analysis
+        if: steps.files.outputs.go == 'true'
+        continue-on-error: true
+        env:
+          HYBRID_ANALYSIS_API_KEY: ${{ secrets.HYBRID_ANALYSIS_API_KEY }}
+        run: |
+          [ -n "$HYBRID_ANALYSIS_API_KEY" ] || { echo "HYBRID_ANALYSIS_API_KEY is not set: Hybrid Analysis skipped"; exit 0; }
+          h="$RUNNER_TEMP/ha.h"; (umask 077; printf 'api-key: %s\nUser-Agent: Falcon Sandbox\n' "$HYBRID_ANALYSIS_API_KEY" > "$h")
+          api=https://hybrid-analysis.com/api/v2
+          envs=$(curl -fsS --retry 3 -H @"$h" "$api/system/environments") \
+            || { echo "::warning::Hybrid Analysis lists no environments"; exit 0; }
+          env_id() {
+            jq -r --arg re "$1" '(if type == "array" then . else (.environments // .data // []) end)
+              | [.[] | select((.description // "") | test($re; "i"))] | first | .id // empty' <<< "$envs"
+          }
+          win=$(env_id 'windows 11.*64'); [ -n "$win" ] || win=$(env_id 'windows 10.*64')
+          lin=$(env_id 'linux.*64')
+          echo "Windows: ${win:-none}, Linux: ${lin:-none}"
+          for f in files/*; do
+            n=$(basename "$f")
+            case "$n" in *.exe|*.zip) e=$win ;; *.AppImage) e=$lin ;; *) continue ;; esac
+            [ -n "$e" ] || { echo "$n: no environment for it"; continue; }
+            sha=$(curl -fsS --retry 3 --retry-delay 30 -H @"$h" -F "file=@$f" -F "environment_id=$e" "$api/submit/file" | jq -re .sha256) \
+              || { echo "::warning::Hybrid Analysis refused $n"; continue; }
+            printf '%s\thttps://www.hybrid-analysis.com/sample/%s\n' "$n" "$sha" >> links/'Hybrid Analysis'
+            echo "$n: environment $e"
+          done
+
+      - name: Section
+        id: notes
+        if: steps.files.outputs.go == 'true'
+        run: |
+          shopt -s nullglob
+          got=(links/*)
+          if [ ${#got[@]} = 0 ]; then echo "No scan links"; exit 0; fi
+          {
+            echo '<!-- scans -->'
+            echo '### Scans'
+            echo
+            for f in files/*; do
+              n=$(basename "$f"); line=""
+              for s in VirusTotal Triage 'Hybrid Analysis'; do
+                u=$(awk -F '\t' -v n="$n" '$1 == n { print $2 }' "links/$s" 2>/dev/null || true)
+                [ -z "$u" ] || line="$line${line:+ · }[$s]($u)"
+              done
+              [ -z "$line" ] || echo "- \`$n\`: $line"
+            done
+          } > scans.md
+          cat scans.md
+          echo "links=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        if: steps.notes.outputs.links == 'true'
+        with:
+          name: scans
+          path: scans.md
+          retention-days: 3
+
+  # the write token stays here, with no keys and no code from the tree
+  notes:
+    needs: upload
+    if: needs.upload.outputs.links == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with: { name: scans }
+      - name: Notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # the notes above the marker stay as written; an earlier Scans section is replaced
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json body -q .body \
+            | awk '/^<!-- scans -->\r?$/ { exit } { print }' > notes.md
+          sed -i -e :a -e '/^\n*$/{$d;N;ba' -e '}' notes.md
+          if [ -s notes.md ]; then echo >> notes.md; fi
+          cat scans.md >> notes.md
+          gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --notes-file notes.md

@@ -1,7 +1,4 @@
 #pragma once
-// The theme edit fuzzer's shared parts: a seeded generator of edits, the stores
-// over a scratch config, the snapshots the invariants compare, and the shrinker.
-// tst_themefuzz.cpp runs it.
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
@@ -22,7 +19,6 @@ struct Rng {
     int below(int n) { return n <= 1 ? 0 : int(g() % quint64(n)); }
     bool chance(double p) { return std::uniform_real_distribution<double>(0, 1)(g) < p; }
     double real(double a, double b) { return std::uniform_real_distribution<double>(a, b)(g); }
-    // a number as an editor writes it: few decimals
     double num(double a, double b, int dp = 2) {
         const double f = std::pow(10.0, dp);
         return std::round(real(a, b) * f) / f;
@@ -31,12 +27,11 @@ struct Rng {
     QString pick(const QStringList& l) { return l.at(below(int(l.size()))); }
 };
 
-// one failed invariant
 struct Failure {
-    QString inv;      // round-trip, idempotent, undo, redo, preview, export, normalise, editor-reopen, cancel
-    QString op;       // the op it broke on
+    QString inv;
+    QString op;
     QString detail;
-    int at = -1;      // index of that op
+    int at = -1;
 };
 
 inline QByteArray canon(const QJsonValue& v) {
@@ -45,7 +40,6 @@ inline QByteArray canon(const QJsonValue& v) {
     return QJsonDocument(QJsonArray{v}).toJson(QJsonDocument::Compact);
 }
 
-// the first place two JSON values differ, as a path and both sides
 inline QString firstDiff(const QJsonValue& a, const QJsonValue& b, const QString& path = QStringLiteral("$")) {
     if (a.type() != b.type()) return path + ": " + QString::fromUtf8(canon(a)).left(300) + "  vs  " + QString::fromUtf8(canon(b)).left(300);
     if (a.isObject()) {
@@ -72,7 +66,6 @@ inline QString firstDiff(const QJsonValue& a, const QJsonValue& b, const QString
     return {};
 }
 
-// Delta debugging over a list of ops: the smallest list `fails` still holds for.
 inline QJsonArray shrink(QJsonArray ops, const std::function<bool(const QJsonArray&)>& fails, int budget = 400) {
     int n = 2;
     while (ops.size() >= 2 && budget > 0) {
@@ -90,7 +83,6 @@ inline QJsonArray shrink(QJsonArray ops, const std::function<bool(const QJsonArr
             n = std::min<int>(int(ops.size()), n * 2);
         }
     }
-    // one at a time, last first: what is left that the failure does not need
     for (int i = int(ops.size()) - 1; i >= 0 && ops.size() > 1 && budget > 0; --i) {
         QJsonArray rest = ops; rest.removeAt(i);
         --budget;
@@ -99,4 +91,4 @@ inline QJsonArray shrink(QJsonArray ops, const std::function<bool(const QJsonArr
     return ops;
 }
 
-} // namespace Fuzz
+}

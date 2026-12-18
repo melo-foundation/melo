@@ -31,11 +31,11 @@ xcb_connection_t* connection() {
     auto* x11 = qGuiApp ? qGuiApp->nativeInterface<QNativeInterface::QX11Application>() : nullptr;
     return x11 ? x11->connection() : nullptr;
 #else
-    return nullptr;   // a Qt built without xcb
+    return nullptr;
 #endif
 }
 
-}  // namespace
+}
 
 X11Blur* X11Blur::instance() {
     static X11Blur* self = nullptr;
@@ -55,8 +55,6 @@ X11Blur::X11Blur() : QObject(qGuiApp) {
         c, xcb_intern_atom(c, false, sizeof(name) - 1, name), nullptr);
     if (a) { atom_ = a->atom; std::free(a); }
 
-    // Event masks are per client, and Qt already selects on the root: add
-    // PropertyChange to Qt's mask, never replace it.
     xcb_get_window_attributes_reply_t* attr = xcb_get_window_attributes_reply(
         c, xcb_get_window_attributes(c, root_), nullptr);
     const quint32 mask = (attr ? attr->your_event_mask : 0) | XCB_EVENT_MASK_PROPERTY_CHANGE;
@@ -109,8 +107,6 @@ void X11Blur::setBlur(QWindow* w, bool on, const QRegion& region, bool followSha
     apply(w);
 }
 
-// Set even while the effect is off: KWin reads the property when the effect
-// loads, so nothing has to be re-sent.
 void X11Blur::apply(QWindow* w) {
     xcb_connection_t* c = connection();
     if (!c || !atom_ || !w->handle()) return;
@@ -132,7 +128,6 @@ bool X11Blur::eventFilter(QObject* obj, QEvent* ev) {
     if (!w || !states_.contains(w)) return QObject::eventFilter(obj, ev);
     switch (ev->type()) {
     case QEvent::PlatformSurface:
-        // a hide/show can give the window a new X window without the property
         if (static_cast<QPlatformSurfaceEvent*>(ev)->surfaceEventType()
             == QPlatformSurfaceEvent::SurfaceCreated)
             apply(w);
@@ -161,13 +156,11 @@ void applyInputShape(QWindow* w) {
     if (!want.isValid()) {
         xcb_shape_mask(c, XCB_SHAPE_SO_SET, XCB_SHAPE_SK_INPUT, wid, 0, 0, XCB_NONE);
     } else {
-        // the same outward rounding as the blur region
         const QList<quint32> q = x11BlurCardinals(want.value<QRegion>(), w->devicePixelRatio());
         std::vector<xcb_rectangle_t> rects;
         for (qsizetype i = 0; i + 3 < q.size(); i += 4)
             rects.push_back({qint16(qint32(q[i])), qint16(qint32(q[i + 1])),
                              quint16(q[i + 2]), quint16(q[i + 3])});
-        // no rects = no input anywhere
         xcb_shape_rectangles(c, XCB_SHAPE_SO_SET, XCB_SHAPE_SK_INPUT,
                              XCB_CLIP_ORDERING_UNSORTED, wid, 0, 0,
                              quint32(rects.size()), rects.data());
@@ -175,8 +168,6 @@ void applyInputShape(QWindow* w) {
     xcb_flush(c);
 }
 
-// A window asked before it has an X window, or given a new one by a
-// hide/show, gets its input shape when the X window appears.
 class InputShapeKeeper : public QObject {
 public:
     using QObject::QObject;
@@ -189,7 +180,7 @@ public:
     }
 };
 
-}  // namespace
+}
 
 void x11SetInputShape(QWindow* w, const QRegion* region) {
     if (!w || !connection()) return;
@@ -211,7 +202,7 @@ bool x11StartSystemResize(QWindow* w, Qt::Edges edges) {
         {Qt::BottomEdge | Qt::LeftEdge, 6}, {Qt::LeftEdge, 7}};
     quint32 dir = 99;
     for (const auto& d : dirs) if (d.e == edges) dir = d.dir;
-    if (edges == Qt::Edges()) dir = 8;   // _NET_WM_MOVERESIZE_MOVE
+    if (edges == Qt::Edges()) dir = 8;
     if (dir == 99) return false;
     const xcb_window_t win = xcb_window_t(w->winId());
     xcb_query_pointer_reply_t* p = xcb_query_pointer_reply(c, xcb_query_pointer(c, win), nullptr);
@@ -244,7 +235,6 @@ void x11SetFixedSizeHint(QWindow* w, bool locked) {
     xcb_connection_t* c = connection();
     if (!w || !c || !w->handle()) return;
     const qreal dpr = w->devicePixelRatio();
-    // Standard ICCCM XSizeHints (18 uint32 words): flags at [0], min_w/h at [5..6], max_w/h at [7..8]
     constexpr quint32 kPMinSize = 1u << 4;
     constexpr quint32 kPMaxSize = 1u << 5;
     quint32 hints[18] = {};
@@ -264,7 +254,7 @@ void x11SetFixedSizeHint(QWindow* w, bool locked) {
             hints[5] = quint32(qMax(0, qRound(mn.width() * dpr)));
             hints[6] = quint32(qMax(0, qRound(mn.height() * dpr)));
         }
-        constexpr int kUnbounded = 16777215;   // QWINDOWSIZE_MAX
+        constexpr int kUnbounded = 16777215;
         if (mx.width() < kUnbounded || mx.height() < kUnbounded) {
             hints[0] |= kPMaxSize;
             hints[7] = mx.width() < kUnbounded ? quint32(qMax(1, qRound(mx.width() * dpr))) : 32767u;
@@ -285,7 +275,7 @@ xcb_atom_t internAtom(xcb_connection_t* c, const char* name) {
     return r;
 }
 xcb_window_t rootOf(xcb_connection_t* c) { return xcb_setup_roots_iterator(xcb_get_setup(c)).data->root; }
-}  // namespace
+}
 
 QString x11StackOrder(const QList<QWindow*>& windows) {
     xcb_connection_t* c = connection();
@@ -315,7 +305,7 @@ bool x11RestackBelow(QWindow* w, QWindow* sibling) {
     ev.format = 32;
     ev.window = xcb_window_t(w->winId());
     ev.type = internAtom(c, "_NET_RESTACK_WINDOW");
-    ev.data.data32[0] = 2;   // a pager's request: KWin applies it without focus-stealing checks
+    ev.data.data32[0] = 2;
     ev.data.data32[1] = xcb_window_t(sibling->winId());
     ev.data.data32[2] = XCB_STACK_MODE_BELOW;
     xcb_send_event(c, false, rootOf(c),
@@ -326,8 +316,6 @@ bool x11RestackBelow(QWindow* w, QWindow* sibling) {
 }
 
 namespace {
-// MELO_GEOM_DEBUG on X11: each _NET_WM_SYNC_REQUEST and ConfigureNotify a melo window
-// receives, with wall-clock ms, to line up with the frame log's swaps
 class SyncTrace : public QAbstractNativeEventFilter {
 public:
     explicit SyncTrace(xcb_connection_t* c)
@@ -358,7 +346,7 @@ private:
     }
     xcb_atom_t protocols_, sync_;
 };
-}  // namespace
+}
 
 void x11InstallSyncTrace() {
     static SyncTrace* trace = nullptr;
@@ -369,10 +357,6 @@ void x11InstallSyncTrace() {
 }
 
 namespace {
-// Answers the window manager's _NET_WM_SYNC_REQUEST only once Present CompleteNotify
-// says the first frame swapped after the configure has reached the window; Qt answers
-// when glXSwapBuffers returns, before the copy lands (24-38% of resize frames stale -> 0%).
-// MELO_X11_PRESENT_SYNC=0 turns it off, MELO_X11_PRESENT_LOG=1 logs each answer.
 class PresentSync : public QObject, public QAbstractNativeEventFilter {
 public:
     PresentSync(QQuickWindow* w, xcb_connection_t* c) : QObject(w), m_c(c), m_xid(xcb_window_t(w->winId())) {
@@ -392,7 +376,7 @@ public:
         xcb_flush(m_c);
         connect(w, &QQuickWindow::frameSwapped, this, [this] { onSwapped(); }, Qt::DirectConnection);
         m_timeout.setSingleShot(true);
-        m_timeout.setInterval(100);   // never hold the window manager longer than this
+        m_timeout.setInterval(100);
         connect(&m_timeout, &QTimer::timeout, this, [this] { answer("timeout"); });
         QCoreApplication::instance()->installNativeEventFilter(this);
         m_clock.start();
@@ -414,10 +398,10 @@ public:
                 m_pending = true;
                 m_configured = false;
                 m_target = -1;
-                m_timeout.start();   // a request no configure follows is answered by this
+                m_timeout.start();
                 if (m_log) std::fprintf(stderr, "[presentsync] %s request %u at %lld ms\n", qPrintable(m_name), m_serial.lo,
                                         static_cast<long long>(m_clock.elapsed()));
-                return true;   // Qt never sees it, so it never sets the counter itself
+                return true;
             }
         } else if (t == XCB_CONFIGURE_NOTIFY) {
             auto* ce = reinterpret_cast<xcb_configure_notify_event_t*>(e);
@@ -442,7 +426,6 @@ public:
 private:
     void onSwapped() {
         ++m_swaps;
-        // the first frame swapped after the configure is the one the window manager waits for
         if (m_pending && m_configured && m_target < 0) {
             m_target = m_swaps;
             if (m_completes >= m_target) answer("present");
@@ -470,7 +453,7 @@ private:
     QTimer m_timeout;
     QElapsedTimer m_clock;
 };
-}  // namespace
+}
 
 void x11PresentSync(QQuickWindow* w) {
     xcb_connection_t* c = connection();
@@ -481,8 +464,6 @@ void x11PresentSync(QQuickWindow* w) {
 }
 
 namespace {
-// A window starts at _NET_WM_WINDOW_OPACITY 0 and loses it with its first frame:
-// an X window shows from its map, before anything is drawn in it, black.
 class FirstFrameGate : public QObject {
 public:
     FirstFrameGate(xcb_connection_t* c, QStringList skip) : m_c(c), m_skip(std::move(skip)) {
@@ -505,7 +486,7 @@ public:
             once->deleteLater();
         };
         connect(w, &QQuickWindow::frameSwapped, once, reveal, Qt::QueuedConnection);
-        QTimer::singleShot(1000, once, reveal);   // never left hidden
+        QTimer::singleShot(1000, once, reveal);
         return false;
     }
 
@@ -514,12 +495,9 @@ private:
     QStringList m_skip;
     xcb_atom_t m_opacity = 0;
 };
-}  // namespace
+}
 
 namespace {
-// Adds SKIP_TASKBAR and SKIP_PAGER to _NET_WM_STATE between QShowEvent and the map:
-// Qt merges what is there when it writes its own states, and the window manager
-// clears the property on every unmap.
 class TaskbarSkip : public QObject {
 public:
     TaskbarSkip(xcb_connection_t* c, QStringList titles) : m_c(c), m_titles(std::move(titles)) {
@@ -553,11 +531,9 @@ private:
     xcb_atom_t m_state = 0;
     xcb_atom_t m_add[2] = {};
 };
-}  // namespace
+}
 
 namespace {
-// Adds _NET_WM_STATE_ABOVE between QShowEvent and the map to a window x11SetKeepAbove
-// keeps above: the window manager clears the property on every unmap.
 class AboveOnShow : public QObject {
 public:
     AboveOnShow(xcb_connection_t* c) : QObject(qGuiApp), m_c(c) {
@@ -586,7 +562,7 @@ public:
 private:
     xcb_connection_t* m_c;
 };
-}  // namespace
+}
 
 bool x11SetKeepAbove(QWindow* w, bool on) {
     xcb_connection_t* c = connection();
@@ -594,17 +570,16 @@ bool x11SetKeepAbove(QWindow* w, bool on) {
     static AboveOnShow* filter = nullptr;
     if (!filter) { filter = new AboveOnShow(c); QCoreApplication::instance()->installEventFilter(filter); }
     w->setProperty("meloX11Above", on);
-    if (!w->handle() || !w->isVisible()) return true;   // the next show adds it
-    // EWMH: a mapped window's state changes by a client message to the root
+    if (!w->handle() || !w->isVisible()) return true;
     xcb_client_message_event_t ev{};
     ev.response_type = XCB_CLIENT_MESSAGE;
     ev.format = 32;
     ev.window = xcb_window_t(w->winId());
     ev.type = filter->m_state;
-    ev.data.data32[0] = on ? 1 : 0;   // _NET_WM_STATE_ADD / _REMOVE
+    ev.data.data32[0] = on ? 1 : 0;
     ev.data.data32[1] = filter->m_above;
     ev.data.data32[2] = 0;
-    ev.data.data32[3] = 1;            // from an application
+    ev.data.data32[3] = 1;
     xcb_send_event(c, false, rootOf(c),
                    XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT | XCB_EVENT_MASK_SUBSTRUCTURE_NOTIFY,
                    reinterpret_cast<const char*>(&ev));
@@ -631,7 +606,6 @@ void x11HideUntilDrawn(const QStringList& skip) {
 bool x11CompositorRunning() {
     xcb_connection_t* c = connection();
     if (!c) return true;
-    // the screen Qt connected to: $DISPLAY's
     char* host = nullptr;
     int display = 0, screen = 0;
     if (xcb_parse_display(nullptr, &host, &display, &screen)) std::free(host);

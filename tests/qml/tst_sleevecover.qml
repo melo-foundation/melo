@@ -2,8 +2,6 @@ import QtQuick
 import QtTest
 import "../../src/qml/components/nowplaying/sleeve.js" as Sleeve
 
-// Over video the sleeve is glass on the poster face and solid before the
-// record inside it can show.
 TestCase {
     name: "SleeveCover"
 

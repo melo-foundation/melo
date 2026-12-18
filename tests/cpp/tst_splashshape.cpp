@@ -2,8 +2,6 @@
 
 #include "../../src/core/SplashShape.h"
 
-// The splash with no X compositor (SplashShape.h): found by the CM selection's
-// owner, and cut to the still's alpha.
 class TstSplashShape : public QObject {
     Q_OBJECT
 
@@ -33,7 +31,6 @@ private slots:
         }));
     }
 
-    // a still at 2x, see-through but for a 20x10 block at (40, 20)
     void shapeIsTheOpaquePixels() {
         QImage still(200, 100, QImage::Format_RGBA8888_Premultiplied);
         still.fill(Qt::transparent);

@@ -3,22 +3,22 @@ import ".."
 import "appearance"
 import "screenfit.js" as ScreenFit
 
-// Now Playing's video menu → Audio delay: the delay row in a flyout, beside the
-// menu like PlaylistFlyout, so nudges do not close it.
 Window {
     id: pop
-    PickHost { }   // the appearance editor picks in this window
+    PickHost { }
     flags: Qt.Popup | Qt.FramelessWindowHint
     color: "transparent"
     visible: false
     width: Theme.sp(330)
     height: Math.max(1, box.implicitHeight)
     Binding { target: typeof CommandMap !== "undefined" ? CommandMap : null; property: "popupTyping"; value: delay.typing; when: pop.visible }
-    Binding { target: pop.contentItem; property: "objectName"; value: "scope:flyout" }   // Theme.scopeName
+    Binding { target: pop.contentItem; property: "objectName"; value: "scope:flyout" }
     property string trackId
+    property bool picture: false
 
-    function openAt(parentWindow, gx, gy, id) {
+    function openAt(parentWindow, gx, gy, id, shownPicture) {
         trackId = id
+        picture = shownPicture === true
         transientParent = parentWindow
         const p = ScreenFit.fit(typeof WindowCtl !== "undefined" ? WindowCtl : null, parentWindow,
                                 gx, gy, width, height)
@@ -29,7 +29,6 @@ Window {
     }
     function close() { visible = false }
 
-    // clicking away closes it, as PlaylistFlyout does
     property QtObject presses: typeof UiActivity !== "undefined" ? UiActivity : null
     function closeIfAway() {
         if (visible && !active && !(transientParent && transientParent.active)) visible = false
@@ -72,6 +71,7 @@ Window {
             x: Theme.gap(10); y: Theme.gap(8)
             width: parent.width - Theme.gap(20)
             trackId: pop.trackId
+            picture: pop.picture
             face: Theme.roleColour("menu")
         }
     }

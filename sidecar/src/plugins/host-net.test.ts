@@ -1,14 +1,13 @@
-// The plugin host's network rules, against the built host bundle and a local server.
 import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
 import { spawn, execSync, type ChildProcess } from "child_process";
-import { mkdtempSync, writeFileSync } from "fs";
+import { writeFileSync } from "fs";
 import { createServer, type Server } from "http";
-import { tmpdir } from "os";
 import { join, resolve } from "path";
 import { createInterface } from "readline";
 import { fsAllowGlob } from "./permissions";
 import { serveChannel } from "./net-proxy";
 import { netFlag } from "./manager";
+import { tempDir } from "../test-temp";
 
 const HOST = resolve(__dirname, "../../dist/melo-plugin-host.mjs");
 let procs: ChildProcess[] = [];
@@ -29,16 +28,15 @@ beforeAll(async () => {
 afterAll(() => server.close());
 afterEach(() => { for (const p of procs) p.kill(); procs = []; hits.length = 0; });
 
-// A plugin whose activate() runs `body` (an async function body returning a
-// value) and reports the result through a `fatal` line.
-async function probe(body: string, network: string[] = ["127.0.0.1"],
+async function probe(body: string, network: string[] = [],
                      grants = { ui: false, rawNetwork: false, intercept: [] as string[] }): Promise<any> {
-  const dir = mkdtempSync(join(tmpdir(), "melo-hnet-"));
-  const dataDir = mkdtempSync(join(tmpdir(), "melo-hnetdata-"));
+  const dir = tempDir("melo-hnet-");
+  const dataDir = tempDir("melo-hnetdata-");
   writeFileSync(join(dir, "manifest.json"), JSON.stringify({
     id: "hnet", name: "hnet", version: "1.0.0", apiVersion: 3,
     capabilities: ["source"], entry: { sidecar: "main.js" },
-    permissions: { network, ...(grants.rawNetwork ? { rawNetwork: true } : {}) },
+    settings: [{ key: "server", type: "text", label: "Server" }],
+    permissions: { network, server: "server", ...(grants.rawNetwork ? { rawNetwork: true } : {}) },
   }));
   writeFileSync(join(dir, "main.js"),
     `const PORT = ${port};\n`
@@ -53,8 +51,9 @@ async function probe(body: string, network: string[] = ["127.0.0.1"],
     `--allow-fs-read=${fsAllowGlob(dist)}`, `--allow-fs-write=${fsAllowGlob(dataDir)}`,
     HOST, dir, dataDir, JSON.stringify(grants)], { stdio: ["pipe", "pipe", "pipe", grants.rawNetwork ? "ignore" : process.platform === "win32" ? "overlapped" : "pipe"] });
   procs.push(p);
-  if (!grants.rawNetwork) serveChannel(p.stdio[3] as any, { network });
-  p.stdin!.write(JSON.stringify({ jsonrpc: "2.0", method: "settings", params: { values: {} } }) + "\n");
+  if (!grants.rawNetwork) serveChannel(p.stdio[3] as any, { network, server: () => ({ host: "127.0.0.1", port }) });
+  p.stdin!.write(JSON.stringify({ jsonrpc: "2.0", method: "settings",
+                                  params: { values: { server: `http://127.0.0.1:${port}` } } }) + "\n");
   return new Promise((res, rej) => {
     const t = setTimeout(() => rej(new Error("no report")), 15000);
     createInterface({ input: p.stdout! }).on("line", (l) => {

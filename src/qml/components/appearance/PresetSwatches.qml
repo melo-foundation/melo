@@ -3,27 +3,21 @@ import QtQuick.Window
 import ".."
 import "../.."
 
-// A theme's presets as a row of swatches: each draws its colours, the first
-// filling it and the rest along its foot; the current one ringed. The name is
-// the tooltip; a swatch carries no text. A "+" after them, while shown, asks
-// to save the colours worn as a swatch. Past `columns` cells they wrap.
 Flow {
     id: ps
-    property var presets: []      // [{ id, name, swatch: [hex…] }]
+    property var presets: []
     property string current: ""
     property bool canAdd: false
     property string addTip: ""
-    property int columns: 0       // 0: one line
+    property int columns: 0
     readonly property real cell: Theme.ctl(32)
     readonly property int cells: presets.length + (canAdd ? 1 : 0)
     width: Math.max(0, (columns > 0 ? Math.min(cells, columns) : cells) * (cell + spacing) - spacing)
     signal picked(string id)
     signal addRequested()
-    // a right click on a swatch, at `point` in `from`
     signal menuRequested(string id, Item from, point point)
     spacing: Theme.gap(4)
 
-    // counts for models: a new list of as many presets re-reads every swatch in place
     Repeater {
         model: ps.presets.length
         Rectangle {
@@ -47,7 +41,6 @@ Flow {
                 color: sw.colours.length ? sw.colours[0] : "transparent"
                 border.width: 1
                 border.color: Theme.border
-                // the rest, inset from the rounded corners
                 Row {
                     visible: sw.colours.length > 1
                     x: 3; width: parent.width - 6
@@ -68,7 +61,6 @@ Flow {
                 anchors.fill: parent
                 hoverEnabled: true
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
-                // a press ends the tooltip
                 onPressed: { tipDelay.stop(); Tip.hide(sw) }
                 onClicked: (m) => {
                     if (m.button === Qt.RightButton) ps.menuRequested(sw.preset.id, sw, Qt.point(m.x, m.y))

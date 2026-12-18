@@ -3,14 +3,11 @@ import ".."
 import "../.."
 import "elements.js" as E
 
-// A palette role: its swatch and what it is — a colour, a fill, or the role
-// it follows. The swatch opens the picker; ▾ offers the theme's value, the
-// theme's swatches, recents, or following the parent role.
 ARow {
     id: rr
     property string roleName
-    property var picker: null      // ColorPicker
-    property var menu: null        // DropMenu
+    property var picker: null
+    property var menu: null
     property var hostWindow: null
 
     reachRole: roleName
@@ -88,7 +85,7 @@ ARow {
             id: more
             objectName: "roleMenu:" + rr.roleName
             width: Theme.ctl(22); height: Theme.sp(22); pad: 0
-            label: Theme.mark("caret"); fontSize: 10
+            label: Theme.mark("caret"); glyph: Theme.markOwn("caret") ? "" : "down"; fontSize: 10
             onClicked: rr.openMenu(more)
         }
     }

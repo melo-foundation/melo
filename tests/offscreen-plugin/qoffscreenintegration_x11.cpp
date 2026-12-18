@@ -72,7 +72,7 @@ QPlatformOpenGLContext *QOffscreenX11Integration::createPlatformOpenGLContext(QO
 
     return new QOffscreenX11GLXContext(connection->x11Info(), context);
 }
-#endif // !defined(QT_NO_OPENGL) && QT_CONFIG(xcb_glx_plugin)
+#endif
 
 QOffscreenX11PlatformNativeInterface *QOffscreenX11Integration::nativeInterface() const
 {
@@ -160,7 +160,6 @@ public:
     GLXContext shareContext = nullptr;
     GLXFBConfig config = nullptr;
     Window window = 0;
-    // melo: a new size makes a new window, or a lost resize draws at 100x100
     Visual *visual = nullptr;
     int depth = 0;
     QSize size{100, 100};
@@ -230,15 +229,12 @@ QOffscreenX11GLXContext::QOffscreenX11GLXContext(QOffscreenX11Info *x11, QOpenGL
         d->context = glXCreateNewContext(x11->display(), config, GLX_RGBA_TYPE, d->shareContext, true);
         if (!d->context && d->shareContext) {
             d->shareContext = nullptr;
-            // re-try without a shared glx context
             d->context = glXCreateNewContext(x11->display(), config, GLX_RGBA_TYPE, nullptr, true);
         }
 
-        // Get the basic surface format details
         if (d->context)
             qglx_surfaceFormatFromGLXFBConfig(&d->format, x11->display(), config);
 
-        // Create a temporary window so that we can make the new context current
         d->window = createDummyWindow(x11, config);
         if (XVisualInfo *vi = glXGetVisualFromFBConfig(x11->display(), config)) {
             d->visual = vi->visual; d->depth = vi->depth; XFree(vi);
@@ -249,7 +245,6 @@ QOffscreenX11GLXContext::QOffscreenX11GLXContext(QOffscreenX11Info *x11, QOpenGL
             qFatal("Could not initialize GLX");
         d->context = glXCreateContext(x11->display(), visualInfo, d->shareContext, true);
         if (!d->context && d->shareContext) {
-            // re-try without a shared glx context
             d->shareContext = nullptr;
             d->context = glXCreateContext(x11->display(), visualInfo, nullptr, true);
         }
@@ -328,5 +323,5 @@ void *QOffscreenX11GLXContext::glxConfig() const
 {
     return d->config;
 }
-#endif // QT_CONFIG(xcb_glx_plugin)
+#endif
 QT_END_NAMESPACE

@@ -1,48 +1,53 @@
-// Skeleton loading flow as a pure state machine over a ListModel.
-//
-// Invariants (tested in tests/qml/tst_loadflow.qml):
-//  1. Placeholders are seeded ONCE, sized to the viewport.
-//  2. Result batches CONSUME placeholders in place (delegates survive ->
-//     SkeletonText morphs); leftover placeholders are NOT trimmed between
-//     batches — they are the reason a follow-up page gets fetched.
-//  3. The model count never shrinks mid-flow; the ONLY shrink is a single
-//     final trim when the source runs out of results.
-//  4. acceptBatch tells the caller whether another page is needed to
-//     resolve remaining placeholders.
 .pragma library
+.import "names.js" as Names
 .import "count.js" as Count
 
-// kind/year: a YouTube Music album's "Album", "2013"; album/albumId/artists: a
-// YouTube Music song's, artists and artistIds one per line (a ListModel role
-// holds no array); channelId: the uploader's or first artist's UC…; channelName:
-// a library entry's uploader, where channel is its tag artist
 function blank() {
-    return { placeholder: true, vid: "", title: "", channel: "",
-             duration: 0, thumbnail: "", src: "youtube",
+    return { placeholder: true, vid: "", title: "", channel: "", playable: true,
+             duration: 0, thumbnail: "", src: "youtube", pageUrl: "", privateLink: false, live: false, songId: "",
              isPlaylist: false, videoCount: 0, views: "", age: "",
              kind: "", year: 0, album: "", albumId: "", artists: "",
              channelId: "", channelName: "", artistIds: "",
-             feedback: "", notice: "", noticeUndo: "", setVideoId: "" }
+             feedback: "", notice: "", noticeUndo: "", setVideoId: "", albumKey: "", albumIndex: -1,
+             songSources: "", songVideoId: "", copyCount: -1, likelyKey: "", grouped: false,
+             shownTitle: "", shownArtist: "", shownAlbum: "" }
 }
 
 function toRow(r) {
-    return { placeholder: false, vid: r.id, title: r.title,
+    return { placeholder: false, vid: r.id, title: r.title, playable: r.playable !== false,
              channel: r.channel || "", duration: r.duration || 0,
              views: r.views || "", age: r.age || "",
-             thumbnail: r.thumbnail || "", src: r.src || "youtube",
+             thumbnail: r.thumbnail || "", src: r.src || r.source || "youtube",
+             pageUrl: r.pageUrl || "", privateLink: r.privateLink === true, live: r.live === true, songId: r.songId || "",
              isPlaylist: r.isPlaylist === true, videoCount: r.videoCount || 0,
              kind: r.kind || "", year: r.year || 0, album: r.album || "", albumId: r.albumId || "",
              artists: Array.isArray(r.artists) ? r.artists.join("\n") : "",
              channelId: r.channelId || "", channelName: r.channelName || "",
              artistIds: Array.isArray(r.artistIds) ? r.artistIds.join("\n") : "",
-             // a signed-in feed item's Not interested and Don't recommend channel (feedfeedback.js)
              feedback: r.feedback ? JSON.stringify(r.feedback) : "", notice: "", noticeUndo: "",
-             // a YouTube playlist row's own id there, which a removal names
-             setVideoId: r.setVideoId || "" }
+             setVideoId: r.setVideoId || "",
+             albumKey: r.albumKey || "", albumIndex: r.albumIndex >= 0 ? r.albumIndex : -1,
+             songSources: Array.isArray(r.songSources) ? r.songSources.join("\n") : "",
+             songVideoId: r.songVideoId || "", copyCount: typeof r.copyCount === "number" ? r.copyCount : -1,
+             likelyKey: r.likelyKey || "", grouped: r.grouped === true,
+             shownTitle: r.shownTitle || "", shownArtist: r.shownArtist || "", shownAlbum: r.shownAlbum || "" }
 }
 
-// The ids a row carries, back on a track object for the player and the library
+function tileTrack(m) {
+    const t = { id: m.vid, title: m.title, channel: m.channel, duration: m.duration, thumbnail: m.thumbnail }
+    if (m.album) {
+        t.album = m.album
+        if (m.albumId) t.albumId = m.albumId
+        if (m.year) t.year = m.year
+        const names = typeof m.artists === "string" ? m.artists.split("\n").filter((a) => a.length > 0) : (m.artists || [])
+        if (names.length) t.artists = names
+    }
+    return withIds(t, m)
+}
+
 function withIds(t, row) {
+    if (row.playable === false) t.playable = false
+    if (row.songId) t.songId = row.songId
     if (row.channelId) t.channelId = row.channelId
     if (row.channelName) t.channelName = row.channelName
     const ids = typeof row.artistIds === "string" ? (row.artistIds ? row.artistIds.split("\n") : [])
@@ -50,23 +55,33 @@ function withIds(t, row) {
     const names = typeof row.artists === "string" ? (row.artists ? row.artists.split("\n") : [])
                                                   : (row.artists || [])
     if (ids.length && ids.length === names.length) { t.artistIds = ids; t.artists = names }
+    if (row.albumKey) { t.albumKey = row.albumKey; t.albumIndex = row.albumIndex }
+    if (row.songVideoId) t.songVideoId = row.songVideoId
+    const sources = typeof row.songSources === "string" ? (row.songSources ? row.songSources.split("\n") : [])
+                                                        : (row.songSources || [])
+    if (sources.length) t.songSources = sources
+    if (typeof row.copyCount === "number" && row.copyCount >= 0) t.copyCount = row.copyCount
+    if (row.shownTitle) t.shownTitle = row.shownTitle
+    if (row.shownArtist) t.shownArtist = row.shownArtist
+    if (row.shownAlbum) t.shownAlbum = row.shownAlbum
     return t
 }
 
 
-// " · Album" after a song's byline; a single named after its song has none,
-// and a single listed as its song says "Single · 2026"
-function albumPart(row) {
-    if (!row.isPlaylist && row.kind && row.kind !== "song") return " · " + playlistLabel(row, false)
-    return row.album && row.album !== row.title ? " · " + row.album : ""
+function ink(row, base) {
+    return row.playable === false ? "textFaint" : base
 }
 
-// A playlist row's label: "Album · 2013" as YouTube Music gives it, else
-// "Playlist"; the count only when one is given
+function albumPart(row) {
+    if (!row.isPlaylist && row.kind && row.kind !== "song") return " · " + playlistLabel(row, false)
+    const album = Names.album(row)
+    return album && album !== Names.title(row) ? " · " + album : ""
+}
+
 function playlistLabel(row, withCount) {
     const parts = [row.kind || "Playlist"]
     if (row.year) parts.push(String(row.year))
-    if (withCount && row.videoCount > 0) parts.push(Count.of(row.videoCount, "video"))
+    if (withCount && row.videoCount > 0) parts.push(Count.of(row.videoCount, row.kind === "Page" ? "song" : "video"))
     return parts.join(" · ")
 }
 
@@ -77,17 +92,11 @@ function seed(model, count) {
     for (let i = keep; i < count; i++) model.append(blank())
 }
 
-// Start a load: seed `count` placeholders, return flow state.
 function beginLoad(model, count) {
     seed(model, count)
     return { fill: 0 }
 }
 
-// Starts a pagination load: appends `count` placeholders after existing rows
-// (grids size it to finish the partial row plus one full row, so batches always
-// over-fill and no mid-flow trim happens). Staged over two turns because each
-// placeholder builds a fill chain: 14 in one frame stalled 400ms. Lays down
-// `firstChunk` now and returns the remainder for `addBlanks` on a later turn.
 function beginAppend(model, count, firstChunk) {
     const start = model.count
     const now = firstChunk === undefined ? count : Math.max(1, Math.min(firstChunk, count))
@@ -95,29 +104,18 @@ function beginAppend(model, count, firstChunk) {
     return { fill: start, rest: count - now }
 }
 
-// The rest of a staged beginAppend. Safe at any time: acceptBatch fills from
-// state.fill and appends past the end, so late placeholders are consumed by
-// the same flow, and the trim only ever runs when the source is exhausted.
 function addBlanks(model, n) {
     for (let i = 0; i < n; i++) model.append(blank())
 }
 
-// Tiles per turn for a tail: 6 or fewer in one turn (a narrow grid's 3-4 cost
-// nothing, and splitting them only dribbles), otherwise two even halves so no
-// turn adds a lone tile.
 function paginationChunk(tail) {
     if (tail <= 6) return tail
     return Math.ceil(tail / 2)
 }
 
-// Feed a result batch into the flow. Fills placeholders in place from
-// state.fill, appends overflow, and ONLY trims when hasMore is false.
-// Returns true when the caller should fetch another page (placeholders
-// remain unresolved and the source has more).
 function acceptBatch(model, state, rows, hasMore) {
     const reuse = Math.min(rows.length, Math.max(0, model.count - state.fill))
     for (let i = 0; i < reuse; i++) model.set(state.fill + i, toRow(rows[i]))
-    // the rest in one insert: a row at a time relays the list out once per row
     if (reuse < rows.length) {
         const tail = []
         for (let i = reuse; i < rows.length; i++) tail.push(toRow(rows[i]))
@@ -131,7 +129,6 @@ function acceptBatch(model, state, rows, hasMore) {
     return state.fill < model.count
 }
 
-// One-shot convenience (single-batch sources: playlists, library seeds).
 function apply(model, rows) {
     const st = { fill: 0 }
     acceptBatch(model, st, rows, false)
@@ -141,21 +138,14 @@ function placeholdersLeft(model, state) {
     return Math.max(0, model.count - state.fill)
 }
 
-// ---- count math (invariant: grid counts are ALWAYS multiples of the
-// column count, so skeletons never leave a partial row) ----
-
 function gridCols(width, growth) {
-    // mirror of the views' column math (width-scaled minimum tile size);
-    // growth = GridUi.growth, threaded by callers (pure library, no QML)
     const availW = width - 32
     const g = growth === undefined ? 4 : growth
     return Math.max(1, Math.floor(availW / (168 + availW * g / 100)))
 }
 
-// placeholders needed to fill a viewport in the given layout. Grids pass the
-// `cols` and `cellH` they lay out with; gridCols is only an estimate of them.
 function fillCount(layout, width, height, growth, cols, cellH) {
-    if (height <= 0) return 12   // not laid out yet
+    if (height <= 0) return 12
     if (layout === "grid") {
         const c = cols > 0 ? cols : gridCols(width, growth)
         const cellW = Math.floor((width - 32) / c)
@@ -166,13 +156,8 @@ function fillCount(layout, width, height, growth, cols, cellH) {
     return Math.min(60, Math.max(1, Math.ceil(height / (layout === "compact" ? 28 : 54))))
 }
 
-// pagination tail: completes the grid's partial row + one full row
-// (3 rows for lists); count + tail is always a multiple of the columns
 function paginationTail(layout, width, currentCount, growth, cols) {
     if (layout !== "grid") return 3
-    // Prefer the view's own column count: gridCols drifts from the view (fixed 168
-    // vs Theme.art(), width-32 vs real padding), and a wrong `cols` leaves the row
-    // incomplete.
     const c = cols === undefined || cols <= 0 ? gridCols(width, growth) : cols
     const partial = currentCount % c
     return ((c - partial) % c) + c

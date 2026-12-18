@@ -2,8 +2,6 @@ import QtQuick
 import QtTest
 import "../../src/qml/components"
 
-// The Subscribe setting's Ask: its two answers, and "Always do this" storing
-// the answer as the setting.
 Item {
     id: root
     width: 520; height: 420

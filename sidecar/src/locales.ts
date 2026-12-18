@@ -1,7 +1,3 @@
-// The locales YouTube accepts as `hl`, and how to show them. Static: only an
-// authenticated account menu serves the list. The settings UI reads this copy
-// over RPC, so the picker cannot offer a code the validator rejects.
-
 export interface LocaleEntry { code: string; english: string; native: string }
 
 export const LOCALES: LocaleEntry[] = [
@@ -90,17 +86,12 @@ export const LOCALES: LocaleEntry[] = [
 
 const SUPPORTED = new Set(LOCALES.map((l) => l.code.toLowerCase()));
 
-/** Will YouTube accept this as hl? Unsupported codes (zxx/und/mul, cy, mi, haw)
- *  return no usable payload, and an unset LANG resolves to "und", which is
- *  common on headless and service launches. */
 export function isSupportedLocale(code: string): boolean {
   const c = (code || "").toLowerCase();
   if (SUPPORTED.has(c)) return true;
-  return SUPPORTED.has(c.split("-")[0]);   // "ja-JP" -> "ja"
+  return SUPPORTED.has(c.split("-")[0]);
 }
 
-/** Nearest supported code, or "" when there is none. */
-// YouTube keeps the old codes where a system has the new ones
 const ALIASES: Record<string, string> = { he: "iw", nb: "no", nn: "no", tl: "fil" };
 
 export function nearestSupported(code: string): string {
@@ -112,11 +103,6 @@ export function nearestSupported(code: string): string {
   return "";
 }
 
-// ---- regions (gl) -------------------------------------------------------
-// gl steers recommendations and availability, not titles. YouTube offers 111
-// locations; for any other region YouTube search answers "Something went wrong"
-// and YouTube Music 400, while both answer normally without gl. Names come
-// from Intl's ISO 3166 table.
 const YT_REGIONS = new Set((
   "AE AM AR AT AU AZ BA BD BE BG BH BO BR BY CA CH CL CO CR CY CZ DE DK DO DZ EC EE EG ES FI FR " +
   "GB GE GH GR GT HK HN HR HU ID IE IL IN IQ IS IT JM JO JP KE KH KR KW KZ LA LB LI LK LT LU LV LY " +
@@ -139,7 +125,7 @@ export function REGIONS(): RegionEntry[] {
         if (name && name !== code && YT_REGIONS.has(code)) out.push({ code, name });
       }
     }
-  } catch { /* no Intl region data — the picker just shows nothing */ }
+  } catch { }
   out.sort((x, y) => x.name.localeCompare(y.name));
   regionCache = out;
   return out;

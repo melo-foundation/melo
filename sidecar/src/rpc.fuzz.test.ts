@@ -2,7 +2,6 @@ import { describe, it, expect, beforeAll } from "vitest";
 import fc from "fast-check";
 import { handleLine, method, RpcError } from "./rpc";
 
-// Property runs over one line of the sidecar's stdin. FC_RUNS raises the count.
 const RUNS = Number(process.env.FC_RUNS ?? 300);
 
 beforeAll(() => {
@@ -23,9 +22,6 @@ const line = fc.oneof(
   { weight: 1, arbitrary: fc.string() },
 );
 
-// An unknown method named by an object whose own toString is not a function,
-// and a "null" line, still get a reply; a missing one makes melo wait out its
-// timeout.
 describe("sidecar rpc regressions", () => {
   const reply = async (l: string) => { const out: string[] = []; await handleLine(l, (s) => out.push(s)); return out.map((s) => JSON.parse(s)); };
   it("answers an unknown method it cannot print", async () => {

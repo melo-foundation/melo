@@ -10,7 +10,6 @@ const V = "JN8_4D-faLU";
 describe("parsePastedLink", () => {
   it("takes a list in every link form", () => {
     const cases: [string, string, string][] = [
-      // a watch link with a pp parameter
       [`https://www.youtube.com/watch?v=${V}&list=${PL}&pp=0gcJCWYDOCosWNin`, PL, V],
       [`https://www.youtube.com/watch?v=${V}&list=${PL}&index=3&t=42s&si=abc`, PL, V],
       [`https://www.youtube.com/watch?list=${PL}&v=${V}`, PL, V],
@@ -92,7 +91,6 @@ describe("parsePanelCard", () => {
 });
 
 describe("albumPageOf", () => {
-  // YouTube Music's browse of VLOLAK5uy_kFftR4F4OZ_rnM4lusrhrqDQirLSwsZ_0 as a guest, trimmed
   const page = () => JSON.parse(readFileSync(join(__dirname, "..", "test-fixtures", "ytm", "album-list-browse.json"), "utf-8"));
   const other = { musicCarouselShelfRenderer: { contents: [{ musicTwoRowItemRenderer: {
     navigationEndpoint: { browseEndpoint: { browseId: "MPREb_OTHERALBUM0",

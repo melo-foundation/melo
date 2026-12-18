@@ -9,52 +9,19 @@
 #include <QProcess>
 #include <cstdio>
 
-// Pinned runtime — bump both together (sha from nodejs.org/dist/vX/SHASUMS256.txt,
-// linux-x64.tar.xz line)
 static const char* kNodeVersion = "22.24.0";
 static const char* kNodeSha256  = "d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2";
 
 QString NodeBootstrap::pinnedVersion() { return QString::fromLatin1(kNodeVersion); }
 
 QString NodeBootstrap::installedPath() {
-    // same user-writable bin dir the sidecar keeps yt-dlp in
     return QDir::homePath() + "/.local/share/melo/bin/node";
 }
-
-#ifndef Q_OS_WIN
-QString NodeBootstrap::install(const QByteArray& tarball, const QByteArray& sha256Hex,
-                               const QString& version, const QString& dest) {
-    const QByteArray sha = QCryptographicHash::hash(tarball, QCryptographicHash::Sha256).toHex();
-    if (sha != sha256Hex) return QStringLiteral("checksum mismatch");
-
-    QDir dir(QFileInfo(dest).absolutePath());
-    if (!dir.mkpath(".")) return "cannot create " + dir.absolutePath();
-    const QString tarPath = dir.filePath("node.tar.xz.part");
-    {
-        QFile f(tarPath);
-        if (!f.open(QIODevice::WriteOnly) || f.write(tarball) != tarball.size()) {
-            QFile::remove(tarPath);
-            return "cannot write " + tarPath;
-        }
-    }
-    QProcess untar;
-    untar.start("tar", {"-xJf", tarPath, "-C", dir.absolutePath(), "--strip-components=2",
-                        QStringLiteral("node-v%1-linux-x64/bin/node").arg(version)});
-    const bool done = untar.waitForFinished(120000);
-    QFile::remove(tarPath);
-    if (!done || untar.exitStatus() != QProcess::NormalExit || untar.exitCode() != 0
-        || !QFile::exists(dest))
-        return QStringLiteral("extract failed");
-    QFile::setPermissions(dest, QFile::permissions(dest) | QFileDevice::ExeOwner
-                                    | QFileDevice::ExeGroup | QFileDevice::ExeOther);
-    return {};
-}
-#endif
 
 void NodeBootstrap::download() {
     if (meloRefuseFromPlugin("NodeSetup.download")) return;
 #ifdef Q_OS_WIN
-    fail("bundled node.exe missing (reinstall melo)");   // Windows never downloads
+    fail("bundled node.exe missing (reinstall melo)");
 #else
     if (active_) return;
     error_.clear();
@@ -75,9 +42,33 @@ void NodeBootstrap::download() {
     connect(reply, &QNetworkReply::finished, this, [this, reply] {
         reply->deleteLater();
         if (reply->error() != QNetworkReply::NoError) { fail(reply->errorString()); return; }
-        const QString why = install(reply->readAll(), kNodeSha256, QLatin1String(kNodeVersion),
-                                    installedPath());
-        if (!why.isEmpty()) { fail(why); return; }
+        const QByteArray tar = reply->readAll();
+        const QByteArray sha = QCryptographicHash::hash(tar, QCryptographicHash::Sha256).toHex();
+        if (sha != kNodeSha256) { fail("checksum mismatch"); return; }
+
+        QDir dir(QFileInfo(installedPath()).absolutePath());
+        if (!dir.mkpath(".")) { fail("cannot create " + dir.absolutePath()); return; }
+        const QString tarPath = dir.filePath("node.tar.xz.part");
+        {
+            QFile f(tarPath);
+            if (!f.open(QIODevice::WriteOnly) || f.write(tar) != tar.size()) {
+                fail("cannot write " + tarPath);
+                return;
+            }
+        }
+        QProcess untar;
+        untar.start("tar", {"-xJf", tarPath, "-C", dir.absolutePath(), "--strip-components=2",
+                            QStringLiteral("node-v%1-linux-x64/bin/node").arg(QLatin1String(kNodeVersion))});
+        const bool done = untar.waitForFinished(120000);
+        QFile::remove(tarPath);
+        if (!done || untar.exitStatus() != QProcess::NormalExit || untar.exitCode() != 0
+            || !QFile::exists(installedPath())) {
+            fail("extract failed");
+            return;
+        }
+        QFile::setPermissions(installedPath(),
+                              QFile::permissions(installedPath()) | QFileDevice::ExeOwner
+                                  | QFileDevice::ExeGroup | QFileDevice::ExeOther);
         std::fprintf(stderr, "[node-bootstrap] installed v%s at %s\n", kNodeVersion,
                      installedPath().toUtf8().constData());
         active_ = false;

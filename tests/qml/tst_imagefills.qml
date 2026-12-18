@@ -4,8 +4,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=rhi QSG_RHI_BACKEND=opengl \
-//   qmltestrunner-qt6 -input tests/qml/tst_imagefills.qml
 Item {
     id: scene
     width: 320; height: 240
@@ -56,9 +54,6 @@ Item {
             wait(50)
             return layer
         }
-        // qmltestrunner's window has no alpha, so grab over black and over
-        // white: the difference gives the fill's alpha, and the black grab its
-        // premultiplied colour.
         function shot(time) {
             Theme.clock = time || 0; wait(40)
             const win = scene.Window.window
@@ -146,8 +141,6 @@ Item {
             rgb(normal,11,2,[0,255,0]); rgb(large,11,2,[255,0,0])
             rgb(large,117,69,[255,128,0]); rgb(large,60,36,[0,255,255])
         }
-        // A native picture and a nine-slice frame follow the interface size: at 2 they
-        // draw as a picture of half the scale does at 1. A fitted picture does not.
         function test_source_sized_pictures_follow_the_interface_size_data() {
             return [ { tag: "native", own: { fit: 4 }, follows: true },
                      { tag: "nine-slice", own: cuts, follows: true },
@@ -193,7 +186,6 @@ Item {
             compare(image.alpha(0,0),0)
             compare(image.alpha(60,36),0, "transparent source centre stays a hole")
             compare(image.alpha(60,3),255)
-            // The image's band must use the rounded silhouette, not the box.
             const e = entry({fit:3}); e.mask = "edge"; e.maskDist = 3
             fill.layers = Theme.layersOf(e); fill.rad = Qt.vector4d(16,16,16,16)
             image = shot()
@@ -221,7 +213,6 @@ Item {
             rgb(image,2,2,[0,255,255]); rgb(image,60,36,[255,0,0])
         }
         readonly property string checker: Qt.resolvedUrl("data/image-checker.png").toString()
-        // Sharp: native at 4 screen px a picture px, every pixel one colour up to its edge
         function test_sharp_native_scale_keeps_square_pixels() {
             setImage({fit:4, anchor:0, pixels:1, pixelScale:4}, checker)
             const image = shot()
@@ -229,12 +220,10 @@ Item {
             for (const x of [4, 7]) rgb(image, x, 1, [0,0,255])
             rgb(image, 1, 5, [0,0,255]); rgb(image, 5, 5, [255,0,0])
             compare(image.alpha(9, 2), 0, "native ends after 2 picture px")
-            // Smooth blends across the same edge
             setImage({fit:4, anchor:0, pixels:0, pixelScale:4}, checker)
             const soft = shot()
             verify(soft.red(3, 1) < 250 || soft.blue(4, 1) < 250, "smooth filters between pixels")
         }
-        // Tile at the picture's own size, repeated across only
         function test_tiles_repeat_across_or_down() {
             setImage({fit:0, anchor:0, pixels:1, pixelScale:4, repeat:1}, checker)
             let image = shot()
@@ -248,7 +237,6 @@ Item {
             image = shot()
             rgb(image, 9, 9, [255,0,0])
         }
-        // pixels, pixelScale and repeat travel in the entry code
         function test_new_options_round_trip_in_the_code() {
             const e = entry({fit:0, pixels:1, pixelScale:2.5, repeat:2}, checker)
             const back = Theme.codeToEntry(Theme.entryToCode(e))
@@ -256,20 +244,16 @@ Item {
             compare(Theme.imageOption(Theme.styledOf(back), "pixels"), 1)
             fuzzyCompare(Theme.imageOption(Theme.styledOf(back), "pixelScale"), 2.5, 0.07)
             compare(Theme.imageOption(Theme.styledOf(back), "repeat"), 2)
-            // an entry without them reads them as 0
             const plain = entry({fit:4})
             compare(Theme.imageOption(Theme.styledOf(plain), "pixels"), 0)
             compare(Theme.imageOption(Theme.styledOf(plain), "pixelScale"), 0)
             compare(Theme.imageOption(Theme.styledOf(plain), "repeat"), 0)
-            // a code that ends before them reads them at their defaults
             const code = Theme.entryToCode(plain), old = code.replace(/k([0-9a-f])/, (m, n) => "k8")
             const cut = old.slice(0, old.indexOf("k8") + 2 + 16)
             const was = Theme.codeToEntry(cut)
             compare(Theme.imageOption(Theme.styledOf(was), "fit"), 4)
             compare(Theme.imageOption(Theme.styledOf(was), "pixels"), 0)
         }
-        // a surface that was a colour and becomes a picture finds its picture,
-        // and a local file is there in the same frame
         function test_a_colour_that_becomes_a_picture_shows_it_at_once() {
             const f = createTemporaryObject(plainFill, scene)
             wait(20)
@@ -280,7 +264,6 @@ Item {
             compare(layer.picture.status, Image.Ready)
             verify(layer.imageGeometry.x > 0)
         }
-        // ...and one built as a picture finds it too
         function test_a_fill_built_as_a_picture_shows_it_at_once() {
             const f = createTemporaryObject(plainFill, scene, { layers: Theme.layersOf(entry({}, ramp)) })
             const layer = findChild(f, "fillLayer_0")
@@ -288,7 +271,6 @@ Item {
             compare(layer.picture.status, Image.Ready)
             verify(layer.imageGeometry.x > 0)
         }
-        // a picture's colour is its fallback: transparent, it still draws
         function test_a_transparent_colour_does_not_hide_the_picture() {
             const e = entry({}, ramp)
             e.colour = "#00ffffff"; e.opacity = 0.75
@@ -303,7 +285,6 @@ Item {
             fill.layers = Theme.layersOf({source:"image",params:{src:"",speed:0}})
             compare(shot().alpha(60,36),0)
         }
-        // a picture at the bottom of the stack takes the surface's ground away once drawn
         function test_bottom_picture_drops_ground() {
             setImage({fit:5})
             tryVerify(() => fill.pictureDrawn)
@@ -314,9 +295,6 @@ Item {
             wait(50)
             verify(!fill.pictureDrawn)
         }
-        // ---- drives: a value sets how a picture layer is drawn ----
-        // A fresh fill per value: the value is set straight on the layer (pal1), as
-        // the binding would from the source.
         function drivenShot(own, v, src) {
             const f = createTemporaryObject(driveFill, scene, { layers: Theme.layersOf(entry(own, src || grid)) })
             const layer = findChild(f, "fillLayer_0")
@@ -338,9 +316,9 @@ Item {
             verify(String(s.layer.lShader).endsWith("imagedrive.frag.qsb"))
             rgb(s.dark, 20, 6, [255,0,0])
             s = drivenShot(own, 0.5)
-            rgb(s.dark, 84, 4, [255,0,0])           // a quarter turn takes the top left to the top right
+            rgb(s.dark, 84, 4, [255,0,0])
             s = drivenShot(own, 1)
-            rgb(s.dark, 20, 6, [255,128,0])         // half a turn brings the bottom right round
+            rgb(s.dark, 20, 6, [255,128,0])
             rgb(s.dark, 60, 36, [0,255,255])
         }
         function test_round_reveals_clockwise_from_the_start() {
@@ -365,7 +343,6 @@ Item {
             s = drivenShot({fit:3, drive:{by:"volume", effect:"across", direction:"up"}}, 0.5)
             rgb(s.dark, 60, 60, [128,128,128]); compare(s.alpha(60, 10), 0)
         }
-        // steps: whole segments only, lit once the value reaches them
         function test_steps_light_whole_segments() {
             const own = {fit:3, drive:{by:"volume", effect:"across", steps:3}}
             let s = drivenShot(own, 0.32)
@@ -388,44 +365,35 @@ Item {
             rgb(s.dark, 63, 38, [255,0,0]); compare(s.alpha(33, 20), 0)
         }
         function test_frames_step_through_the_strip() {
-            // 24x18 is wider than tall: three frames across, each a column of the grid
             const own = {fit:3, drive:{by:"volume", effect:"frames", frames:3}}
             rgb(drivenShot(own, 0).dark, 60, 10, [255,0,0])
             rgb(drivenShot(own, 0.5).dark, 60, 10, [0,255,0])
             const last = drivenShot(own, 1)
             rgb(last.dark, 60, 10, [0,0,255]); rgb(last.dark, 60, 62, [255,128,0])
-            // ...or down, named: each a row
             const rows = {fit:3, drive:{by:"volume", effect:"frames", frames:3, axis:"down"}}
             rgb(drivenShot(rows, 0).dark, 10, 36, [255,0,0])
             rgb(drivenShot(rows, 0.5).dark, 10, 36, [255,255,0])
             rgb(drivenShot(rows, 1).dark, 110, 36, [255,128,0])
         }
-        // cells: the caps at the ends, whole cells between, as many as the width holds;
-        // below the value full, at it the head, above it empty
         function test_cells_fill_whole_cells_between_the_caps() {
             const cells = Qt.resolvedUrl("data/image-cells.png").toString()
             const own = {fit:5, sliceLeft:4, sliceRight:4, sliceTop:0, sliceBottom:0,
                          drive:{by:"position", effect:"cells", frames:3}}
             let s = drivenShot(own, 0.5, cells)
-            // 120 wide: 4 px caps, 14 cells of 8 px; half: six full, the head (the seventh), seven empty
             rgb(s.dark, 1, 36, [255,0,0]); rgb(s.dark, 118, 36, [255,0,255])
             rgb(s.dark, 4 + 3 * 8 + 4, 36, [0,0,255])
             rgb(s.dark, 4 + 6 * 8 + 4, 36, [255,255,0])
             rgb(s.dark, 4 + 10 * 8 + 4, 36, [0,255,0])
-            // the cell after the head starts on its edge, not mid-cell
             rgb(s.dark, 4 + 7 * 8 + 1, 36, [0,255,0]); rgb(s.dark, 4 + 6 * 8 + 6, 36, [255,255,0])
-            // nothing lit at 0, so an empty meter is reachable; the head from the first share on
             s = drivenShot(own, 0, cells)
             rgb(s.dark, 6, 36, [0,255,0]); rgb(s.dark, 20, 36, [0,255,0])
             s = drivenShot(own, 0.01, cells)
             rgb(s.dark, 6, 36, [255,255,0]); rgb(s.dark, 20, 36, [0,255,0])
-            // full: the head in the last cell
             s = drivenShot(own, 1, cells)
             rgb(s.dark, 4 + 12 * 8 + 4, 36, [0,0,255]); rgb(s.dark, 4 + 13 * 8 + 4, 36, [255,255,0])
             rgb(s.dark, 118, 36, [255,0,255])
             compare(Theme.driveShape(Theme.styledOf({ source: "image", params: { drive: own.drive } })).x, 6)
         }
-        // a pointer maps back onto the cells as drawn: caps give 0 and 1, a cell the middle of its share
         function test_cells_map_a_pointer_to_its_cell() {
             const cells = Qt.resolvedUrl("data/image-cells.png").toString()
             const own = {fit:5, sliceLeft:4, sliceRight:4, sliceTop:0, sliceBottom:0,
@@ -437,13 +405,11 @@ Item {
             fuzzyCompare(Theme.cellsAt(s.layer, 4 + 3 * 8 + 1), 3.5 / 14, 1e-6)
             fuzzyCompare(Theme.cellsAt(s.layer, 4 + 3 * 8 + 7), 3.5 / 14, 1e-6)
             fuzzyCompare(Theme.cellsAt(s.layer, 4 + 13 * 8 + 7), 13.5 / 14, 1e-6)
-            // the value drawn from it lights the cell under the pointer as the head
             const at = drivenShot(own, Theme.cellsAt(s.layer, 4 + 9 * 8 + 3), cells)
             rgb(at.dark, 4 + 9 * 8 + 4, 36, [255,255,0]); rgb(at.dark, 4 + 8 * 8 + 4, 36, [0,0,255])
             rgb(at.dark, 4 + 10 * 8 + 4, 36, [0,255,0])
             compare(Theme.cellsAt(null, 10), -1)
         }
-        // a narrower item holds fewer cells; the caps stay whole at its ends
         function test_cells_follow_the_width() {
             const cells = Qt.resolvedUrl("data/image-cells.png").toString()
             const own = {fit:5, sliceLeft:4, sliceRight:4, sliceTop:0, sliceBottom:0,
@@ -455,7 +421,6 @@ Item {
             wait(50)
             scene.Window.window.color = "black"
             const g = grabImage(f)
-            // 60 wide: 52 between the caps, 6.5 cells round to 7 of 52/7 px; half: three full, the head
             rgb(g, 1, 36, [255,0,0]); rgb(g, 58, 36, [255,0,255])
             rgb(g, Math.round(4 + 1.5 * 52 / 7), 36, [0,0,255]); rgb(g, Math.round(4 + 3.5 * 52 / 7), 36, [255,255,0])
             rgb(g, Math.round(4 + 5.5 * 52 / 7), 36, [0,255,0])
@@ -463,25 +428,22 @@ Item {
         }
         function test_drive_values_map_the_range() {
             const pr = (d) => Theme.styledOf({ source: "image", params: { drive: d } })
-            compare(Theme.driveNow(pr({by:"volume"}), 0.5).x, 0)                 // turn -135 … 135
+            compare(Theme.driveNow(pr({by:"volume"}), 0.5).x, 0)
             compare(Theme.driveNow(pr({by:"level", effect:"round", from:-90, to:90}), 0.25).y, -45)
             compare(Theme.driveNow(pr({by:"position", effect:"round", from:90, to:-90}), 0.25).x, 45)
             compare(Theme.driveNow(pr({by:"volume", effect:"frames", frames:28}), 1).x, 27)
             compare(Theme.driveNow(pr({by:"volume", effect:"frames", frames:5, from:4, to:0}), 0).x, 4)
             compare(Theme.driveShape(pr({by:"volume", effect:"across", direction:"down"})), Qt.vector4d(3, 2, 2, 0))
             verify(Theme.driveOf(pr({by:"nothing"})) === null)
-            // steps snap down to whole steps of 1/steps; frames ignore them
             compare(Theme.driveNow(pr({by:"volume", effect:"across", steps:20}), 0.649).x, 0.6)
             compare(Theme.driveNow(pr({by:"volume", effect:"across", steps:10}), 0.3).x, 0.3)
             compare(Theme.driveNow(pr({by:"volume", effect:"round", from:0, to:270, steps:3}), 0.99).y, 180)
             compare(Theme.driveNow(pr({by:"volume", effect:"across", steps:4}), 1).x, 1)
             compare(Theme.driveOf(pr({by:"volume", effect:"frames", frames:5, steps:3})).steps, 0)
-            // time loops at `rate` turns a second
             Theme.driveTime = 2.25
             fuzzyCompare(Theme.driveNow(pr({by:"time", effect:"across", rate:2}), undefined).x, 0.5, 0.0001)
             Theme.driveTime = 0
         }
-        // angleFrom "volume" reads as a volume turn; no player here, so volume 0
         function test_angleFrom_reads_as_a_volume_turn() {
             const d = Theme.driveOf(Theme.styledOf({ source: "image",
                 params: { angleFrom: "volume", angleMin: -120, angleMax: 150 } }))
@@ -491,7 +453,6 @@ Item {
             compare(layer.pal1.x, -120)
             verify(String(layer.lShader).endsWith("imagedrive.frag.qsb"))
         }
-        // A picture with no drive: the plain shader, a zero drive, and not one object more
         function test_no_drive_adds_nothing() {
             const count = (o) => { let n = 1; for (const c of o.children || []) n += count(c)
                                    for (const r of o.resources || []) n += count(r); return n }
@@ -504,12 +465,10 @@ Item {
             compare(pl.pal0, Qt.vector4d(0, 0, 0, 0)); compare(pl.pal1, Qt.vector4d(0, 0, 0, 0))
             compare(count(driven), count(plain))
         }
-        // the editor's rows write `drive`, and only `drive`
         function test_editor_rows_write_the_drive() {
             const ed = createTemporaryObject(driveEditor, scene)
             const pk = ed.picker
             wait(20)
-            // an angleFrom layer opens as a volume turn
             verify(findChild(ed, "drive_by_1").on); verify(findChild(ed, "drive_effect_0").on)
             mouseClick(findChild(ed, "drive_by_2"))
             compare(pk.stOwn.drive.by, "position")
@@ -531,7 +490,6 @@ Item {
             mouseClick(findChild(ed, "drive_effect_3"))
             findChild(ed, "drive_to_1").committed(0.25)
             compare(JSON.stringify(pk.stOwn.drive.to), JSON.stringify([0.5, 0.25]))
-            // steps: a number, or empty for none
             const steps = findChild(ed, "drive_steps")
             steps.forceActiveFocus(); steps.selectAll()
             keyClick(Qt.Key_1); keyClick(Qt.Key_2)

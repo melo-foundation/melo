@@ -1,0 +1,159 @@
+{
+ "collection": [
+  {
+   "id": 286463407,
+   "kind": "track",
+   "title": "Flamingo (Julien Mier Remix)",
+   "duration": 30000,
+   "full_duration": 196092,
+   "policy": "SNIP",
+   "monetization_model": "NOT_APPLICABLE",
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:286463407/93676208-94e7-47b8-801a-f646097866cd/preview/hls",
+      "preset": "mp3_0_0",
+      "duration": 30000,
+      "snipped": true,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mpeg"
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:286463407/93676208-94e7-47b8-801a-f646097866cd/preview/progressive",
+      "preset": "mp3_0_0",
+      "duration": 30000,
+      "snipped": true,
+      "format": {
+       "protocol": "progressive",
+       "mime_type": "audio/mpeg"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "user": {
+    "username": "Kero Kero Bonito"
+   },
+   "permalink_url": "https://soundcloud.com/kerokerobonito/flamingo-julien-mier-remix",
+   "artwork_url": "https://i1.sndcdn.com/artworks-Akgt33p1uyrb-0-large.jpg",
+   "publisher_metadata": {
+    "id": 286463407,
+    "urn": "soundcloud:tracks:286463407",
+    "artist": "Kero Kero Bonito",
+    "album_title": "[2017]",
+    "contains_music": true,
+    "upc_or_ean": "3663729007636",
+    "isrc": "FR9W11605689",
+    "explicit": false,
+    "c_line": "2016 Records Collection Label",
+    "c_line_for_display": "\u00a9 2016 Records Collection Label",
+    "writer_composer": "Gus Lobban, Jamie Bulled",
+    "release_title": "Flamingo (Julien Mier Remix)"
+   },
+   "sharing": "public"
+  },
+  {
+   "id": 1025059963,
+   "kind": "track",
+   "title": "Kero Kero Bonito - Flamingo( English Version)",
+   "duration": 197508,
+   "full_duration": 197512,
+   "policy": "ALLOW",
+   "monetization_model": "NOT_APPLICABLE",
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1025059963/4c164927-7a41-47af-85e1-e73b857e565a/stream/hls",
+      "preset": "aac_96k",
+      "duration": 197508,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:1025059963/bf064f25-45e8-4428-b3f0-628332096b17/stream/hls",
+      "preset": "abr_sq",
+      "duration": 197508,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "user": {
+    "username": "The Meme Bruh"
+   },
+   "permalink_url": "https://soundcloud.com/user-815613413/yt1scom-kero-kero-bonito-flamingo-english-version",
+   "artwork_url": "https://i1.sndcdn.com/artworks-AG3UWnjb4OybTkJE-CSt3ZQ-large.jpg",
+   "publisher_metadata": {
+    "id": 1025059963,
+    "urn": "soundcloud:tracks:1025059963",
+    "contains_music": true
+   },
+   "sharing": "public"
+  },
+  {
+   "id": 192251360,
+   "kind": "track",
+   "title": "Kero Kero Bonito - Flamingo",
+   "duration": 197636,
+   "full_duration": 197660,
+   "policy": "ALLOW",
+   "monetization_model": "NOT_APPLICABLE",
+   "media": {
+    "transcodings": [
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:192251360/cc210e82-fd8a-4739-8bb7-f8934c415af7/stream/hls",
+      "preset": "aac_160k",
+      "duration": 197636,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "sq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:192251360/f28b1b09-d801-4c68-a92c-cd27464f43cb/stream/hls",
+      "preset": "aac_96k",
+      "duration": 197636,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""
+      },
+      "quality": "lq"
+     },
+     {
+      "url": "https://api-v2.soundcloud.com/media/soundcloud:tracks:192251360/d21a7ae3-d108-4e72-a871-a5cc4b72fc6e/stream/hls",
+      "preset": "abr_sq",
+      "duration": 197636,
+      "snipped": false,
+      "format": {
+       "protocol": "hls",
+       "mime_type": "audio/mpegurl"
+      },
+      "quality": "sq"
+     }
+    ]
+   },
+   "user": {
+    "username": "SOGGY / \uc18c\uae30"
+   },
+   "permalink_url": "https://soundcloud.com/soggy_xxx/kero-kero-bonita-flamingo",
+   "artwork_url": "https://i1.sndcdn.com/artworks-000107499204-abkq3u-large.jpg",
+   "publisher_metadata": null,
+   "sharing": "public"
+  }
+ ],
+ "next_href": null
+}

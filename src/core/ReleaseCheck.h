@@ -5,22 +5,18 @@
 #include <QUrl>
 #include <QVariantList>
 #include <QVersionNumber>
+#include "UpdateChannel.h"
 #include <functional>
 
 class QNetworkAccessManager;
 
-// Where melo cannot update itself (Windows): offers the releases above the running
-// one that carry the installer, as AppImageUpdater offers its own; Update opens the
-// release page. The same QML surface as AppImageUpdater.
 class ReleaseCheck : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool supported READ supported CONSTANT)
-    // "" | "available"
     Q_PROPERTY(QString state READ state NOTIFY changed)
     Q_PROPERTY(QString version READ version NOTIFY changed)
     Q_PROPERTY(QString notesUrl READ notesUrl NOTIFY changed)
     Q_PROPERTY(bool canUpdate READ canUpdate CONSTANT)
-    // Update opens the release page instead of downloading
     Q_PROPERTY(bool opensPage READ opensPage CONSTANT)
     Q_PROPERTY(qint64 fetched READ zero CONSTANT)
     Q_PROPERTY(qint64 total READ zero CONSTANT)
@@ -29,22 +25,22 @@ class ReleaseCheck : public QObject {
     Q_PROPERTY(QString errorDetail READ none CONSTANT)
     Q_PROPERTY(QVariantList notes READ notes NOTIFY notesChanged)
     Q_PROPERTY(bool checking READ checking NOTIFY checkingChanged)
-    // the last check's answer: "" | "current" | "available" | "failed"
     Q_PROPERTY(QString checkResult READ checkResult NOTIFY checkingChanged)
+    Q_PROPERTY(bool leavesPreview READ leavesPreview NOTIFY changed)
+    Q_PROPERTY(QString previousVersion READ none CONSTANT)
 
 public:
     struct Offer {
         QString tag;
         QString label;
         QString url;
-        QVariantList notes;   // every offered release, newest first
+        QVariantList notes;
+        bool leavesPreview = false;
     };
-    // the releases in GitHub's list above `current` with an asset named `asset`;
-    // drafts and prereleases left out. No tag when there is none.
-    static Offer offers(const QByteArray& releasesJson, const QString& current, const QString& asset);
-    // 0.N.P from alpha-N(.P), X.Y.Z from vX.Y.Z; null for a named channel
+    static Offer offers(const QByteArray& releasesJson, const QString& current, const QString& asset,
+                        qint64 buildEpoch = 0, qint64 previewEpoch = 0);
+    static bool needsPreviewDate(const QByteArray& releasesJson, const QString& current, const QString& asset);
     static QVersionNumber tagVersion(const QString& tag);
-    // what Update may open: a page under https://github.com/melo-foundation/melo/
     static bool releasePage(const QUrl& url);
 
     static constexpr qint64 kIntervalMs = 24 * 60 * 60 * 1000;
@@ -65,14 +61,16 @@ public:
     QVariantList notes() const { return notes_; }
     bool checking() const { return checking_; }
     QString checkResult() const { return checkResult_; }
+    bool leavesPreview() const { return leavesPreview_ && state_ == QLatin1String("available"); }
 
     void setEnabled(bool on);
     void setReleasesUrl(const QUrl& url) { releasesUrl_ = url; }
     void setAsset(const QString& name) { asset_ = name; }
     void setCurrentVersion(const QString& v) { current_ = v; }
+    void setBuildEpoch(qint64 secs) { buildEpoch_ = secs; }
+    void setCommitUrl(const QUrl& url) { commitUrl_ = url; }
     void setSkipped(const QString& tag) { skipped_ = tag; }
     void setLaterUntil(qint64 ms) { laterUntilMs_ = ms; }
-    // what update() opens; QDesktopServices by default (tests record it)
     void setOpenUrl(std::function<void(const QUrl&)> open) { open_ = std::move(open); }
 
     Q_INVOKABLE void check();
@@ -82,6 +80,7 @@ public:
     Q_INVOKABLE void update();
     Q_INVOKABLE void restart() {}
     Q_INVOKABLE void retry() { checkNow(); }
+    Q_INVOKABLE void rollBack() {}
 
 signals:
     void changed();
@@ -94,11 +93,14 @@ signals:
 
 private:
     void finish(const QString& result);
+    void offer(const Offer& o);
     void setState(const QString& s);
 
     QNetworkAccessManager* nam_ = nullptr;
     QTimer tick_;
-    QUrl releasesUrl_;
+    QUrl releasesUrl_, commitUrl_;
+    qint64 buildEpoch_ = 0;
+    bool leavesPreview_ = false;
     QString asset_;
     QString current_;
     QString state_, version_, url_, tag_, checkResult_, skipped_, announced_;

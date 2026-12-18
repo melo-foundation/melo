@@ -7,11 +7,8 @@
 #include <QtEndian>
 #include <cstring>
 
-// What an AppImage says about itself: its ELF sections, and the update
-// information appimagetool -u writes into `.upd_info`.
 namespace appimage {
 
-// The named section's bytes, or empty. Reads ELF32 and ELF64 of either byte order.
 inline QByteArray elfSection(const QString& path, const QByteArray& name) {
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) return {};
@@ -52,8 +49,6 @@ inline QByteArray elfSection(const QString& path, const QByteArray& name) {
     return {};
 }
 
-// `gh-releases-zsync|owner|repo|channel|file`: channel is `latest` or a tag;
-// the file name may hold `*`.
 struct UpdateInfo {
     QString owner, repo, channel, zsyncName;
     bool valid() const { return !owner.isEmpty() && !repo.isEmpty() && !channel.isEmpty() && !zsyncName.isEmpty(); }
@@ -65,9 +60,11 @@ struct UpdateInfo {
         return channel == QLatin1String("latest") ? base + QStringLiteral("latest")
                                                   : base + QStringLiteral("tags/") + channel;
     }
-    // the commit a tag names, read for a rolling tag's date; the caller appends the tag
-    QString commitsUrl() const {
-        return QStringLiteral("https://api.github.com/repos/%1/%2/commits/").arg(owner, repo);
+    QString latestUrl() const {
+        return QStringLiteral("https://api.github.com/repos/%1/%2/releases/latest").arg(owner, repo);
+    }
+    QString commitUrl() const {
+        return QStringLiteral("https://api.github.com/repos/%1/%2/commits/%3").arg(owner, repo, channel);
     }
     bool matchesAsset(const QString& asset) const {
         return QRegularExpression(QRegularExpression::wildcardToRegularExpression(zsyncName))
@@ -83,9 +80,8 @@ inline UpdateInfo parseUpdateInfo(const QByteArray& raw) {
     return { p[1], p[2], p[3], p[4] };
 }
 
-// "Alpha N" / "Alpha N.P" from an alpha-N(.P) tag, as the releases are named;
-// "melo X.Y.Z" from a v-number; any other tag by its release's name
 inline QString versionLabel(const QString& tag, const QString& name) {
+    static const QRegularExpression melo(QStringLiteral("(?:^|\\W)melo(?:\\W|$)"), QRegularExpression::CaseInsensitiveOption);
     static const QRegularExpression alpha(QStringLiteral("^alpha-(\\d+)(?:\\.(\\d+))?$"));
     const auto m = alpha.match(tag);
     if (m.hasMatch())
@@ -93,11 +89,10 @@ inline QString versionLabel(const QString& tag, const QString& name) {
     static const QRegularExpression semver(QStringLiteral("^v?(\\d+\\.\\d+(?:\\.\\d+)?)$"));
     const auto v = semver.match(tag);
     if (v.hasMatch()) return QStringLiteral("melo ") + v.captured(1);
-    return QStringLiteral("melo ") + (name.trimmed().isEmpty() ? tag : name.trimmed());
+    const QString n = name.trimmed().isEmpty() ? tag : name.trimmed();
+    return melo.match(n).hasMatch() ? n : QStringLiteral("melo ") + n;
 }
 
-// A release's notes as Markdown that loads nothing: images become their alt
-// text, raw HTML goes, autolinks become plain links.
 inline QString safeMarkdown(QString md) {
     md.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
     static const QRegularExpression autolink(QStringLiteral("<(https?://[^>\\s]+)>"));
@@ -111,14 +106,12 @@ inline QString safeMarkdown(QString md) {
     return md.trimmed();
 }
 
-// A security release's notes carry a "**Security update.**" line
 inline const QRegularExpression& securityLine() {
     static const QRegularExpression line(QStringLiteral("^[ \\t>]*[*_]*[ \\t]*security update\\.?[ \\t]*[*_]*[ \\t\\r]*$\\n?"),
                                          QRegularExpression::CaseInsensitiveOption | QRegularExpression::MultilineOption);
     return line;
 }
 inline bool securityNotes(const QString& md) { return securityLine().match(md).hasMatch(); }
-// the notes as shown: the window's tag replaces the line
 inline QString withoutSecurityLine(QString md) { return md.remove(securityLine()); }
 
-}   // namespace appimage
+}

@@ -1,7 +1,7 @@
 #include "CrashLog_win.h"
 
 #include <windows.h>
-#include <dbghelp.h>   // types only: dbghelp.dll is loaded when a crash happens
+#include <dbghelp.h>
 #include <atomic>
 #include <cstdarg>
 #include <cstdio>
@@ -12,7 +12,7 @@ namespace {
 
 LPTOP_LEVEL_EXCEPTION_FILTER g_prev = nullptr;
 std::atomic<bool> g_inCrash{false};
-wchar_t g_dumpDir[MAX_PATH] = L"";   // where minidumps go; empty: none
+wchar_t g_dumpDir[MAX_PATH] = L"";
 
 void out(const char* fmt, ...) {
     char buf[768];
@@ -61,7 +61,6 @@ struct DbgHelp {
     }
 };
 
-// "<module>+0x<offset> <symbol>+0x<disp>" for one code address
 void frame(int i, DWORD64 pc, const DbgHelp& dbg) {
     if (!pc) {
         out("[crash]  #%d 0x0 (a call through a null pointer)\n", i);
@@ -88,7 +87,6 @@ void frame(int i, DWORD64 pc, const DbgHelp& dbg) {
         s->MaxNameLen = 255;
         DWORD64 disp = 0;
         if (dbg.fromAddr(GetCurrentProcess(), pc, &disp, s)) {
-            // without a PDB the name is only the nearest export
             bool exportOnly = false;
             IMAGEHLP_MODULE64 mi = {};
             mi.SizeOfStruct = sizeof mi;
@@ -101,7 +99,6 @@ void frame(int i, DWORD64 pc, const DbgHelp& dbg) {
         static_cast<unsigned long long>(off), sym);
 }
 
-// melo-<pid>-<tick>.dmp in the log folder: threads, stacks and modules, for a debugger
 void writeDump(EXCEPTION_POINTERS* ep) {
     if (!g_dumpDir[0]) return;
     using DumpFn = BOOL(WINAPI*)(HANDLE, DWORD, HANDLE, MINIDUMP_TYPE, PMINIDUMP_EXCEPTION_INFORMATION,
@@ -124,14 +121,13 @@ void writeDump(EXCEPTION_POINTERS* ep) {
     out(ok ? "[crash] minidump %s\n" : "[crash] minidump failed: %s\n", p8);
 }
 
-// abort() (qFatal, std::terminate) raises no exception: the stack of the calling thread, then the dump
 void onAbort(int) {
     if (g_inCrash.exchange(true)) return;
     out("[crash] abort, thread %lu\n", GetCurrentThreadId());
     CONTEXT ctx = {};
     RtlCaptureContext(&ctx);
     EXCEPTION_RECORD er = {};
-    er.ExceptionCode = 0xE0000003;   // melo's own: "abort"
+    er.ExceptionCode = 0xE0000003;
 #if defined(_M_X64) || defined(__x86_64__)
     er.ExceptionAddress = reinterpret_cast<PVOID>(ctx.Rip);
 #endif
@@ -169,7 +165,6 @@ LONG WINAPI onCrash(EXCEPTION_POINTERS* ep) {
                 DWORD64 establisher = 0;
                 RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, ctx.Rip, fn, &ctx, &handlerData, &establisher, nullptr);
             } else {
-                // a leaf, or a call to a bad address: the return address is on top of the stack
                 if (ctx.Rsp < lo || ctx.Rsp + 8 > hi) break;
                 ctx.Rip = *reinterpret_cast<const DWORD64*>(ctx.Rsp);
                 ctx.Rsp += 8;
@@ -182,7 +177,7 @@ LONG WINAPI onCrash(EXCEPTION_POINTERS* ep) {
     return g_prev ? g_prev(ep) : EXCEPTION_CONTINUE_SEARCH;
 }
 
-} // namespace
+}
 
 void installCrashLog() {
     g_prev = SetUnhandledExceptionFilter(&onCrash);

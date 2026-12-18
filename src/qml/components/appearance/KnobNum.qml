@@ -3,7 +3,6 @@ import ".."
 import "../.."
 import "../bararrange.js" as B
 
-// An arranger knob of a number: its slider's range always holds the value the document has
 Item {
     id: kn
     property var arranger: null
@@ -25,7 +24,6 @@ Item {
         label: kn.label
         value: String(Math.round(sl.live * 10) / 10)
         controlWidth: Theme.sp(130)
-        // a drag draws on the bar as it goes and writes once, on release
         MSlider {
             id: sl
             objectName: "numSlider:" + kn.tag

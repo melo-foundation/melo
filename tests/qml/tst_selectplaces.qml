@@ -5,21 +5,15 @@ import "../../src/qml/components"
 import "../../src/qml/components/appearance"
 import "../../src/qml/components/appearance/placenames.js" as Names
 
-// A tint's Places window: every place the tint colours, by plain name under where
-// it shows; a row outlines its items, − hands the place back, and the outlines go
-// with the window. The editor's overlay outlines just what the window names.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_selectplaces.qml
 Item {
     id: root
     width: 600; height: 400
 
-    // stands in for ThemeBackend: a part is coloured from "<role>[::edge]"
     QtObject {
         id: stub
         property var places: []
         property var released: []
         property int calls: 0
-        // a key handed back at a scope: an untinted entry there, which its items now read
         property var scoped: ({})
         function nodeValue(sel, scope, part, chain) {
             calls++
@@ -59,7 +53,6 @@ Item {
         function init() { ThemeEdit.placesBackend = stub; ThemeEdit.placesMemo = ({}); stub.released = []; stub.assigned = []; stub.scoped = ({}) }
         function cleanup() { ThemeEdit.placesOutline = []; ThemeEdit.outlineRoles = []; ThemeEdit.outlineScope = ""; ThemeEdit.clear() }
 
-        // ---- the overlay ----
         function test_the_overlay_outlines_what_the_window_names() {
             verify(!ThemeEdit.open)
             ThemeEdit.placesOutline = [card]
@@ -84,7 +77,6 @@ Item {
             verify(!host.reachHolds.has(inner))
         }
 
-        // ---- names ----
         function test_places_have_plain_names() {
             compare(Names.name("player", "Surface.Player", "surface", "face", ""), "Player bar background")
             compare(Names.name("tabFaceActive", "Surface.Control.Button.Tab:active", "surface", "edge", ""), "Tab outline (chosen)")
@@ -96,7 +88,6 @@ Item {
             compare(Names.name("textDimOnButton", "x", "ink", "", "View tabs"), "Dim text on button")
         }
 
-        // ---- the window ----
         function open(places) {
             stub.places = places
             const w = createTemporaryObject(winComp, root)
@@ -128,7 +119,6 @@ Item {
             compare(host.reach, [toast])
             w.hoverIndex = -1
             compare(ThemeEdit.placesOutline, [])
-            // a chosen row stays outlined, and the editor's pick is left alone
             w.choose(w.rows.find(r => r.key === "card"))
             compare(ThemeEdit.placesOutline, [card])
             compare(ThemeEdit.item, null)
@@ -140,13 +130,11 @@ Item {
                             { key: "menu", node: "menu", part: "", scope: "", slot: 0 }])
             w.remove(w.rows.find(r => r.key === "toast"))
             compare(stub.released, ["toast|player||t1"])
-            // its items read the scoped key now: the row goes, the place is listed as not on screen
             verify(!w.rows.some(r => r.name === "Toast background"), JSON.stringify(rowsOf(w)))
             w.remove(w.rows.find(r => r.key === "menu"))
             compare(stub.released[1], "menu|||t1")
             w.visible = false
         }
-        // Pick: the next thing picked takes the tint, and the window lists it
         function test_pick_assigns_the_picked_thing() {
             const w = open([])
             ThemeEdit.placesPick = "t1"

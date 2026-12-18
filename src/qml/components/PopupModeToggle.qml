@@ -2,8 +2,6 @@ import QtQuick
 import "."
 import ".."
 
-// Two options, Visualizer | Video unless named, in the style the theme gives
-// toggles. Reports a pick; the owner saves it and sets `video` (the right one).
 Item {
     id: root
     property bool video: false
@@ -14,7 +12,6 @@ Item {
     readonly property string themeLabel: leftLabel + " · " + rightLabel
     readonly property bool segmented: Theme.toggles === "segment"
     readonly property bool plated: Theme.npPlates && !segmented && !segVis.ringed
-    // the segment track or solid plate draws this far around the strip
     readonly property real padX: segmented ? Theme.tabTrackPad : plated ? Theme.npPlatePad : 0
     readonly property real padY: segmented ? Theme.tabTrackPad : plated ? Theme.npPlatePad / 2 : 0
     implicitWidth: row.width + padX * 2

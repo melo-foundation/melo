@@ -2,7 +2,6 @@ import QtQuick
 import ".."
 import "../.."
 
-// An arranger knob of a length: Fit, Fill or Fixed, and the px with Fixed
 Column {
     id: ks
     property var arranger: null

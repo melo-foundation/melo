@@ -1,31 +1,52 @@
 #pragma once
+#include "SoundServer.h"
 #include <QObject>
 #include <QTimer>
+#include <cstdlib>
+#include <cstring>
 #include <memory>
 
-// melo's stream volume on PipeWire, faded so a jump does not click. PipeWire applies a
-// stream's channel volume between two samples; its node-wide volume can ramp instead
-// (audioconvert's volumeRampSamples). A change keeps the channel volume, which the desktop's
-// mixer shows, at the new level, and ramps the node volume across the difference:
-//   up:   channel = new, node = old/new at once (no audible change), then node ramps to 1
-//   down: node ramps to new/old, then channel = new, node = 1 at once (no audible change)
-// libpipewire is loaded at run time; without it, or before melo's stream exists, set()
-// returns false and the caller sets the volume another way.
+inline int parsePwRate(const char* s) {
+    if (!s) return 0;
+    if (const char* slash = std::strchr(s, '/')) {
+        char* end = nullptr;
+        if (std::strtol(s, &end, 10) != 1 || end != slash) return 0;
+        s = slash + 1;
+    }
+    char* end = nullptr;
+    const long rate = std::strtol(s, &end, 10);
+    return end != s && *end == '\0' && rate > 0 && rate <= 1536000 ? int(rate) : 0;
+}
+
 class PipeWireVolume : public QObject {
     Q_OBJECT
 public:
-    // `tag` is the value of the melo.output stream property the stream carries
     explicit PipeWireVolume(const QByteArray& tag, QObject* parent = nullptr);
     ~PipeWireVolume() override;
     static constexpr const char* kTagKey = "melo.output";
-    bool set(double gain);   // linear gain; false: not reachable, set it another way
+    bool set(double gain);
+    int graphRate() const;
+    int deviceRate() const;
+    unsigned readings() const;
+    ServerReading reading() const;
+    static int formatRate(const struct spa_pod* format);
+    static QString formatName(const struct spa_pod* format, int* depth = nullptr);
+    struct DeviceGain {
+        double volume = 1, soft = 1;
+        bool muted = false;
+        double applied() const { return volume * soft; }
+    };
+    static void readDeviceProps(const struct spa_pod* props, DeviceGain& gain);
+    static int graphAfterFormat(int graphRate, int deviceRate, int formatRate) {
+        return formatRate == deviceRate ? graphRate : 0;
+    }
 
 private:
     struct Impl;
     std::unique_ptr<Impl> d_;
     QTimer settle_;
-    double pending_ = -1;   // a level asked for during a ramp
-    float rampTo_ = -1;     // the channel level a ramp down hands over to
+    double pending_ = -1;
+    float rampTo_ = -1;
     void apply(double gain);
     void finishRamp();
 };

@@ -3,36 +3,25 @@ import ".."
 import "../.."
 import "../downloads.js" as Dl
 
-// The plain page at rest: the cover is the screen, with the title and the
-// artist under it, and nothing to read.
 Item {
     id: pane
     property var np
     clip: true
 
-    // With the words on, the cover shrinks and moves up to make room for them.
     readonly property bool words: !!(np && np.showWords && np.hasWords)
-    // Only the words switch animates, through wordsT, and the geometry is read
-    // off it. Easing the geometry itself would ease every resize frame, and
-    // the cover would trail the edge being dragged.
     property real wordsT: words ? 1 : 0
     Behavior on wordsT { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
     function lerp(a, b) { return a + (b - a) * wordsT }
 
-    // The page it morphs FROM already has the artwork on screen at this exact
-    // size, so it travels here rather than being drawn twice and cross-faded.
-    // The cover keeps its place in the layout eitherway.
     property bool coverVisible: true
     property bool metaVisible: true
     readonly property real coverX: header.x + cover.x
     readonly property real coverY: header.y + cover.y
     readonly property real coverW: cover.width
-    // where the title block lands, so the one travelling in can aim at it
     readonly property real metaX: header.x
     readonly property real metaY: header.y + cover.height + 14
     readonly property real metaW: header.width
 
-    // npText "plate": the words on a solid plate
     Surface {
         objectName: "npWordsPlate"
         readonly property string themeScope: "np.wordsPlate"
@@ -50,7 +39,6 @@ Item {
         np: pane.np
         x: (pane.width - width) / 2
         y: header.y + header.height + 26
-        // the page's inset, plus the wider band a full-page column stands in
         width: Math.min(pane.width - GridUi.padX - 60, 620)
         height: pane.height - y - GridUi.padBottom - 14
         fontSize: 17
@@ -83,9 +71,8 @@ Item {
             Image {
                 id: coverImg
                 anchors.fill: parent
-                // the same picture at a new size keeps its frame until the new one is decoded
                 property url readySource: ""
-                source: pane.np ? GridUi.tone(pane.np.art, visible, parent) : ""; retainWhileLoading: GridUi.retain; smooth: !GridUi.cellPictures
+                source: pane.np ? GridUi.tone(pane.np.art, visible, parent, pane.np.src) : ""; retainWhileLoading: GridUi.retain; smooth: !GridUi.cellPictures
                 sourceSize: GridUi.cellPictures ? GridUi.decodeSize(width, height, Screen.devicePixelRatio, -1) : Qt.size(-1, -1)
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
@@ -96,11 +83,11 @@ Item {
                                  Math.round(width * Screen.devicePixelRatio) + "x" + Math.round(height * Screen.devicePixelRatio))
                 }
             }
-            Image {   // the card's picture over the last one until the large one is in
+            Image {
                 anchors.fill: parent
                 readonly property bool waiting: !!pane.np && pane.np.lowArt.length > 0 && coverImg.status !== Image.Ready
                                                 && coverImg.readySource !== coverImg.source
-                source: waiting ? GridUi.tone(pane.np.lowArt, visible, parent) : ""
+                source: waiting ? GridUi.tone(pane.np.lowArt, visible, parent, pane.np.src) : ""
                 smooth: !GridUi.cellPictures
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
@@ -116,12 +103,15 @@ Item {
             spacing: 3
             visible: pane.metaVisible
 
+            readonly property NameSwap titleSwap: NameSwap { label: classicTitle; text: pane.np ? pane.np.title : "" }
+            readonly property NameSwap artistSwap: NameSwap { label: classicArtist; text: pane.np ? pane.np.shownChannel : "" }
             ScrollText {
+                id: classicTitle
                 readonly property string themeScope: "np.title"
                 readonly property string themeLabel: "Track title"
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
-                text: pane.np ? pane.np.title : ""
+                text: meta.titleSwap.shown
                 ink: "text"
                 step: Theme.typeOn ? "npTitle@19" : ""; font { pixelSize: Theme.fs(19, "npTitle"); family: Theme.fontFamily
                        weight: Theme.fw(Theme.weightBold, "npTitle@19") }
@@ -132,7 +122,7 @@ Item {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 id: classicArtist
-                text: pane.np ? pane.np.shownChannel : ""
+                text: meta.artistSwap.shown
                 onTextChanged: function() { Dl.pulse(classicArtist, classicArtist.text) }
                 Component.onCompleted: if (text.charAt(0) === "\u2060") Dl.pulse(classicArtist, text)
                 ink: "textDim"

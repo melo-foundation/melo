@@ -4,10 +4,6 @@
 #include <QFile>
 #include <QRegularExpression>
 
-// Text sized through Theme.fs() follows font family and scale; a box sized with
-// a literal pixel count does not, so "1:02:33" clips to "1:02". Theme.sp() is
-// the literal's replacement. This reads the QML as text and fails on the two
-// ways a box stops tracking the type it holds.
 class TestFontReactive : public QObject {
     Q_OBJECT
 
@@ -26,12 +22,7 @@ class TestFontReactive : public QObject {
     }
 
 private slots:
-    // Every Text draws in the chosen family at the chosen size. One that names
-    // neither inherits whatever the parent happened to be, which is the system
-    // default for anything not nested under other text.
     void everyLabelUsesTheThemeFont() {
-        // glyph-only decorations: a caret or a tick is an icon spelled with a
-        // character, and has no business changing when the reading font does
         static const QRegularExpression glyph(
             QStringLiteral("text:\\s*\"[^A-Za-z0-9]{0,2}\""));
         QRegularExpression block(
@@ -40,9 +31,6 @@ private slots:
         for (const QString& path : qmlFiles()) {
             if (path.contains(QStringLiteral("/style/"))) continue;
             const QString src = read(path);
-            // a primitive that republishes its label's font (ScrollText, the
-            // skeletons) IS the caller's font — it has no opinion of its own
-            // to bind, and every caller supplies one
             if (src.contains(QStringLiteral("alias font"))) continue;
             auto it = block.globalMatch(src);
             while (it.hasNext()) {
@@ -55,8 +43,6 @@ private slots:
                 }
                 const QString body = src.mid(start, i - start);
                 if (body.contains(QStringLiteral("family"))) continue;
-                // `font: other.font` adopts a font that is itself bound —
-                // naming the family again would only be a second copy of it
                 if (body.contains(QRegularExpression(
                         QStringLiteral("font\\s*:\\s*[A-Za-z_]"))))
                     continue;
@@ -72,7 +58,6 @@ private slots:
                             + bad.join("\n  ")));
     }
 
-    // A glyph size that is not fs() ignores the font-size setting outright.
     void everyGlyphSizeGoesThroughFs() {
         QRegularExpression px(
             QStringLiteral("pixelSize\\s*:\\s*(?!Theme\\.fs\\()([^\\n]*)"));
@@ -83,10 +68,8 @@ private slots:
             auto it = px.globalMatch(src);
             while (it.hasNext()) {
                 const QString rest = it.next().captured(1).simplified();
-                // a size derived from another size is already scaled
                 if (rest.contains(QStringLiteral("Theme.fs"))) continue;
                 if (rest.contains(QStringLiteral("font.pixelSize"))) continue;
-                // a FontMetrics' fixed size, read as a ratio and never drawn
                 if (rest.endsWith(QStringLiteral("// measuring size"))) continue;
                 bad << QFileInfo(path).fileName() + ": pixelSize: " + rest;
             }
@@ -96,9 +79,6 @@ private slots:
                             + bad.join("\n  ")));
     }
 
-    // The boxes: a Text given a literal width elides or overflows the moment
-    // the type outgrows it. It must come from Theme.sp(), from implicitWidth,
-    // or from something that itself tracks one of those.
     void noLiteralWidthOnALabel() {
         QRegularExpression block(QStringLiteral("\\b(Text|SkeletonValue"
                                                 "|SkeletonText|ScrollText)\\s*\\{"));

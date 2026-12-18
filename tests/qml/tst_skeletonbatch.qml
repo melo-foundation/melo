@@ -2,8 +2,6 @@ import QtQuick
 import QtTest
 import "../../src/qml/components/skeletonmodel.js" as SkeletonModel
 
-// A list filled from its source arrives in one insert, whatever its length: a playlist
-// of 5,000 tracks is one rowsInserted, not 5,000 relayouts.
 TestCase {
     name: "SkeletonBatch"
     ListModel { id: m }
@@ -41,5 +39,15 @@ TestCase {
         compare(m.count, 30)
         compare(inserts, 1)
         compare(m.get(29).vid, "b29")
+    }
+
+    function test_a_tile_track_carries_its_artists_as_a_list() {
+        const row = SkeletonModel.toRow({ id: "v1", title: "T", album: "A", albumId: "MPRE1", year: 2020, artists: ["X", "Y"] })
+        const t = SkeletonModel.tileTrack(row)
+        compare(t.artists, ["X", "Y"])
+        compare([t.album, t.albumId, t.year], ["A", "MPRE1", 2020])
+        const ids = SkeletonModel.tileTrack(SkeletonModel.toRow({ id: "v2", album: "A", artists: ["X"], artistIds: ["UC1"] }))
+        compare([ids.artists, ids.artistIds], [["X"], ["UC1"]])
+        verify(SkeletonModel.tileTrack(SkeletonModel.toRow({ id: "v3", artists: ["X"] })).artists === undefined)
     }
 }

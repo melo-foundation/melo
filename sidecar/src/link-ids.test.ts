@@ -4,7 +4,6 @@ import { LinkQueue, Refused, linksOf, GAP_MIN_MS, GAP_MAX_MS, HOUR_MAX, BACKOFF_
 const ch = (n: number) => "UC" + String(n).padStart(22, "x");
 const ids = (n: number) => Array.from({ length: n }, (_, i) => ch(i + 1));
 
-// a clock that moves only when the queue sleeps
 function harness(answer: (id: string, n: number) => Promise<ArtistIds | null> = async () => null, random = () => 0.5) {
   const h = { clock: 0, asks: [] as Array<{ id: string; at: number }>, sleeps: [] as number[], found: [] as string[] };
   const net: LinkNet = {
@@ -50,7 +49,6 @@ describe("the link queue", () => {
     void q.learn([ch(99)]);
     await sweep;
     expect(h.asks[0].id === ch(99) || h.asks[1].id === ch(99)).toBe(true);
-    // and once a session
     await q.learn([ch(99)]);
     expect(h.asks.filter((a) => a.id === ch(99)).length).toBe(1);
   });
@@ -76,7 +74,6 @@ describe("the link queue", () => {
     expect(waits[0]).toBe(BACKOFF_FIRST_MS);
     expect(waits[1]).toBe(BACKOFF_FIRST_MS * 2);
     expect(Math.max(...waits)).toBe(BACKOFF_MAX_MS);
-    // the refused id is asked again, then the next goes at the usual gap
     expect(h.asks.slice(-2).map((a) => a.id)).toEqual([ch(1), ch(2)]);
     expect(waits[waits.length - 1]).toBeLessThan(GAP_MAX_MS);
   });

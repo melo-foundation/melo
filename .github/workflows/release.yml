@@ -3,10 +3,11 @@ name: release
 # An alpha-N tag (alpha-N.P for a fix) builds Alpha N as a draft release,
 # after the tests pass. Packages carry the version in CMakeLists.txt, 0.N.P.
 # The nightly builds once a day from main, and only when main has moved since
-# the last one.
+# the last one. The rolling preview tag builds the next line's pre-release
+# (0.N+1.0-preview) as a pre-release, never in the package repositories.
 on:
   push:
-    tags: ['alpha-*']
+    tags: ['alpha-*', 'preview']
   schedule:
     - cron: '30 2 * * *'
   workflow_dispatch:
@@ -32,17 +33,21 @@ env:
   PNPM_VERSION: 10.30.3
   # 22.04 is the oldest supported LTS, so the builds run on its glibc.
   # No apt cmake: Qt 6.12 needs 3.25, 22.04's is 3.22; the runner's is 3.31.
-  # libbrotli1 and libpcre2-8-0 are named so apt upgrades the runner's copies, which the full AppImage bundles.
+  # libbrotli1, libpcre2-8-0 and the krb5 libraries are named so apt upgrades the runner's copies, which the full AppImage bundles.
   APT_PACKAGES: >-
-    ninja-build libgl1-mesa-dev libglew-dev
+    ninja-build ccache libgl1-mesa-dev libglew-dev
     libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
     gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
     gstreamer1.0-pulseaudio gstreamer1.0-alsa
     glib-networking patchelf libsoup-3.0-0 libfuse2 libbrotli1 libpcre2-8-0
+    libgssapi-krb5-2 libkrb5-3 libk5crypto3 libkrb5support0
+    flex bison nettle-dev libpulse-dev libasound2-dev libvpx-dev libopus-dev ffmpeg
+    libvorbis-dev libogg-dev libflac-dev libwavpack-dev libmpg123-dev
     libwayland-dev libssl-dev zlib1g-dev xvfb
     fontconfig libfontconfig-dev libfreetype-dev
     libx11-dev libxext-dev libxrender-dev libxi-dev libxfixes-dev
     ^libxcb.*-dev libxkbcommon-dev libxkbcommon-x11-dev libegl-dev
+    libpipewire-0.3-dev libkrb5-dev
 
 jobs:
   plan:
@@ -56,6 +61,11 @@ jobs:
         with: { persist-credentials: false }
       - id: plan
         run: |
+          if [ "$GITHUB_REF" = refs/tags/preview ]; then
+            echo "kind=preview" >> "$GITHUB_OUTPUT"
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [[ "$GITHUB_REF" == refs/tags/alpha-* ]]; then
             [[ "$GITHUB_REF_NAME" =~ ^alpha-([0-9]+)(\.([0-9]+))?$ ]] \
               || { echo "::error::alpha tags are alpha-N or alpha-N.P, got $GITHUB_REF_NAME"; exit 1; }
@@ -80,7 +90,7 @@ jobs:
 
   tests:
     needs: plan
-    if: needs.plan.outputs.kind == 'alpha'
+    if: needs.plan.outputs.kind == 'alpha' || needs.plan.outputs.kind == 'preview'
     uses: ./.github/workflows/ci.yml
 
   # Static Qt with melo's patch, linked against a static ICU whose data
@@ -276,24 +286,36 @@ jobs:
           path: node-ptrc
           key: ${{ steps.node.outputs.cache-primary-key }}
 
+  # package runs alongside every test; publish waits for them all
   windows:
     needs: plan
     if: needs.plan.outputs.build == 'true'
     uses: ./.github/workflows/windows.yml
+    with:
+      prerelease: ${{ needs.plan.outputs.kind == 'preview' && 'preview' || '' }}
+      part: package
+  windows-tests:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    uses: ./.github/workflows/windows.yml
+    with:
+      prerelease: ${{ needs.plan.outputs.kind == 'preview' && 'preview' || '' }}
+      part: tests
 
   package:
-    needs: [plan, tests, qt, node, windows]
+    needs: [plan, qt, node, windows]
     if: >-
       !cancelled() && needs.plan.outputs.build == 'true'
       && needs.qt.result == 'success' && needs.node.result == 'success'
       && needs.windows.result == 'success'
-      && (needs.tests.result == 'success' || needs.tests.result == 'skipped')
     runs-on: ubuntu-22.04
     timeout-minutes: 120
     env:
       KIND: ${{ needs.plan.outputs.kind }}
-      # the nightly follows the nightly; every release follows the latest release
-      UPDATE_CHANNEL: ${{ needs.plan.outputs.kind == 'nightly' && 'nightly' || 'latest' }}
+      # the nightly follows the nightly, the preview the preview; every release follows the latest release
+      UPDATE_CHANNEL: ${{ needs.plan.outputs.kind == 'alpha' && 'latest' || needs.plan.outputs.kind }}
+      # CMake reads it: the preview is 0.N+1.0-preview
+      MELO_PRERELEASE: ${{ needs.plan.outputs.kind == 'preview' && 'preview' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { persist-credentials: false }
@@ -346,19 +368,46 @@ jobs:
       - name: projectM
         run: scripts/setup-vendor.sh --static
 
+      # the build's objects, kept between runs: each run restores the newest and saves its own
+      - name: Compiler cache
+        id: ccache
+        run: |
+          {
+            echo "CCACHE_DIR=$RUNNER_TEMP/ccache"
+            echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+            echo "CCACHE_MAXSIZE=2G"
+          } >> "$GITHUB_ENV"
+          echo "key=ccache-package-gcc$(gcc -dumpfullversion)-" >> "$GITHUB_OUTPUT"
+      - name: Restore compiler cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ${{ steps.ccache.outputs.key }}${{ github.run_id }}
+          restore-keys: ${{ steps.ccache.outputs.key }}
+
       - name: Build melo
+        id: build
         run: |
           export LD_LIBRARY_PATH="$GITHUB_WORKSPACE/icu-out/lib:${LD_LIBRARY_PATH:-}"
           cmake -B build -S . -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_PREFIX_PATH="$GITHUB_WORKSPACE/qt-static;$GITHUB_WORKSPACE/icu-out" \
-            -DMELO_STATIC_QT=ON -DCMAKE_EXE_LINKER_FLAGS=-flto=auto | tee configure.log
+            -DMELO_STATIC_QT=ON -DCMAKE_EXE_LINKER_FLAGS=-flto=auto \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache | tee configure.log
           grep -q "melo: glass blur NATIVE" configure.log \
             || { echo "::error::blur compiled out"; exit 1; }
           if grep -q "static platform plugin missing" configure.log; then
             echo "::error::a Qt platform plugin is missing"; exit 1
           fi
+          grep -q "melo: video planes ON" configure.log \
+            || { echo "::error::video planes compiled out"; exit 1; }
+          grep -q "melo: plugin call guard ON" configure.log \
+            || { echo "::error::plugin call guard compiled out"; exit 1; }
+          grep -q "melo: PipeWire volume fades 1" configure.log \
+            || { echo "::error::PipeWire volume fades compiled out"; exit 1; }
           # the tests run in ci.yml; each one here is a full LTO link
-          cmake --build build -j"$(nproc)" --target melo melo-plugin-box
+          ccache -z
+          cmake --build build -j"$(nproc)" --target melo melo-plugin-box melo-mecab melo-smb
+          ccache -s
 
       - name: Check the build
         run: |
@@ -382,6 +431,12 @@ jobs:
             tail -40 smoke.log; echo "::error::the static Qt lacks patches/qtdeclarative-*.patch"; exit 1; }
           # the plugin sandbox applies on this kernel
           ./build/melo-plugin-box --probe || { echo "::error::melo-plugin-box --probe failed"; exit 1; }
+      - name: Save compiler cache
+        if: always() && steps.build.outcome != 'skipped' && steps.build.outcome != 'cancelled'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ${{ steps.ccache.outputs.key }}${{ github.run_id }}
 
       - name: Assemble AppDir
         run: |
@@ -398,6 +453,10 @@ jobs:
           cp vendor/ffmpeg/bin/fpcalc $D/bin/fpcalc
           # plugins do not start without it
           cp build/melo-plugin-box $D/bin/melo-plugin-box
+          # MeCab's helper for Japanese readings; the sidecar starts it
+          install -m755 -s build/melo-mecab $D/bin/melo-mecab
+          # the network share helper; the sidecar starts it where no desktop mount is
+          install -m755 -s build/melo-smb $D/bin/melo-smb
           cp vendor/ffmpeg/COPYING.LGPLv2.1 $D/share/melo/ffmpeg-COPYING.LGPLv2.1
           cp vendor/ffmpeg/chromaprint-LICENSE.md $D/share/melo/chromaprint-LICENSE.md
           cp LICENSE THIRD-PARTY.md $D/share/melo/
@@ -407,7 +466,12 @@ jobs:
           cp resources/io.github.melo_foundation.melo.metainfo.xml \
              $D/share/metainfo/io.github.melo_foundation.melo.appdata.xml
           # every bundle the sidecar build writes ships
-          cp sidecar/dist/melo-*.mjs $D/share/melo/
+          cp sidecar/dist/melo-*.mjs sidecar/dist/melo-readings.cjs $D/share/melo/
+          # the plugins melo ships; the sidecar loads them beside itself
+          cp -r sidecar/dist/plugins $D/share/melo/
+          # Japanese readings: MeCab's dictionary, compiled by CMake (cmake/MeCab.cmake)
+          mkdir -p $D/share/melo/readings/ja
+          cp build/readings/ja/{sys.dic,matrix.bin,char.bin,unk.dic,dicrc} $D/share/melo/readings/ja/
           # jsdom reads data files beside its package, so it ships unbundled
           # copied from the lockfile install: no registry resolve, no install scripts
           node scripts/bundle-jsdom.mjs $D/share/melo
@@ -446,6 +510,29 @@ jobs:
           key: node-ptrc-${{ env.NODE_VERSION }}-${{ hashFiles('patches/node-*.patch') }}
           fail-on-cache-miss: true
 
+      # the full AppImage's GStreamer 1.28.9 and gst-libav on melo's FFmpeg; melo
+      # compiles against 22.04's 1.20 and runs on either (stable ABI)
+      - name: Restore GStreamer
+        id: gst-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: gst-out
+          key: gst-linux-${{ hashFiles('scripts/build-gstreamer-linux.sh', 'scripts/build-gst-libav.sh', 'scripts/build-ffmpeg.sh', 'scripts/gst-plugins.txt', 'patches/gst-plugins-base-*.patch', 'patches/gst-plugins-bad-*.patch') }}
+      - name: GStreamer
+        if: steps.gst-cache.outputs.cache-hit != 'true'
+        run: |
+          # 22.04's meson is 0.61; GStreamer 1.28 needs 1.4
+          pip3 install --user 'meson==1.9.1'
+          export PATH="$HOME/.local/bin:$PATH"
+          scripts/build-gstreamer-linux.sh "$GITHUB_WORKSPACE/gst-out"
+      # saved at once: a later failure keeps the build
+      - name: Keep GStreamer
+        if: steps.gst-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: gst-out
+          key: gst-linux-${{ hashFiles('scripts/build-gstreamer-linux.sh', 'scripts/build-gst-libav.sh', 'scripts/build-ffmpeg.sh', 'scripts/gst-plugins.txt', 'patches/gst-plugins-base-*.patch', 'patches/gst-plugins-bad-*.patch') }}
+
       # AV1 for the full AppImage: dav1ddec is in gst-plugins-rs, which 22.04 does
       # not package. dav1d is linked in static, so the plugin needs only GStreamer.
       - name: dav1d plugin
@@ -475,16 +562,15 @@ jobs:
       # No aom: melo picks AV1 first when it can decode it, and aom is slow.
       - name: Full AppImage
         run: |
-          export LD_LIBRARY_PATH="$GITHUB_WORKSPACE/icu-out/lib:${LD_LIBRARY_PATH:-}"
-          GST=/usr/lib/x86_64-linux-gnu/gstreamer-1.0
+          # the built GStreamer's libraries first: linuxdeploy copies what this resolves
+          GST="$GITHUB_WORKSPACE/gst-out"
+          export LD_LIBRARY_PATH="$GITHUB_WORKSPACE/icu-out/lib:$GST/lib:${LD_LIBRARY_PATH:-}"
           mkdir -p AppDir/usr/lib/gstreamer-1.0 AppDir/usr/lib/gio/modules
-          for p in coreelements app playback typefindfunctions audioconvert \
-                   audioresample volume autodetect audiomixer equalizer \
-                   audioparsers ogg vorbis opus opusparse faad mpg123 flac \
-                   wavparse isomp4 matroska id3demux soup pulseaudio alsa \
-                   vpx videoconvert videoparsersbad audiofx; do
-            cp "$GST/libgst$p.so" AppDir/usr/lib/gstreamer-1.0/
-          done
+          # the plugins scripts/gst-plugins.txt lists for Linux, from the 1.28.9 build
+          while read -r p where _; do
+            case "$p:$where" in '#'*|:*) ;; *:all|*:linux) cp "$GST/lib/gstreamer-1.0/libgst$p.so" AppDir/usr/lib/gstreamer-1.0/ ;; esac
+          done < scripts/gst-plugins.txt
+          cp "$GST"/share/melo-licences/* AppDir/usr/share/melo/
           cp dav1d-plugin/libgstdav1d.so AppDir/usr/lib/gstreamer-1.0/
           cp /usr/lib/x86_64-linux-gnu/gio/modules/libgiognutls.so AppDir/usr/lib/gio/modules/
           cp node-ptrc/node AppDir/usr/bin/node
@@ -501,7 +587,7 @@ jobs:
           # GStreamer scans new plugins in gst-plugin-scanner; without it the scan
           # runs inside melo and logs "External plugin loader failed".
           mkdir -p AppDir/usr/lib/gstreamer1.0
-          cp /usr/lib/x86_64-linux-gnu/gstreamer1.0/gstreamer-1.0/gst-plugin-scanner AppDir/usr/lib/gstreamer1.0/
+          cp "$GST/libexec/gstreamer-1.0/gst-plugin-scanner" AppDir/usr/lib/gstreamer1.0/
           ./linuxdeploy --appdir AppDir -e AppDir/usr/bin/melo \
             -d resources/melo.desktop -i resources/melo.png \
             --deploy-deps-only AppDir/usr/lib/gstreamer-1.0 \
@@ -514,16 +600,22 @@ jobs:
           patchelf --set-rpath '$ORIGIN/../..' AppDir/usr/lib/gio/modules/*.so
           rm -f AppDir/usr/lib/libicu*.so.70*
           python3 scripts/prune-appdir-libs.py AppDir usr/lib/libsoup-3.0.so.0 usr/lib/gstreamer1.0/gst-plugin-scanner
+          # every GStreamer library, plugin and scanner is the 1.28.9 build (no 22.04 1.20 one),
+          # and nothing needs a glibc above 22.04's 2.35
+          scripts/check-appimage-gst.sh AppDir "$GST" libgstdav1d.so
           cp -L /usr/lib/x86_64-linux-gnu/libxcb-cursor.so.0 AppDir/usr/lib/libxcb-cursor.so.0
           mkdir -p AppDir/apprun-hooks
           cat > AppDir/apprun-hooks/melo-env.sh <<'EOF'
           export GST_PLUGIN_SYSTEM_PATH_1_0="$APPDIR/usr/lib/gstreamer-1.0"
           export GST_PLUGIN_PATH_1_0="$APPDIR/usr/lib/gstreamer-1.0"
-          export GST_REGISTRY="${XDG_CACHE_HOME:-$HOME/.cache}/melo-appimage-gst-registry.bin"
           export GST_PLUGIN_SCANNER_1_0="$APPDIR/usr/lib/gstreamer1.0/gst-plugin-scanner"
           export GIO_EXTRA_MODULES="$APPDIR/usr/lib/gio/modules"
           export MELO_NODE="$APPDIR/usr/bin/node"
           EOF
+          # named by version: a registry an older GStreamer wrote is never read
+          GSTV=$(sed -n 's/^GST_VERSION=//p' scripts/build-gstreamer-linux.sh)
+          echo "export GST_REGISTRY=\"\${XDG_CACHE_HOME:-\$HOME/.cache}/melo-appimage-gst-$GSTV-registry.bin\"" \
+            >> AppDir/apprun-hooks/melo-env.sh
           # linuxdeploy's AppRun is a symlink to the binary; replace, never write through
           rm -f AppDir/AppRun
           cat > AppDir/AppRun <<'EOF'
@@ -534,6 +626,22 @@ jobs:
           exec "$HERE/usr/bin/melo" "$@"
           EOF
           chmod +x AppDir/AppRun
+          # the bundle decodes ALAC, AAC, AIFF, WavPack, Opus, WMA, AC-3, E-AC-3, DTS, APE and DSD with its own
+          # plugins and melo's libav ranks
+          FX="$RUNNER_TEMP/appimage-fx"; rm -rf "$FX"; mkdir -p "$FX"
+          for f in alac.m4a:alac aac.m4a:aac aiff.aiff:pcm_s16be wavpack.wv:wavpack opus.webm:libopus \
+                   wma.wma:wmav2 ac3.mka:ac3 eac3.mka:eac3 dts.mka:dca; do
+            ffmpeg -v error -f lavfi -i sine=d=2 -strict -2 -c:a "${f#*:}" "$FX/${f%%:*}"
+          done
+          python3 scripts/dsd-fixtures.py "$FX"
+          cp tests/cpp/data/sine.ape "$FX/"
+          mkdir -p "$RUNNER_TEMP/appimage-gstcheck"
+          MELO_CONFIG_DIR="$RUNNER_TEMP/appimage-gstcheck" QT_QPA_PLATFORM=offscreen MELO_NO_SPLASH=1 \
+            APPIMAGE="$PWD/AppDir.AppImage" APPDIR="$PWD/AppDir" \
+            timeout 300 AppDir/AppRun --check-gst "$FX" 2>&1 | tee appimage-gstcheck.log
+          grep -q '\[gst-check\] 0 failed' appimage-gstcheck.log
+          grep -q 'gst-libav: [0-9]* elements ranked down' appimage-gstcheck.log
+          grep -q '\[gst-check\] opus: avdec_opus' appimage-gstcheck.log
           # squashfs, which AppImageHub and libappimage can mount. -u embeds where
           # AppImageUpdate finds the next version and writes the .zsync beside it.
           # 128K blocks: the FUSE helper caches decompressed blocks (80 MB at 1M, 21 at 128K)
@@ -549,10 +657,10 @@ jobs:
       - name: Anylinux AppImage
         run: |
           docker run --rm -v "$PWD/AppDir":/in:ro -v "$PWD/scripts":/scripts:ro \
-            -v "$PWD/patches":/patches:ro \
+            -v "$PWD/patches":/patches:ro -v "$PWD/vendor/ffmpeg":/ffmpeg:ro \
             -v "$PWD/anylinux":/out docker.io/library/archlinux:latest \
             sh /scripts/anylinux-appimage.sh /in /out \
-            "gh-releases-zsync|${GITHUB_REPOSITORY/\//|}|$UPDATE_CHANNEL|melo-anylinux-x86_64.AppImage.zsync"
+            "gh-releases-zsync|${GITHUB_REPOSITORY/\//|}|$UPDATE_CHANNEL|melo-anylinux-x86_64.AppImage.zsync" /ffmpeg
           sudo chown -R "$(id -u):$(id -g)" anylinux
           mv anylinux/melo-anylinux-x86_64.AppImage anylinux/melo-anylinux-x86_64.AppImage.zsync .
           # musl, and no FUSE in the container
@@ -616,13 +724,13 @@ jobs:
           printf '[melo]\nname=melo\nenabled=%s\nautorefresh=1\nbaseurl=%s/suse\ntype=rpm-md\ngpgcheck=1\ngpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-melo\n' \
             "$one" "$REPO_URL" > pkgrepo/melo-zypp.repo
           mkdir -p pkgroot/bin pkgroot/share/melo
-          cp -r AppDir-lite/usr/bin/{melo,melo-qml,presets,fonts,ffmpeg,fpcalc,melo-plugin-box} pkgroot/bin/
+          cp -r AppDir-lite/usr/bin/{melo,melo-qml,presets,fonts,ffmpeg,fpcalc,melo-plugin-box,melo-mecab,melo-smb} pkgroot/bin/
           cp -r AppDir-lite/usr/share/melo/. pkgroot/share/melo/
           # deb and rpm carry the full AppImage's Node and its licence
           mkdir -p pkgnode/share
           cp AppDir/usr/bin/node pkgnode/node
           cp AppDir/usr/share/melo/node-LICENSE pkgnode/share/
-          v=$(sed -n 's/^project(melo VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          v=$(cat build/melo-version.txt)
           if [ "$KIND" = alpha ]; then export MELO_PKG_VERSION="$v"
           else export MELO_PKG_VERSION="$v+git$(date -u +%Y%m%d).${GITHUB_SHA::7}"; fi
           for p in rpm deb archlinux; do ./nfpm package -f packaging/nfpm.yaml -p $p -t .; done
@@ -631,10 +739,10 @@ jobs:
           du -m melo-x86_64.AppImage melo-anylinux-x86_64.AppImage melo-lite-x86_64.AppImage melo-*.rpm melo_*.deb melo-x86_64.pkg.tar.zst
           rm -rf "$RUNNER_TEMP/signing.asc" "$RUNNER_TEMP/gnupg"
 
-      # the sources go with a release; a nightly is not one. The Arch packages' sources
+      # the sources go with a release or a preview; a nightly is neither. The Arch packages' sources
       # are pinned versions, fetched once and kept: the fetch alone is 40 minutes
       - name: Restore the Arch sources
-        if: env.KIND == 'alpha'
+        if: env.KIND != 'nightly'
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: src-cache
@@ -642,7 +750,7 @@ jobs:
           restore-keys: arch-sources-
 
       - name: Sources
-        if: env.KIND == 'alpha'
+        if: env.KIND != 'nightly'
         env:
           MELO_SRC_CACHE: ${{ github.workspace }}/src-cache
         run: |
@@ -652,11 +760,14 @@ jobs:
           scripts/release-sources.sh AppDir melo-sources.tar anylinux/arch-sources.txt
 
       - name: Keep the Arch sources
-        if: env.KIND == 'alpha'
+        if: env.KIND != 'nightly'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: src-cache
           key: arch-sources-${{ hashFiles('anylinux/arch-sources.txt') }}
+
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with: { name: melo-windows-packages }
 
       # every bundled component with its version, for the daily CVE scan (cve.yml)
       - name: SBOM
@@ -665,6 +776,7 @@ jobs:
             --dpkg-appdir full=AppDir --dpkg-appdir lite=AppDir-lite \
             --arch-packages anylinux=anylinux/arch-packages.txt \
             --node-modules all=AppDir/usr/share/melo/node_modules \
+            --windows-packages melo-windows-packages.txt \
             --ref "$GITHUB_REF_NAME" -o melo-sbom.cdx.json
 
       # the publish job alone holds the write token; it runs no code from the tree
@@ -679,13 +791,27 @@ jobs:
             melo-x86_64.pkg.tar.zst
             melo-sbom.cdx.json
             melo-sources.tar
+            build/melo-version.txt
           if-no-files-found: error
           compression-level: 0
           retention-days: 3
 
-  publish:
+  # every file the release would carry, through ClamAV; a detection stops the release
+  clamav:
     needs: [plan, package, windows]
-    if: ${{ !cancelled() && needs.package.result == 'success' }}
+    if: >-
+      !cancelled() && needs.package.result == 'success' && needs.windows.result == 'success'
+    uses: ./.github/workflows/clamav.yml
+    with:
+      artifacts: '{release-files,melo-setup,melo-windows-x86_64}'
+
+  publish:
+    needs: [plan, tests, package, windows, windows-tests, clamav]
+    if: >-
+      !cancelled() && needs.package.result == 'success'
+      && needs.windows-tests.result == 'success' && needs.clamav.result == 'success'
+      && (needs.tests.result == 'success'
+          || (needs.tests.result == 'skipped' && needs.plan.outputs.kind == 'nightly'))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -706,15 +832,33 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # a preview ships no deb, rpm or Arch package
+          pkgs="$(echo melo-*.rpm melo_*.deb) melo-x86_64.pkg.tar.zst"
+          if [ "$KIND" = preview ]; then pkgs=; fi
           files="melo-x86_64.AppImage melo-x86_64.AppImage.zsync
                  melo-anylinux-x86_64.AppImage melo-anylinux-x86_64.AppImage.zsync
                  melo-lite-x86_64.AppImage melo-lite-x86_64.AppImage.zsync
-                 $(echo melo-*.rpm melo_*.deb) melo-x86_64.pkg.tar.zst melo-sbom.cdx.json
+                 $pkgs melo-sbom.cdx.json
                  $(ls melo-sources.tar 2>/dev/null || true)
                  melo-setup.exe melo-windows-x86_64.zip"
           if [ "$KIND" = alpha ]; then
             gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
               --title "Alpha ${GITHUB_REF_NAME#alpha-}" --notes "" $files
+          elif [ "$KIND" = preview ]; then
+            # always a pre-release: releases/latest and the package repositories skip it.
+            # The first is a draft for its notes; each later one replaces its files.
+            # Previews compare by the tag's commit date; the title carries the version.
+            v=$(cat build/melo-version.txt)
+            if gh release view preview >/dev/null 2>&1; then
+              gh release edit preview --prerelease --title "melo $v"
+              old=$(gh release view preview --json assets -q '.assets[].name' | grep -E '\.(deb|rpm)$|\.pkg\.tar\.zst$|^melo-sources\.tar$' || true)
+              gh release upload preview $files --clobber
+              for a in $old; do
+                case " $(echo $files) " in *" $a "*) ;; *) gh release delete-asset preview "$a" -y ;; esac
+              done
+            else
+              gh release create preview --draft --prerelease --verify-tag --title "melo $v" --notes "" $files
+            fi
           else
             git push -f origin "$GITHUB_SHA:refs/tags/nightly"
             notes="Built from ${GITHUB_SHA::7} on $(date -u +%F). Not tested."
@@ -730,3 +874,16 @@ jobs:
               case " $(echo $files) " in *" $a "*) ;; *) gh release delete-asset nightly "$a" -y ;; esac
             done
           fi
+
+  # the published files to VirusTotal, Triage and Hybrid Analysis; an alpha's draft goes when it is published
+  scans:
+    needs: [plan, publish]
+    permissions:
+      contents: write
+    uses: ./.github/workflows/scans.yml
+    with:
+      tag: ${{ needs.plan.outputs.kind == 'nightly' && 'nightly' || github.ref_name }}
+    secrets:
+      VT_API_KEY: ${{ secrets.VT_API_KEY }}
+      TRIAGE_API_KEY: ${{ secrets.TRIAGE_API_KEY }}
+      HYBRID_ANALYSIS_API_KEY: ${{ secrets.HYBRID_ANALYSIS_API_KEY }}

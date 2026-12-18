@@ -2,9 +2,6 @@ import QtQuick
 import QtTest
 import "../../src/qml/views"
 
-// A page Low gives back is shown again as it was: what its snapshot() keeps, restore()
-// puts back on a new one, without a fetch.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_pagesnapshots.qml
 Item {
     id: root
     width: 700; height: 500
@@ -40,7 +37,7 @@ Item {
 
         function test_a_playlist_still_loading_is_not_kept() {
             const a = createTemporaryObject(playlistC, root)
-            a.open("PL_B", "B", null)   // asks the sidecar, so it is loading
+            a.open("PL_B", "B", null)
             verify(a.loading)
             compare(a.snapshot(), null)
         }

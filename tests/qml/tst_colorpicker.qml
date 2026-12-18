@@ -3,19 +3,17 @@ import QtQuick
 import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
+import "../../src/qml/components/editor"
 
 Item {
     width: 900; height: 800
-    // The picker is a window of its own: what things have to fit inside is
-    // its content area.
     ColorPicker { id: picker }
-    MetadataEditor { id: mdEditor }
+    SongEditor { id: mdEditor }
     ColorPicker {
         id: tintPicker; single: true
         property int glassed: 0
         function applyGlass() { ++glassed }
     }
-    // a source's own picker for Colour from's swatch
     ColorPicker { id: keyPicker; single: true; function applyGlass() {} }
     TestCase {
         name: "ColorPicker"
@@ -24,11 +22,6 @@ Item {
         readonly property var stops: ["#14345a", "#277b8a", "#7dc4af", "#cbbc85", "#de799e", "#a3abff"]
 
         function initTestCase() { Theme.held = true }
-        // Per test function: failOnWarning is scoped to its caller. Advanced by
-        // default; the simple surface has its own cases. Allowed warnings: the
-        // offscreen platform refusing size hints, and the Melo module, which
-        // lives in melo's binary (blended layers do not draw here, as Surface
-        // degrades too).
         function init() {
             failOnWarning(/^(?!This plugin does not support propagateSizeHints)(?!.*module "Melo" is not installed)/)
             picker.setAdvanced(true)
@@ -44,27 +37,19 @@ Item {
             committed = null
         }
         function cleanupTestCase() { Theme.held = false }
-        // resolved on first use: the window's contents exist by then
         property Item hostItem: null
         function host() { if (!hostItem) hostItem = findChild(picker, "pickerBody"); return hostItem }
         function part(name) { return findChild(host(), name) }
-        // the gallery of fills is a window of its own
         function sel() { return findChild(picker, "fillSelect") }
         function selPart(name) { return findChild(findChild(sel(), "fillSelectBody"), name) }
         function openSel() { sel().openBeside(); wait(40); return sel() }
         function open(w, h, scale, kind, colours, fontScale, controlScale) {
-            // The standalone singleton has a plain settings object, not a
-            // backend. Emit its change signal just as a backend update would.
             Theme.ts.uiScale = scale
             Theme.ts.fontScale = fontScale || 1
             Theme.ts.controlScale = controlScale || 1
             Theme.tsChanged()
             picker.open({ colour: "#315080", source: kind, params: { speed: 0, colours: colours || [] } },
                         ({ commit: v => committed = v, blend: true, adaptive: true }))
-            // At or above the window's own minimum. The offscreen platform
-            // does not enforce a minimum size, so a test can put the window
-            // somewhere no window manager would let a person drag it.
-            // ...and no shorter than it opened at: it opens to what the entry needs, and keeps it
             wait(40)
             picker.width = Math.max(picker.minimumWidth, w)
             picker.height = Math.max(picker.minimumHeight, picker.fitted, h)
@@ -86,15 +71,12 @@ Item {
             verify(tl.x >= -0.5 && tl.y >= -0.5 && br.x <= h.width + 0.5 && br.y <= h.height + 0.5,
                    item.objectName + " outside " + h.width + "x" + h.height + ": " + tl + " .. " + br)
         }
-        // Nothing scrolls at these sizes: the pane and the Filter window's colour column may (it is
-        // how the window keeps one size while its content changes), but here everything fits without it
         function noScroll(item) {
             if (item.objectName === "pickerPaneScroll" || item.objectName === "pickerFilterColour")
                 verify(!item.interactive, item.objectName + " fits: " + item.contentHeight + " in " + item.height)
             else verify(item.contentY === undefined, "no scrolling container in the picker")
             for (const child of item.children) noScroll(child)
         }
-        // the pane scrolled so `item` shows, as a person would wheel to it
         function reveal(item) {
             const pane = part("pickerPaneScroll")
             const y = item.mapToItem(pane.contentItem, 0, 0).y
@@ -120,7 +102,6 @@ Item {
                 fuzzyCompare(Theme.uiScale, data.scale, 0.001)
                 inside(dialog)
                 inside(part("pickerAccept"))
-                // the hex belongs to the colour: a fill with none hides it
                 if (picker.needsColour) inside(part("pickerCode"))
                 inside(part("pickerEditor"))
                 inside(part("pickerFill"))
@@ -157,7 +138,6 @@ Item {
                 committed = null
             }
         }
-        // the picker's tool windows and the metadata editor wear the Colour window's frame: a thick border with the title in it
         function test_fill_window_frame_data() {
             return [ { tag: "plain", border: false, width: 1, inTitle: false },
                      { tag: "thick", border: true, width: 10, inTitle: true },
@@ -169,7 +149,6 @@ Item {
             Theme.ts.borderTitle = data.inTitle
             Theme.tsChanged()
             open(480, 520, 1, "raster")
-            // the words the title bar shows: inside its heading (HeadingWords), the shown text
             const heading = (w) => {
                 const find = (it) => {
                     for (const k of it.children) {
@@ -183,7 +162,7 @@ Item {
             }
             const at = (it) => it.mapToItem(null, 0, 0)
             const ph = heading(picker)
-            for (const [name, title] of [["fillSelect", "Fill"], ["fillSettings", "raster"], ["swatchShelf", "Swatches"], ["", "Edit metadata"]]) {
+            for (const [name, title] of [["fillSelect", "Fill"], ["fillSettings", "raster"], ["swatchShelf", "Swatches"], ["", "Edit song"]]) {
                 const fs = name ? findChild(picker, name) : mdEditor
                 if (name) fs.openBeside(); else fs.visible = true
                 wait(40)
@@ -219,10 +198,6 @@ Item {
             compare(committed.params.angle, 90)
             compare(committed.blend, "screen")
         }
-        // One instance serves every call site, so an open carries nothing
-        // from the last one: a code field that kept the previous entry's code
-        // while focused would show the next role a colour it does not have,
-        // and committing would write that colour over it.
         function test_a_second_open_carries_nothing_from_the_first() {
             picker.open({ colour: "#112233", source: "opal", params: { speed: 0, colours: [] } },
                         ({ commit: v => committed = v, blend: true, adaptive: true }))
@@ -241,8 +216,6 @@ Item {
             verify(!part("pickerFill").visible, "and nothing the previous call site allowed")
         }
 
-        // text that reaches the code box without textEdited (an input method's commit, Wayland's
-        // text-input) applies as typed text does, and Enter takes it
         function test_code_applies_without_text_edited() {
             picker.open("#112233", ({ commit: v => committed = v }))
             wait(30)
@@ -255,7 +228,6 @@ Item {
             compare(committed, "#00ff80")
         }
 
-        // ---- a stack of filters alone (the media filter) ----
         function test_a_filter_stack_offers_filters_alone() {
             picker.open({ layers: [{ source: "tint", params: { dark: "accent", light: "page" } }] },
                         ({ filters: true, commit: v => committed = v }))
@@ -271,7 +243,6 @@ Item {
             compare(Theme.sourceOf(committed.layers[0]), "tint")
             compare(committed.layers[0].params.dark, "accent", "tint's ends ride through")
             compare(Theme.sourceOf(committed.layers[1]), "posterize")
-            // an empty stack starts on one filter
             picker.open({ layers: [] }, ({ filters: true, commit: v => committed = v }))
             wait(30)
             compare(picker.sourceMode, "grey")
@@ -280,8 +251,6 @@ Item {
             verify(picker.sourceModes.indexOf("colour") >= 0, "the next open offers everything again")
         }
 
-        // a tint's ends are its options, in the window's own column; selecting one puts the
-        // window's own colour controls on it, with no window of its own
         function test_a_tints_ends_are_edited_in_the_window() {
             const seen = []
             picker.open({ layers: [{ source: "tint", params: { dark: "accent" } }] },
@@ -315,9 +284,6 @@ Item {
             verify(committed.colour === undefined || Theme.isFilter(Theme.sourceOf(committed)), "still a filter")
             compare(committed.kind, undefined, "the end's role is not the layer's")
         }
-        // the Filter window is two columns: the stack and its picture on the left, the selected
-        // filter's options on the right; a colour being edited takes the picture's place, and the
-        // window keeps its size through every filter
         function test_the_filter_window_is_two_columns() {
             picker.open({ layers: [{ source: "tint" }] }, ({ filters: true, commit: v => committed = v }))
             wait(30)
@@ -339,14 +305,11 @@ Item {
             }
             picker.reject()
         }
-        // Every filter's content fits the window it opens: each kind with every option it can show,
-        // at the type and control scales a theme allows, at one height for them all
         function test_every_filter_fits_the_window_data() {
             return [{ tag: "plain" }, { tag: "large-font", fontScale: 1.3 }, { tag: "large-controls", controlScale: 1.4 },
                     { tag: "large-ui", scale: 1.25 }]
         }
         function test_every_filter_fits_the_window(data) {
-            // the size it opens at, not one an earlier test dragged it to
             if (typeof Settings !== "undefined") Settings.uiSet("colourPickerSize", null)
             Theme.ts.uiScale = data.scale || 1; Theme.ts.fontScale = data.fontScale || 1; Theme.ts.controlScale = data.controlScale || 1
             Theme.tsChanged()
@@ -362,13 +325,10 @@ Item {
                 wait(40)
                 const tag = st.source + " " + JSON.stringify(st.params || {})
                 if (height < 0) height = picker.height
-                // the body follows the window a resize event later; the offscreen platform keeps the
-                // last geometry of a hidden window it is shown again at the same size, so nudge it
                 if (Math.abs(host().height - (picker.height - picker.chromeHeight)) >= 2) { picker.height += 1; wait(20); picker.height -= 1 }
                 tryVerify(() => Math.abs(host().height - (picker.height - picker.chromeHeight)) < 2, 2000,
                           tag + ": the body takes the window's height")
                 compare(picker.height, height, tag + ": one height for every filter")
-                // a screen too short for it caps the window, and then the options scroll
                 if (picker.height + 0.5 < picker.filterWindowNeeds) {
                     verify(Screen.desktopAvailableHeight > 0 && picker.height >= Screen.desktopAvailableHeight - Theme.gap(24) - 1,
                            tag + ": shorter than it needs only on a short screen")
@@ -378,7 +338,6 @@ Item {
                 verify(pane.contentHeight <= pane.height + 0.5, tag + ": " + pane.contentHeight + " in " + pane.height)
                 verify(!pane.interactive, tag + " does not scroll")
             }
-            // and a colour on the wheel, in the left column
             picker.open({ layers: [{ source: "tint" }] }, ({ filters: true, commit: v => committed = v }))
             wait(40)
             picker.editEnd({ name: "dark", fallback: "text" })
@@ -388,9 +347,6 @@ Item {
             verify(colourCol.contentHeight <= colourCol.height + 0.5, "the colour controls: " + colourCol.contentHeight + " in " + colourCol.height)
             compare(picker.height, height, "the wheel changes nothing about the window")
         }
-        // a palette's colours: the same, one swatch at a time
-        // Natural: a palette fill's own colours. A set colour, then Natural: the layer stores no
-        // colours and the marker, and draws as the fill does with none
         function test_natural_clears_the_palette() {
             picker.open({ colour: "#808080", source: "prism", params: { speed: 0, colours: ["#ff0000"] } },
                         ({ blend: true, adaptive: true, commit: v => committed = v }))
@@ -407,7 +363,6 @@ Item {
             compare(JSON.stringify(Theme.styledOf(v).colours), "[]", "draws as prism with no palette")
             picker.accept()
             compare(committed.natural, true)
-            // reopened: still Natural
             picker.open(committed, ({ blend: true, adaptive: true, commit: v => committed = v }))
             wait(30)
             verify(picker.natural)
@@ -438,20 +393,16 @@ Item {
             picker.followRole("accent")
             tryCompare(mid, "color", Theme.roleColour("accent"))
             mouseClick(part("pickerAccept"))
-            // the first edit stores the ramp it showed as real picks, so none follows another
             const shown = Theme.paletteColours({ count: 3 }, true)
             compare(committed.params.palv, 2)
             compare(committed.params.pal.length, 3)
             compare(committed.params.pal[0], shown[0].toString(), "the first keeps its colour, now a pick")
             compare(committed.params.pal[1], "accent")
             compare(committed.params.pal[2], shown[2].toString())
-            // the code carries them
             const back = Theme.codeToEntry(Theme.entryToCode(committed))
             compare(back.params.pal[1], "accent")
             compare(back.params.count, 3)
         }
-        // picked colours are the set: three picks far apart in six slots give those three and no
-        // colours between them; the swatch row keeps the three unpicked slots, empty, to pick
         function test_picked_colours_are_the_whole_set() {
             const p = ({ set: 1, levels: 6, match: 1, pal: ["#d62828", "#2a9d8f", "#1d3557"] })
             compare(Theme.filterColours("dither", p).map(c => c.toString()), ["#d62828", "#2a9d8f", "#1d3557"])
@@ -460,16 +411,12 @@ Item {
             verify(slots[3] === null && slots[5] === null, "unpicked slots are empty")
             compare(Theme.filterColours("palette", ({ count: 5, pal: ["#d62828", null, "#1d3557"] })).length, 2, "a gap is no colour")
             compare(Theme.filterColours("posterize", ({ style: 3, count: 4, pal: ["#d62828", "#2a9d8f"] })).length, 2)
-            // one pick or none: the even ramp still fills the set
             compare(Theme.filterColours("dither", ({ set: 1, levels: 4, pal: ["#d62828"] })).length, 4)
             compare(Theme.filterColours("dither", ({ set: 1, levels: 4 })).length, 4)
-            // and the pictures' code carries the picks alone
             Theme.ts.mediaFilter = ({ layers: [({ source: "dither", params: p })], on: ["art"] }); Theme.tsChanged()
             verify(Theme.mediaArtCode.endsWith("@d62828,2a9d8f,1d3557"), Theme.mediaArtCode)
             delete Theme.ts.mediaFilter; Theme.tsChanged()
         }
-        // every slot is its own pick: editing the first leaves the rest, the set is the stored
-        // picks, an emptied slot adds nothing, and new slots arrive as picks
         function test_each_chosen_colour_is_its_own_pick() {
             picker.open({ layers: [{ source: "dither", params: { set: 1, levels: 5, match: 1, pal: ["#4b85b7"] } }] },
                         ({ filters: true, commit: v => committed = v }))
@@ -485,24 +432,19 @@ Item {
             compare(picker.stOwn.pal.slice(1), before.slice(1), "and stay so on the next edit")
             const set = Theme.filterColours("dither", picker.stOwn, true).map(c => c.toString())
             compare(set, [Theme.tintEndColour("text", "text", true).toString()].concat(before.slice(1)), "the set is the picks")
-            // an emptied slot is empty and adds nothing
             picker.setPaletteAt(2, undefined)
             compare(Theme.filterColours("dither", picker.stOwn, true).length, 4)
             verify(Theme.filterColours("dither", picker.stOwn, true, true)[2] === null)
             tryVerify(() => { const sw = findChild(part("pickerFilterOptions"), "palColour_2"); return sw && sw.empty })
-            // a copied filter keeps its picks as picks
             const copied = Theme.codeToEntry(Theme.entryToCode({ source: "dither", params: picker.stOwn }))
             compare(copied.params.palv, 2)
             compare(Theme.filterColours("dither", copied.params, true, true).map(c => c ? c.toString() : null),
                     Theme.filterColours("dither", picker.stOwn, true, true).map(c => c ? c.toString() : null))
-            // one pick is one colour
             compare(Theme.filterColours("dither", ({ set: 1, levels: 5, palv: 2, pal: ["#4b85b7"] })).length, 1)
-            // more slots arrive as picks, the earlier ones untouched
             const kept = picker.stOwn.pal.slice()
             picker.setOption("levels", 7)
             compare(picker.stOwn.pal.slice(0, 5), kept.concat([null, null, null, null, null]).slice(0, 5))
             verify(typeof picker.stOwn.pal[5] === "string" && typeof picker.stOwn.pal[6] === "string", JSON.stringify(picker.stOwn.pal))
-            // switching chosen on stores what it shows
             picker.open({ layers: [{ source: "dither", params: { levels: 3 } }] }, ({ filters: true, commit: v => committed = v }))
             wait(30)
             picker.setOption("set", 1)
@@ -510,26 +452,21 @@ Item {
             compare(picker.stOwn.pal, Theme.paletteColours({ count: 3 }, true).map(c => c.toString()))
             picker.reject()
         }
-        // a copied code reads back as written: a colour with alpha whose eighth character is a
-        // tag letter, and an option byte between a slider's steps
         function test_codes_read_back_as_written() {
             for (const code of ["#a6ccccs168020000k81000335e39786600w1+#a6ccccm210",
                                 "#a6ccccs168020000k81000335e39776600w1", "#336699b3", "#33669912"])
                 compare(Theme.entryToCode(Theme.codeToEntry(code)), code)
             compare(Theme.codeToEntry("#a6ccccs168020000k81000335e39776600w1").params.sharpness, 46, "a step stays a step")
-            // a toggle between its choices is written as the nearest, and reads back as written
             const tog = Theme.entryToCode({ source: "dither", params: { set: 1, match: 0.11 } })
             compare(Theme.entryToCode(Theme.codeToEntry(tog)), tog)
             compare(Theme.codeToEntry(tog).params.match, 0)
             compare(Theme.codeToEntry("#336699b3").blend !== undefined, true, "a colour and a blend, as before")
-            // a colour with alpha copies and pastes whole, alone and in a stack
             for (const e of ["#ec8502e1", ({ layers: [({ colour: "#ec8502e1" }), ({ colour: "#e9ebed", source: "grey" })] }), ({ colour: "#ec8502e1", blend: "multiply" })]) {
                 const code = Theme.entryToCode(e), back = Theme.codeToEntry(code)
                 compare(Theme.entryToCode(back), code)
                 compare(String(typeof back === "string" ? back : back.colour || back.layers[0].colour), "#ec8502e1", code)
             }
         }
-        // posterize to chosen colours and dither to them share the palette's swatches
         function test_posterize_and_dither_take_chosen_colours() {
             picker.open({ layers: [{ source: "posterize", params: { style: 3, count: 3 } }] }, ({ filters: true, commit: v => committed = v }))
             wait(30)
@@ -546,14 +483,12 @@ Item {
             compare(Theme.filterColours("dither", { set: 0 }).length, 0)
         }
 
-        // ---- the layer stack ----
         function test_a_stack_is_built_and_committed() {
             open(520, 620, 1, "opal", [])
             compare(picker.layerCount, 1)
             picker.addLayer()
             compare(picker.layerCount, 2)
             compare(picker.layerAt, 1, "the new layer is the one being edited")
-            // a layer arrives still, which is the whole mitigation for no cap
             compare(picker.stSpeed, 0)
             picker.sourceMode = "rainbow"
             picker.loadOnWheel(Qt.color("#8040c0"))
@@ -568,8 +503,6 @@ Item {
         }
 
         function test_a_layer_keeps_what_the_controls_never_touched() {
-            // a stack whose second layer carries an option this build has no
-            // control for: selecting away from it and back must not drop it
             picker.open({ layers: [ { colour: "#112233", source: "opal", params: { speed: 0 } },
                                     { colour: "#445566", source: "doodle",
                                       params: { speed: 0, grain: 0.7 } } ] },
@@ -584,7 +517,6 @@ Item {
             compare(committed.layers[1].params.grain, 0.7)
         }
 
-        // an edge's width is the entry's, not a layer's: a colour edit keeps it
         function test_an_edge_keeps_its_width() {
             picker.open({ colour: "#112233", width: 3 }, ({ commit: v => committed = v, tints: false }))
             wait(30)
@@ -600,7 +532,6 @@ Item {
             compare(committed.layers.length, 2)
             compare(committed.width, 2)
         }
-        // a layer naming a role stays that role, in Simple and Advanced
         function test_a_role_layer_is_kept() {
             const recipe = { layers: [ { kind: "Surface.Control.Button" }, { kind: "Ink.Text.OnButton", opacity: 0.08 } ] }
             picker.setAdvanced(false)
@@ -616,7 +547,6 @@ Item {
             mouseClick(part("pickerAccept"))
             compare(JSON.stringify(committed), JSON.stringify(recipe))
         }
-        // Colour from › a role: the layer is { kind, opacity }, at the layer's opacity
         function test_a_layer_takes_a_role() {
             picker.open({ layers: [ "#112233", "#445566" ] }, ({ commit: v => committed = v, blend: true, tints: false }))
             wait(30)
@@ -629,7 +559,6 @@ Item {
             compare(committed.layers[1].kind, "text")
             fuzzyCompare(committed.layers[1].opacity, 0.08, 0.001)
             verify(committed.layers[1].colour === undefined, "no colour beside the role")
-            // Own puts the role's colour back as the layer's own
             picker.open(committed, ({ commit: v => committed = v, blend: true, tints: false }))
             wait(30)
             picker.selectLayer(1)
@@ -649,7 +578,6 @@ Item {
             compare(picker.layerAt, 0)
             compare(Theme.sourceOf(picker.layerEntries()[0]), "gloss")
             compare(Theme.sourceOf(picker.layerEntries()[1]), "opal")
-            // muting is a way of seeing what a layer does, not an edit
             picker.toggleMute(0)
             verify(!picker.layerShown(0))
             compare(picker.previewValue().layers, undefined, "one layer left is written flat")
@@ -664,9 +592,6 @@ Item {
         }
         property var preview: null
 
-        // The box holds a colour. The whole entry is what Copy moves (a stack
-        // of fills with their own options is not something to read in a text
-        // box), and typing a colour dyes rather than stripping the fill off.
         function test_the_box_is_a_hex_field() {
             open(520, 620, 1, "opal", [])
             const code = part("pickerCode")
@@ -676,13 +601,11 @@ Item {
             verify(picker.copyEntry !== undefined)
             verify(Theme.entryToCode(picker.currentValue()).indexOf("+") > 0,
                    "and Copy moves the stack, separator and all")
-            // the alpha first, as the code writes it, and only when there is one
             picker.alpha = 0.5; picker.syncHex(true)
             compare(code.text.length, 9)
             compare(code.text.substr(1, 2), "80")
             picker.alpha = 1; picker.syncHex(true)
             compare(code.text.length, 7)
-            // a bare hex dyes the layer being edited
             picker.sourceMode = "rainbow"
             verify(picker.applyText("#204080"))
             compare(picker.sourceMode, "rainbow", "the fill survives a colour typed over it")
@@ -691,14 +614,11 @@ Item {
             compare(picker.current.toString(), "#80204080")
             verify(!picker.applyText("#nope"), "what cannot be a colour is refused")
             compare(picker.current.toString(), "#80204080", "and changes nothing")
-            // a whole code replaces
             verify(picker.applyText("#112233s0f8080400+#445566"))
             compare(picker.layerCount, 2)
             compare(Theme.sourceOf(picker.layers[0]), "opal")
         }
 
-        // The box is the selected layer's colour, never the entry's code, so
-        // typing over it changes that colour and nothing else.
         function test_the_box_reads_the_selected_layers_colour() {
             picker.open({ layers: [ ({ colour: "#112233", source: "opal", params: { speed: 0.4 } }),
                                     ({ colour: "#445566", source: "gloss", params: { speed: 0 } }) ] },
@@ -710,7 +630,6 @@ Item {
             compare(code.text, "#445566")
             picker.selectLayer(0)
             compare(code.text, "#112233")
-            // typing sets that colour and nothing else
             verify(picker.applyText("#ff0000"))
             picker.livePreview()
             mouseClick(part("pickerAccept"))
@@ -734,12 +653,11 @@ Item {
             compare(committed.params.colours[3], stops[3])
         }
 
-        // A gradient is its order: the stops move, the colours do not.
         function test_the_stops_reorder() {
             open(520, 620, 1, "lucent", stops)
             verify(!part("stopLeft").visible, "nothing selected, nothing to move")
             picker.editColour(0)
-            wait(30)   // the arrows appear: the row is not laid out until then
+            wait(30)
             verify(!part("stopLeft").enabled, "the first stop has no left")
             verify(part("stopRight").enabled)
             mouseClick(part("stopRight"))
@@ -758,8 +676,6 @@ Item {
             compare(committed.params.colours[5], stops[4])
         }
 
-        // Simple is a dye: no fill selection at all, and it never changes what
-        // an entry is. A stack visited in Simple comes back a stack.
         function test_simple_dyes_and_changes_nothing_else() {
             picker.setAdvanced(false)
             picker.open({ layers: [ { colour: "#112233", source: "opal", params: { speed: 0 } },
@@ -777,13 +693,10 @@ Item {
             compare(committed.layers.length, 2, "still a stack of two")
             compare(Theme.sourceOf(committed.layers[0]), "opal", "still an opal")
             compare(Theme.sourceOf(committed.layers[1]), "gloss")
-            // every layer with a base colour takes the dye, not just the one
-            // the wheel was holding
             compare(Theme.colorOf(committed.layers[0], "#000000").toString(), "#c04080")
             compare(Theme.colorOf(committed.layers[1], "#000000").toString(), "#c04080")
         }
 
-        // a layer following a tint keeps its own shade: opening, or dyeing another layer, leaves it
         function test_simple_leaves_a_tinted_layer_alone() {
             picker.setAdvanced(false)
             const stack = { layers: [ { colour: "#c8cccc", source: "colour" },
@@ -817,8 +730,6 @@ Item {
             fuzzyCompare(committed.layers[1].opacity, 0.5, 0.01)
         }
 
-        // An entry Simple could not edit does not get the Simple view, and
-        // does not get a toggle offering one either.
         function test_an_entry_with_no_base_colour_is_advanced() {
             picker.setAdvanced(false)
             picker.open({ source: "adaptive", amounts: { hue: 0, lum: -1, sat: 0, opacity: 1 } },
@@ -829,7 +740,6 @@ Item {
             verify(!findChild(picker, "pickerMode").visible)
         }
 
-        // ---- the fill selector, in its own window ----
         function test_the_fill_selector_picks_for_the_selected_layer() {
             open(460, 460, 1, "opal", [])
             picker.addLayer()
@@ -843,7 +753,6 @@ Item {
             mouseClick(selPart("fillTile_rim"))
             wait(30)
             compare(picker.sourceMode, "rim")
-            // the layer below is untouched
             compare(Theme.sourceOf(picker.layerEntries()[0]), "opal")
             sel().visible = false
         }
@@ -876,11 +785,9 @@ Item {
             verify(!sel().visible, "an orphan gallery has nothing to select for")
         }
 
-        // ---- a kind's own options ----
         function settings() { return findChild(picker, "fillSettings") }
         function optRow(name) { return findChild(findChild(settings(), "fillSettingsBody"), "fillOption_" + name) }
 
-        // the shipped themes' slow speeds, fine bevels and hairline edges sit on a lever step
         function test_fine_values_sit_on_a_step() {
             open(400, 380, 1, "bevel", [])
             const on = (v, s) => Math.abs(v / s - Math.round(v / s)) < 1e-6
@@ -899,7 +806,6 @@ Item {
             verify(part("pickerFillSettings").visible, "raster names options of its own")
             settings().openBeside(); wait(40)
             compare(settings().options.length, 2)
-            // the table's default is what an entry that names no value has
             compare(optRow("pixels").amount, 48)
             compare(optRow("trail").amount, 18)
             optRow("pixels").apply(96)
@@ -947,17 +853,12 @@ Item {
                 if (!option.toggle) fuzzyCompare(saved[option.name], option.to === option.value ? option.from : option.to, 0.001, option.name)
         }
 
-        // A kind with only the three levers every kind understands has no
-        // button: one that opens an empty window is worse than none.
         function test_a_kind_with_no_options_has_no_button() {
             open(460, 460, 1, "rainbow", [])
             compare(Theme.fillOptions("rainbow").length, 0)
             verify(!part("pickerFillSettings").visible)
         }
 
-        // An option a theme names but this build has never heard of rides
-        // back out untouched, so opening a role here does not flatten what a
-        // later melo wrote.
         function test_an_unknown_option_survives_a_visit() {
             picker.open({ colour: "#ff0000", source: "raster",
                           params: { speed: 0, scale: 1, angle: 0, pixels: 64, wormhole: 3 } },
@@ -980,7 +881,6 @@ Item {
             sel().visible = false
         }
 
-        // ---- phase, and A/B ----
         function test_a_phase_offset_is_per_layer() {
             open(460, 460, 1, "opal", [])
             picker.addLayer()
@@ -991,7 +891,6 @@ Item {
             mouseClick(part("pickerAccept"))
             fuzzyCompare(committed.layers[1].phase, 0.4, 0.01)
             verify(committed.layers[0].phase === undefined, "0 is not written")
-            // and it survives a code
             const back = Theme.codeToEntry(Theme.entryToCode(committed))
             fuzzyCompare(Theme.layersOf(back)[1].phase, 0.4, 0.01)
         }
@@ -1011,17 +910,13 @@ Item {
             compare(Theme.sourceOf(preview), "opal")
             picker.comparing = false
             compare(Theme.colorOf(preview, "#000000").toString(), "#ff0000", "and back")
-            // comparing is a glance, not an edit
             mouseClick(part("pickerAccept"))
             compare(Theme.colorOf(committed, "#000000").toString(), "#ff0000")
         }
 
-        // ---- swatches ----
         function shelf() { return findChild(picker, "swatchShelf") }
         function openShelf() { shelf().openBeside(); wait(40); return shelf() }
 
-        // A personal swatch is quick access: applied by value, never stamped,
-        // so changing it later changes nothing already placed.
         function test_a_personal_swatch_is_applied_by_value() {
             open(460, 460, 1, "opal", [])
             picker.addLayer()
@@ -1048,10 +943,6 @@ Item {
             shelf().visible = false
         }
 
-        // A theme swatch is used: a role that takes one is stamped with it,
-        // an edit by hand lets go of the stamp, and changing the swatch
-        // reaches every role still using it (which needs the backend; what
-        // is asserted here is the stamp and the entry it writes).
         function test_a_theme_swatch_is_used_until_edited_by_hand() {
             open(460, 460, 1, "opal", [])
             const sw = ({ id: "t9", name: "brand", entry: ({ colour: "#123456", source: "opal", params: { speed: 0 } }) })
@@ -1059,7 +950,7 @@ Item {
             wait(30)
             compare(picker.entryFrom, "t9")
             compare(picker.currentValue().from, "t9", "the role carries the swatch it uses")
-            picker.loadOnWheel(Qt.color("#ff0000")); picker.livePreview()   // what a drag on the wheel does
+            picker.loadOnWheel(Qt.color("#ff0000")); picker.livePreview()
             wait(30)
             compare(picker.entryFrom, "", "edited by hand: its own now")
             picker.applySwatch(sw.id, sw.entry, true); wait(30)
@@ -1077,8 +968,6 @@ Item {
             compare(committed.from, "t9")
         }
 
-        // A Desktop swatch writes the desktop's sentinel, not its colour today,
-        // and keeps it until the colour is moved off it by hand.
         function test_a_desktop_swatch_writes_the_sentinel() {
             open(460, 460, 1, "opal", [])
             picker.setAdvanced(false)
@@ -1112,7 +1001,6 @@ Item {
             shelf().visible = false
         }
 
-        // Colour from › Desktop: the colour is the desktop colour itself, no tint; Own is its colour now
         function test_colour_from_desktop_holds_the_desktop_colour() {
             open(460, 460, 1, "opal", [])
             picker.open("#112233", ({ commit: v => committed = v }))
@@ -1136,7 +1024,6 @@ Item {
             picker.reject()
         }
 
-        // the shelf's Desktop section offers every desktop role melo reads
         function test_desktop_swatches_are_every_role() {
             open(460, 460, 1, "opal", [])
             picker.open("#112233", ({ commit: v => committed = v }))
@@ -1155,10 +1042,6 @@ Item {
             shelf().visible = false
         }
 
-        // A theme travels with the swatches its own roles were stamped with,
-        // so on another machine the shelf they came from is not needed. They
-        // land here read-only beside the profile's, and promoting one COPIES
-        // it — the theme keeps its own and stays complete on its own.
         function test_a_themes_swatches_are_promoted_by_copying() {
             open(460, 460, 1, "opal", [])
             openShelf()
@@ -1175,9 +1058,6 @@ Item {
             shelf().visible = false
         }
 
-        // A swatch can be added to the theme directly. With no ThemeBackend
-        // here, the controls must be reachable and the two writes no-ops; the
-        // list arithmetic is checked directly.
         function test_the_theme_section_offers_add_and_remove() {
             open(460, 460, 1, "opal", [])
             openShelf()
@@ -1185,18 +1065,15 @@ Item {
             verify(shelf().themeSection, "open, so the theme's section is there to add into")
             verify(findChild(bodyItem, "themeSwatchAdd") !== null)
             verify(findChild(bodyItem, "themeSwatchName") !== null)
-            // no backend: naming one changes nothing and raises nothing
             shelf().addToTheme("brand")
             compare(shelf().themeSwatches.length, 0)
             shelf().dropFromTheme("whatever")
             compare(shelf().themeSwatches.length, 0)
-            // an empty name is refused before the backend is asked
             shelf().addToTheme("   ")
             compare(shelf().themeSwatches.length, 0)
             shelf().visible = false
         }
 
-        // the arithmetic both removes run on
         function test_a_list_loses_only_the_id_named() {
             const list = [({ id: "a" }), ({ id: "b" }), ({ id: "c" })]
             compare(shelf().withoutId(list, "b").length, 2)
@@ -1217,8 +1094,6 @@ Item {
             shelf().visible = false
         }
 
-        // An entry whose stamp names a swatch nobody has still renders: the
-        // entry carries its own value, and the stamp is only a label.
         function test_a_stamp_naming_nothing_is_harmless() {
             picker.open({ colour: "#112233", source: "opal", params: { speed: 0 },
                           from: "gone-forever" },
@@ -1231,7 +1106,6 @@ Item {
             compare(committed.from, "gone-forever", "and it rides back out untouched")
         }
 
-        // ---- per-layer blend ----
         function test_blend_is_per_layer() {
             open(460, 460, 1, "opal", [])
             picker.blendMode = "multiply"
@@ -1241,19 +1115,12 @@ Item {
             mouseClick(part("pickerAccept"))
             compare(committed.layers[0].blend, "multiply")
             compare(committed.layers[1].blend, "screen")
-            // the bottom layer's is the entry's: it is what the whole stack
-            // meets the surface behind it with, and BlendSurface reads it
             compare(Theme.blendOf(committed), "multiply")
-            // and a code carries both
             const back = Theme.codeToEntry(Theme.entryToCode(committed))
             compare(Theme.layersOf(back)[0].blend, "multiply")
             compare(Theme.layersOf(back)[1].blend, "screen")
         }
 
-        // The bottom layer's blend is the entry's (how the whole stack meets
-        // the window behind it), and nothing captures that, so it can only be
-        // one of the GPU's blend factors. A layer above it meets the layers
-        // under it, which ARE ours, so every mode is available there.
         function test_the_bottom_layer_is_limited_to_what_the_gpu_can_do() {
             open(460, 460, 1, "opal", [])
             compare(picker.blendChoices.length, picker.blendModes.length)
@@ -1267,7 +1134,6 @@ Item {
             picker.blendMode = "overlay"
             mouseClick(part("pickerAccept"))
             compare(committed.layers[1].blend, "overlay")
-            // and it survives a code, past what a one-nibble tag can hold
             compare(Theme.layersOf(Theme.codeToEntry(Theme.entryToCode(committed)))[1].blend, "overlay")
         }
 
@@ -1276,12 +1142,10 @@ Item {
             const code = Theme.entryToCode(e)
             verify(code.indexOf("n10") > 0, "a two-digit tag past fifteen: " + code)
             compare(Theme.layersOf(Theme.codeToEntry(code))[1].blend, "luminosity")
-            // ...and the ones inside it keep the tag every saved code uses
             const old = Theme.entryToCode({ layers: ["#112233", ({ colour: "#445566", blend: "screen" })] })
             verify(old.indexOf("b2") > 0, old)
         }
 
-        // ---- mask mode, and solo ----
         function test_a_layer_is_confined_to_the_edge_or_the_interior() {
             open(460, 520, 1, "opal", [])
             picker.addLayer()
@@ -1298,7 +1162,6 @@ Item {
             compare(committed.layers[1].mask, "edge")
             compare(committed.layers[1].maskDist, 6)
             verify(committed.layers[0].mask === undefined, "the whole shape is not written")
-            // and it survives a code
             const back = Theme.layersOf(Theme.codeToEntry(Theme.entryToCode(committed)))
             compare(back[1].mask, "edge")
             fuzzyCompare(back[1].maskDist, 6, 0.2)
@@ -1317,7 +1180,6 @@ Item {
             verify(!picker.layerShown(0) && picker.layerShown(1) && !picker.layerShown(2))
             compare(Theme.sourceOf(picker.previewValue()), "gloss", "only the soloed layer is shown")
             compare(picker.currentValue().layers.length, 3, "and all three are committed")
-            // muting is the same question the other way round, and clears solo
             picker.toggleMute(0)
             compare(picker.soloAt, -1)
             verify(!picker.layerShown(0) && picker.layerShown(1) && picker.layerShown(2))
@@ -1328,18 +1190,11 @@ Item {
             compare(committed.layers.length, 3)
         }
 
-        // ---- the layout ----
-        // The stack spans the whole entry. The colour column holds the colour
-        // and its palette stops; the layer column holds the selected layer's
-        // fill, levers, mask and blend.
         function under(ancestor, item) {
             let p = item
             while (p) { if (p === ancestor) return true; p = p.parent }
             return false
         }
-        // The stack is a list, down the left; everything the selected layer IS
-        // goes down the right, its colour with it, since a colour is one of a
-        // layer's properties.
         function test_the_rail_is_the_stack_and_the_pane_is_the_layer() {
             open(560, 620, 1, "lucent", stops)
             const rail = part("pickerLayers")
@@ -1354,8 +1209,6 @@ Item {
             verify(under(pane, findChild(part("pickerEditor"), "pickerLever_stSpeed")))
         }
 
-        // What acts on the stack sits under it, in the window's one footer row: the layer keys
-        // under the rail's column, the entry's keys on the right, one baseline, one key height
         function test_the_layer_keys_share_the_footer_row() {
             open(560, 620, 1, "lucent", stops)
             const dlg = part("colourPickerDialog")
@@ -1370,15 +1223,11 @@ Item {
             compare(at(add).y, y, "a layer added leaves the keys where they are")
         }
 
-        // The footer is at the bottom of the window, not at the bottom of a
-        // block of content that stops short of it. The window follows its
-        // content, so at its own size there is nothing spare, but it can be
-        // dragged taller.
         function test_the_footer_and_the_rail_reach_the_real_bottom() {
             open(560, 620, 1, "lucent", stops)
             const area = part("pickerFooter").parent
             const footer = part("pickerFooter")
-            picker.height = picker.height + 220   // as a drag on the frame would
+            picker.height = picker.height + 220
             wait(40)
             verify(Math.abs((footer.y + footer.height) - area.height) < 1,
                    "the footer is at the foot: " + (footer.y + footer.height) + " of " + area.height)
@@ -1387,7 +1236,6 @@ Item {
                    "and the rail reaches down to it")
         }
 
-        // Top layer first, because the row above draws over the row below.
         function test_the_rail_reads_top_layer_first() {
             picker.open({ layers: [ { colour: "#112233", source: "opal", params: { speed: 0 } },
                                     { colour: "#445566", source: "gloss", params: { speed: 0 } } ] },
@@ -1400,14 +1248,11 @@ Item {
             verify(rows[0].y < rows[1].y)
             compare(rows[0].at, 1, "the top of the list is the top of the stack")
             compare(rows[1].at, 0)
-            // and the arrows mean what they point at
             picker.selectLayer(0)
             picker.moveLayer(1)
             compare(Theme.sourceOf(picker.layerEntries()[1]), "opal", "up the list is up the stack")
         }
 
-        // Seventeen chips is six rows of them in a column that also holds four
-        // sliders. A list that long is a list.
         function test_blend_is_a_select_not_a_wall_of_chips() {
             open(520, 560, 1, "lucent", stops)
             picker.addLayer()
@@ -1418,7 +1263,6 @@ Item {
             compare(part("pickerBlends").height, Theme.ctl(24), "one row high")
         }
 
-        // Three looks, not three fixes for the same thing.
         function test_the_anchor_is_set_and_committed() {
             open(520, 560, 1, "opal", [])
             compare(picker.layerSpace, "window", "what a fill always did")
@@ -1432,15 +1276,11 @@ Item {
             compare(Theme.codeToEntry(Theme.entryToCode(committed)).space, "item")
         }
 
-        // A flat colour and a contrast look the same wherever they are
-        // measured from, so there is nothing to anchor and no control for it.
         function test_a_kind_with_no_pattern_has_no_anchor() {
             open(520, 560, 1, "colour", [])
             verify(!part("pickerSpace").visible)
         }
 
-        // What was made lately: an accept remembers the entry, newest first,
-        // one of each, five at most — the swatch's right-click in settings.
         function test_the_last_five_entries_are_remembered() {
             picker.recents = []
             const codes = ["#101010", "#202020", "#303030", "#404040", "#505050", "#606060"]
@@ -1463,8 +1303,6 @@ Item {
             picker.recents = []
         }
 
-        // Auto or literal is a toggle, and the row under it is the one the
-        // toggle names: a percentage in auto, pixels in literal
         function test_an_edge_is_auto_by_percent_or_literal_in_pixels() {
             open(560, 620, 1, "bevel", stops)
             const fo = findChild(picker, "fillSettings")
@@ -1484,9 +1322,6 @@ Item {
             fo.visible = false
         }
 
-        // ---- filters: a layer that changes the layers under it ----
-        // Nothing of its own (no colour, no levers, no anchor, no blend), only
-        // its options; and nothing to offer where nothing is under it.
         function test_a_filter_is_only_offered_above_the_bottom() {
             open(560, 620, 1, "opal", [])
             openSel()
@@ -1530,7 +1365,6 @@ Item {
             compare(committed.layers[1].params.levels, 2)
             compare(Theme.stackPasses(committed), 3,
                     "a filter rung has no fill to render first, and the bottom layer no rung: 1 + 1 + 1")
-            // and a code carries the kind and its options
             const back = Theme.layersOf(Theme.codeToEntry(Theme.entryToCode(committed)))
             compare(back[1].source, "posterize")
             compare(back[1].params.own.levels, 2)
@@ -1540,7 +1374,7 @@ Item {
             open(560, 620, 1, "opal", [])
             picker.addLayer(); wait(20)
             picker.sourceMode = "invert"; wait(20)
-            const chip = findChild(part("pickerLayer_1"), "") // the row's chip is its first EntryChip
+            const chip = findChild(part("pickerLayer_1"), "")
             const face = part("pickerLayer_1").children.filter(c => c.under !== undefined)[0]
             verify(face, "the rail row draws the layer through an EntryChip")
             verify(face.under !== null, "with the layer below as what it filters")
@@ -1577,11 +1411,9 @@ Item {
             compare(aDone, null)
             picker.reject()
             compare(a, "#315080")
-            compare(b, null)   // nothing previewed yet: Cancel has nothing to put back
+            compare(b, null)
         }
 
-        // a colour that follows a tint comes back out with its tint: the base
-        // of a layer, and each stop of a gradient by its place
         function test_tints_ride_through() {
             const brass = { id: "t1", l: 0.05, c: 1, h: 0 }
             const entry = { layers: [{ colour: "#202830", tint: brass },
@@ -1599,8 +1431,6 @@ Item {
             compare(committed.layers[1].params.colours.length, 2)
         }
 
-        // A tint's layer has an Opacity row, written into the layer; its Colour view never
-        // writes one into the tint's colour
         function test_a_tint_layer_has_opacity() {
             tintPicker.open("#6dff9c", { commit: (v) => committed = v, tint: { id: "t1", name: "T" } })
             const row = findChild(tintPicker, "pickerLayerOpacity")
@@ -1616,7 +1446,6 @@ Item {
             tintPicker.reject()
         }
 
-        // the compact tint popup is a melo window too: it asks for the glass behind it
         function test_tint_popup_gets_glass() {
             tintPicker.glassed = 0
             tintPicker.open("#6dff9c", { commit: (v) => committed = v })
@@ -1624,12 +1453,9 @@ Item {
             tintPicker.reject()
         }
 
-        // ---- a palette entry by name ----
         function keyCtx(got, keys) {
             return { keys: ["accent", "vfd"], key: "", commit: c => got.push(c), commitKey: k => keys.push(k) }
         }
-        // the Palette chip's menu: the keys; Own is its own chip. Not opened:
-        // openAt reaches for WindowCtl, which lives in melo's binary.
         function choose(label) {
             const acts = picker.keyChoices()
             compare(acts.map(a => a.label), ["accent", "vfd"])
@@ -1710,7 +1536,6 @@ Item {
             verify(findChild(picker, "paletteKey").label.indexOf("vfd") === 0)
             verify(!findChild(picker, "fromOwn").active)
         }
-        // Own leaves the key for the colour it shows, and OK commits that colour
         function test_own_after_a_key_commits_the_colour() {
             const got = [], keys = []
             Theme.p.vfd = "#20e0c0"; Theme.pChanged()
@@ -1727,7 +1552,6 @@ Item {
             compare(got.length, 1)
             compare(Theme.colorOf(got[0], "#000000").toString(), "#20e0c0")
         }
-        // one row says where the colour comes from: Own first, the Palette chip after
         function test_palette_chip_sits_on_the_colour_from_row() {
             const got = [], keys = []
             picker.open("#112233", keyCtx(got, keys))
@@ -1738,8 +1562,6 @@ Item {
             verify(own !== null && pk !== null)
             verify(own.x < pk.x || own.y < pk.y)
         }
-        // Colour from's swatch: on a followed key it opens that key's own picker, and setting it there
-        // sets the key, which this slot (and every other user) keeps following
         function test_the_swatch_edits_the_key_it_follows() {
             const got = [], keys = [], writes = [], was = Theme.p.accent
             Theme.p.accent = "#4a9eff"; Theme.pChanged()
@@ -1752,7 +1574,6 @@ Item {
             compare(sw.color.toString(), "#4a9eff")
             picker.sourceWrite = (k, c) => { writes.push([k, String(c)]); Theme.p[k] = String(c); Theme.pChanged() }
             picker.sourcePreview = (k, c) => {}
-            // the test's own single picker: one made at run time builds rows that need melo's backend
             picker.sourcePicker = keyPicker
             mouseClick(sw)
             const sp = picker.sourcePicker
@@ -1773,7 +1594,6 @@ Item {
             picker.sourcePicker = null
             Theme.p.accent = was; Theme.pChanged()
         }
-        // on Own the swatch is the slot's own colour, set by the picker itself: plain
         function test_the_swatch_on_own_is_plain() {
             const got = [], keys = []
             picker.open("#112233", keyCtx(got, keys))
@@ -1796,9 +1616,6 @@ Item {
             wait(30)
             verify(!findChild(picker, "paletteKey").visible)
         }
-        // a tint's popup shows every desktop colour: one click follows one, the followed one current
-        // a tint's popup has no swatch shelf key: the shelf holds whole surfaces, not one colour, and
-        // opening a window of its own would close the popup; the Colour window keeps its key, with tips
         function test_the_swatch_shelf_key_is_the_colour_windows() {
             tintPicker.open("#cc3333", ({ tint: { id: "desktop", name: "Accent" }, commit: v => committed = v }))
             wait(30)
@@ -1819,7 +1636,6 @@ Item {
             verify(shelf.visible, "and stays open")
             mouseClick(key)
             tryVerify(() => !shelf.visible, 1000, "the key closes it again")
-            // a popup: picking a swatch applies it and closes the shelf
             mouseClick(key)
             tryVerify(() => shelf.visible, 1000)
             compare(shelf.flags & Qt.Popup, Qt.Popup, "a popup, placed beside its key")
@@ -1847,7 +1663,6 @@ Item {
             compare(tintPicker.currentValue(), "system:window")
             verify(!findChild(box, "pickerDesktop_Accent").current)
             verify(findChild(box, "pickerDesktop_Window").current)
-            // moved by hand: its own colour again
             tintPicker.val = tintPicker.val > 0.5 ? 0.2 : 0.8
             tintPicker.livePreview()
             verify(!Theme.isSystem(String(tintPicker.currentValue())))
@@ -1855,19 +1670,15 @@ Item {
             mouseClick(findChild(box, "pickerDesktop_Accent"))
             tintPicker.accept()
             compare(committed, "systemaccent:" + accent)
-            // opened on a tint following the desktop accent: that swatch is current
             tintPicker.open("system:accent", ({ tint: { id: "desktop", name: "Accent" }, commit: v => committed = v }))
             wait(30)
             verify(findChild(box, "pickerDesktop_Accent").current)
             tintPicker.reject()
-            // a colour list's popup has none
             tintPicker.open("#cc3333", ({ commit: v => committed = v }))
             verify(!box.visible)
             tintPicker.reject()
         }
         function test_open_clears_stale_tint_info_before_opened_text() {
-            // Open as a tint, cancel, then open as a non-tint with skipUnchanged: stale tintInfo
-            // must not corrupt openedText (layerValue() branches on tintInfo !== null).
             tintPicker.open("#cc3333", ({ tint: { id: "t1", name: "Accent" }, commit: v => committed = v }))
             tintPicker.reject()
             committed = null

@@ -3,10 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/views"
 
-// How far in a surface's content sits. The page's four sides and a list row's
-// padding come from the theme's `insets`; the defaults below apply when a
-// theme names none.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_insets.qml
 Item {
     id: root
     width: 500; height: 400
@@ -25,15 +21,13 @@ Item {
         function cleanup() { delete Theme.ts.insets; Theme.tsChanged(); wait(20) }
         function set(v) { Theme.ts.insets = v; Theme.tsChanged(); wait(20) }
 
-        // A row may bleed, and the compact layout does not take that away:
-        // it sits tighter than the theme asked, never past it.
         function test_a_row_inset_may_be_negative() {
             compare(Theme.rowInset("top", 0), 6)
             compare(Theme.rowInset("top", 3), 3)
             set({ row: { left: -5, top: -2, right: -4, bottom: -2 } })
             compare(Theme.inset("row", "top"), -2)
             compare(Theme.rowInset("top", 0), -2)
-            compare(Theme.rowInset("top", 3), -2)   // never past what it asked for
+            compare(Theme.rowInset("top", 3), -2)
             compare(Theme.rowInset("right", 8), -4)
         }
 
@@ -53,9 +47,6 @@ Item {
             compare(GridUi.padX, 0); compare(GridUi.padY, 0)
         }
 
-        // The heading block takes `pageHeader` from the page's own edge:
-        // `page` and `pageHeader` name the same visible edge and must never
-        // add. What follows the block clears its bottom.
         function headBlock() {
             for (const c of sv.children) if (c.objectName === "pageHeader") return c
             return null
@@ -90,7 +81,6 @@ Item {
             compare(h.x, x0, "the page leaves the header alone")
             compare(l.width, lw0 - 20)
         }
-        // top and bottom give one air, at most 3 past the smaller
         function test_the_page_header_bottom_pushes_what_follows() {
             const l = listBox(), h = headBlock()
             verify(l, "found the list")
@@ -100,7 +90,6 @@ Item {
             compare(l.y, y0 + 6)
         }
 
-        // the delegate's Row carries the row inset on all four sides
         function rowBox() {
             for (const d of sv.children) {
                 if (d.contentItem === undefined) continue
@@ -119,9 +108,6 @@ Item {
             set({ row: { left: 20 } })
             compare(rowBox().anchors.leftMargin, 20)
         }
-        // compact sits tighter by a fixed trim, and never past what the
-        // theme asked for — which is the edge, unless the theme asked to
-        // cross it (see test_a_row_inset_may_be_negative)
         function test_the_compact_row_trims_the_inset_and_stops_at_zero() {
             sv.layout = "compact"
             wait(50)

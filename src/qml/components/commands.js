@@ -1,5 +1,3 @@
-// Gesture catalog for the Shortcuts tab. Ids and labels match sidecar
-// GESTURE_IDS. A command holds at most one gesture, so its row shows what is bound.
 .pragma library
 
 var GESTURES = ["playerBar.doubleClick", "titleBar.doubleClick"]
@@ -14,8 +12,6 @@ var GESTURE_DEFAULTS = {
     "titleBar.doubleClick": "toggleMaximize",
 }
 
-// Binds the gesture to the command. A gesture the command held before goes back
-// to its default owner, or is unbound when the command is its default owner.
 function applyGesture(gestures, gestureId, commandId) {
     const out = {}
     for (const k in gestures) out[k] = gestures[k]
@@ -37,19 +33,13 @@ function defaultGestures(gestures, commandId) {
     return gestures
 }
 
-// NONE is stored, not absent. A missing key means "nobody has said anything
-// about this gesture" and falls back to the builtin default, so deleting a key
-// hands the gesture straight back to the command it was taken from.
 var NONE = "none"
 
-// Who holds a gesture: the stored binding, else the builtin default.
 function occupant(gestures, gestureId) {
     return gestures && gestures.hasOwnProperty(gestureId) ? gestures[gestureId]
                                                          : GESTURE_DEFAULTS[gestureId]
 }
 
-// This command holds no gesture: every gesture it holds becomes unbound,
-// defaults included.
 function clearOccupants(gestures, commandId) {
     const out = {}
     for (const k in gestures) out[k] = gestures[k]
@@ -60,7 +50,6 @@ function clearOccupants(gestures, commandId) {
     return out
 }
 
-// The gesture a command holds, by its label; "\u2014" when it holds none.
 function gestureLabel(gestures, commandId) {
     for (let i = 0; i < GESTURES.length; i++)
         if (occupant(gestures, GESTURES[i]) === commandId) return LABELS[GESTURES[i]]

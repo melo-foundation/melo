@@ -5,9 +5,6 @@
 #include "Apng.h"
 #include "AnimatedImages.h"
 
-// APNG frames composed as the file says: dispose none, background and
-// previous, blend source and over; a broken or out-of-bounds file has no
-// frames (the picture shows as a still). Fixtures: tests/cpp/data/apng-*.png.
 class TestApng : public QObject {
     Q_OBJECT
     static QByteArray read(const char* name) {
@@ -27,7 +24,6 @@ private slots:
         QCOMPARE(at(a.frames[0], 0, 0), QColor(Qt::red));
         QCOMPARE(at(a.frames[1], 0, 0), QColor(Qt::blue));
         QCOMPARE(at(a.frames[1], 3, 3), QColor(Qt::red));
-        // the blue stays: nothing disposed it
         QCOMPARE(at(a.frames[2], 0, 0), QColor(Qt::blue));
         QCOMPARE(at(a.frames[2], 3, 3), QColor(Qt::green));
     }
@@ -63,17 +59,14 @@ private slots:
         QVERIFY(Apng::decode(QByteArray("not a png")).frames.isEmpty());
         const QByteArray d = read("apng-none.png");
         for (int n : {9, 20, 40, int(d.size()) - 3}) QVERIFY(Apng::decode(d.left(n)).frames.isEmpty());
-        // over the caps
         Apng::Caps tight; tight.maxFrames = 2;
         QVERIFY(Apng::decode(d, tight).frames.isEmpty());
         tight = {}; tight.maxSide = 3;
         QVERIFY(Apng::decode(d, tight).frames.isEmpty());
-        // a plain PNG is not an APNG, and the broken one still reads as its first frame
         QImage still;
         QVERIFY(still.loadFromData(read("apng-none.png"), "PNG"));
         QCOMPARE(still.size(), QSize(4, 4));
     }
-    // a picture rewritten on disk is shown again under a new url; a jpeg is watched too
     void aChangedFileIsShownAgain() {
         QTemporaryDir dir;
         const QString path = dir.filePath("pic.jpg");
@@ -85,21 +78,16 @@ private slots:
         QVERIFY(p);
         QCOMPARE(p->source(), QUrl::fromLocalFile(path).toString());
         QSignalSpy spy(p, &AnimatedPicture::sourceChanged);
-        // Windows sees a rewrite only as a later modification time, which moves
-        // once per clock tick (15.6 ms)
         QTest::qSleep(50);
         img.fill(Qt::blue);
         QFile::remove(path);
         QVERIFY(img.save(path));
         QTRY_VERIFY_WITH_TIMEOUT(spy.count() >= 1, 3000);
         QCOMPARE(p->source(), QUrl::fromLocalFile(path).toString() + "#1");
-        // still watched after the replace
         img.fill(Qt::green);
         QVERIFY(img.save(path));
         QTRY_VERIFY_WITH_TIMEOUT(p->source().endsWith("#2"), 3000);
     }
-    // The frames go a second after the last user drops the picture; it is the
-    // file again, whose first frame shows at once, and the next user decodes it again.
     void framesGoWithTheirLastUser_data() {
         QTest::addColumn<QString>("file");
         QTest::newRow("apng") << QStringLiteral("apng-none.png");
@@ -117,7 +105,6 @@ private slots:
         QCOMPARE(p->source(), QStringLiteral("image://anim/%1/0").arg(p->id()));
         QVERIFY(p->moves());
         QVERIFY(!p->frame(0, {}).isNull());
-        // a second user keeps them after the first goes
         p->use(&b, false);
         p->drop(&a);
         QTest::qWait(1300);
@@ -128,12 +115,10 @@ private slots:
         QVERIFY(!p->playing());
         QVERIFY(p->frame(0, {}).isNull());
         QVERIFY2(p->moves(), "the file loads in step for the next user");
-        // the next user has them again
         p->use(&a, true);
         QTRY_VERIFY_WITH_TIMEOUT(p->holdsFrames(), 3000);
         QCOMPARE(p->source(), QStringLiteral("image://anim/%1/0").arg(p->id()));
     }
-    // a user that comes back within the second keeps them, and so does a hidden one
     void aQuickReturnKeepsTheFrames() {
         const QString url = QUrl::fromLocalFile(QStringLiteral(MELO_TEST_DATA "/apng-none.png")).toString();
         AnimatedImages images;
@@ -148,7 +133,6 @@ private slots:
         QVERIFY(p->holdsFrames());
         QCOMPARE(p->source(), QStringLiteral("image://anim/%1/0").arg(p->id()));
     }
-    // a user shows one picture at a time: taking up another, or none, lets the last go
     void aUserShowsOnePicture() {
         AnimatedImages images;
         AnimatedPicture* one = images.track(QUrl::fromLocalFile(QStringLiteral(MELO_TEST_DATA "/apng-none.png")).toString());
@@ -162,7 +146,6 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!one->holdsFrames(), 3000);
         images.drop(&user);
         QTRY_VERIFY_WITH_TIMEOUT(!two->holdsFrames(), 3000);
-        // ...and a user destroyed lets it go too
         {
             QObject gone;
             one->use(&gone, true);

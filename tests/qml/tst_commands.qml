@@ -3,10 +3,6 @@ import QtQuick
 import QtTest
 import "../../src/qml/components/commands.js" as CMD
 
-// Gesture occupancy helper for the Shortcuts tab. One occupant per gesture and
-// one gesture per command, so a row's label is the binding.
-//
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_commands.qml
 Item {
     TestCase {
         name: "Commands"
@@ -24,8 +20,6 @@ Item {
             compare(CMD.occupant(n, "titleBar.doubleClick"), "toggleMaximize")
         }
 
-        // Moving a command to another gesture unbinds the one it held by default,
-        // so the row shows the new gesture.
         function test_moving_a_command_leaves_its_default_gesture() {
             const n = CMD.applyGesture({}, "titleBar.doubleClick", "toggleCompact")
             compare(n["titleBar.doubleClick"], "toggleCompact")
@@ -34,7 +28,6 @@ Item {
             compare(CMD.gestureLabel(n, "toggleMaximize"), "\u2014")
         }
 
-        // A gesture the command took from another goes back to that owner.
         function test_moving_back_returns_the_borrowed_gesture() {
             const a = CMD.applyGesture({}, "titleBar.doubleClick", "toggleCompact")
             const b = CMD.applyGesture(a, "playerBar.doubleClick", "toggleCompact")
@@ -73,14 +66,11 @@ Item {
             compare(CMD.occupant(n, "titleBar.doubleClick"), "toggleMaximize")
         }
 
-        // Clearing UNBINDS. Handing the gesture back to its default occupant
-        // would leave no way to say "nothing", and a deleted key reads as
-        // "nobody has said anything", which falls back to the default too.
         function test_clear_occupants_unbinds_rather_than_handing_back() {
             const g = { "playerBar.doubleClick": "winamp.toggleGroup" }
             const n = CMD.clearOccupants(g, "winamp.toggleGroup")
             compare(n["playerBar.doubleClick"], CMD.NONE)
-            compare(n.hasOwnProperty("titleBar.doubleClick"), false)   // not this command's
+            compare(n.hasOwnProperty("titleBar.doubleClick"), false)
         }
 
         function test_gesture_label_names_the_gesture_a_command_holds() {
@@ -92,7 +82,7 @@ Item {
         function test_clearing_unbinds_default_gestures_too() {
             const n = CMD.clearOccupants({}, "toggleCompact")
             compare(n["playerBar.doubleClick"], CMD.NONE)
-            compare(n.hasOwnProperty("titleBar.doubleClick"), false)   // not this command's
+            compare(n.hasOwnProperty("titleBar.doubleClick"), false)
         }
 
         function test_has_gesture_default_only_for_catalog_occupants() {
@@ -123,9 +113,6 @@ Item {
             compare(rows[3].label, "Winamp: main window")
         }
 
-        // Plugin ⚙ page: hijack is a setting, not a list-row. toggleGroup
-        // is the show/hide command; other plugins with no such command get
-        // no toggle. Off gives the gesture back to toggleCompact.
         function test_playerbar_hijack_is_toggleGroup_only() {
             const winamp = { id: "winamp", commands: [
                 { id: "toggleGroup", label: "Show / hide Winamp" },

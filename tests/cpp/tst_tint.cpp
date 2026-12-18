@@ -7,9 +7,6 @@
 
 using namespace ThemeFormat;
 
-// A place following a tint: assigning it moves nothing, moving the tint keeps
-// each place's offset, a grey tint works by chroma offset, a tint's own shift
-// reaches every place.
 class TestTint : public QObject {
     Q_OBJECT
 
@@ -17,7 +14,6 @@ class TestTint : public QObject {
     static QString hex(const Rgb& c) { return toHex(c); }
 
 private slots:
-    // every colour of every real theme, against a spread of tints, to the byte
     void assignIsLossless() {
         QStringList colours;
         const QString dir = QStringLiteral(MELO_SOURCE_DIR "/tests/fixtures/themes-user");
@@ -45,7 +41,6 @@ private slots:
         qInfo("%d places assigned and drawn back, %d distinct colours", checked, int(colours.size()));
     }
 
-    // moving the tint keeps each place's offset, read back against the new tint
     void movingKeepsOffsets() {
         const TintDef a = tint("#b08d3c");
         const char* places[] = {"#6e5520", "#d8b866", "#8a6a2b", "#f2e2b0", "#3d2e10"};
@@ -56,7 +51,6 @@ private slots:
             const Rgb now = placeColour(ref, moved, 1);
             const QJsonObject again = placeRef(now, moved, "t1");
             QVERIFY2(std::abs(again["l"].toDouble() - ref["l"].toDouble()) < 0.002, p);
-            // the gamut may cut chroma, never lightness or hue
             const Lch was = lchOf(c), is = lchOf(now), tw = lchOf(a.colour), ti = lchOf(moved.colour);
             QVERIFY2(std::abs((is.L - ti.L) - (was.L - tw.L)) < 0.002, p);
             double dh = (is.h - ti.h) - (was.h - tw.h);
@@ -65,14 +59,11 @@ private slots:
             if (was.C > 0.01 && is.C > 0.01) QVERIFY2(std::abs(dh) < 1.0, qPrintable(QString::number(dh)));
             QVERIFY(hex(now) != QLatin1String(p));
         }
-        // and the places stay apart from each other
         QSet<QString> seen;
         for (const char* p : places) seen.insert(hex(placeColour(placeRef(parseHex(QLatin1String(p)), a, "t1"), moved, 1)));
         QCOMPARE(seen.size(), 5);
     }
 
-    // a grey tint: chroma as an offset, the place's own hue kept; colouring the
-    // tint moves the places toward its hue
     void greyTint() {
         const TintDef g = tint("#808080");
         const Rgb warm = parseHex("#9a7b5c");
@@ -80,16 +71,13 @@ private slots:
         QVERIFY(ref.contains("dc"));
         QVERIFY(ref.contains("hue"));
         QCOMPARE(hex(placeColour(ref, g, 1)), hex(warm));
-        // lighter grey: lighter place, same hue and chroma
         const Rgb lighter = placeColour(ref, tint("#a0a0a0"), 1);
         QVERIFY(lchOf(lighter).L > lchOf(warm).L);
         QVERIFY(std::abs(lchOf(lighter).h - lchOf(warm).h) < 1);
-        // a blue tint: the place takes its hue
         const Rgb blue = placeColour(ref, tint("#4060c0"), 1);
         QVERIFY(std::abs(lchOf(blue).h - lchOf(parseHex("#4060c0")).h) < 1);
     }
 
-    // a tint's own shift reaches every place, and none is lost undoing it
     void tintShift() {
         TintDef a = tint("#b08d3c");
         const Rgb p = parseHex("#d8b866");
@@ -104,8 +92,6 @@ private slots:
         QCOMPARE(hex(placeColour(ref, a, 1)), hex(p));
     }
 
-    // a grey tint's chroma and hue shift move the places that follow it, and
-    // assigning a place to a shifted grey tint moves nothing
     void greyTintShift() {
         const Rgb warm = parseHex("#f2ece4");
         TintDef g = tint("#efefef");
@@ -117,7 +103,6 @@ private slots:
         g.shiftH = 0;
         g.shiftC = 2;
         QVERIFY(std::abs(lchOf(placeColour(ref, g, 1)).C / lchOf(warm).C - 2) < 0.05);
-        // the user's shift: assign under it, draw back the same colour
         g.shiftL = -0.01; g.shiftC = 2.06; g.shiftH = -127;
         for (const char* p : {"#f2ece4", "#e8e8f0", "#d0c8b8", "#efefef"}) {
             const Rgb c = parseHex(QLatin1String(p));
@@ -127,7 +112,6 @@ private slots:
         }
     }
 
-    // an underline draws in the words' colour: its effect holds no slot, a glow's does
     void anUnderlineHasNoHalo() {
         const QJsonValue under = QJsonObject{{"colour", "#0000ee"}, {"effect", QJsonObject{{"kind", "underline"}, {"colour", "#ff0000"}}}};
         QCOMPARE(slotNames(under), QStringList{"Colour"});
@@ -137,8 +121,6 @@ private slots:
         QCOMPARE(slotCount(glow), 2);
     }
 
-    // a whole part on a tint ties its colours, never its greys; a grey is tied
-    // only when picked by itself
     void greysStayOut() {
         const QJsonValue knob = QJsonObject{{"layers", QJsonArray{
             QJsonObject{{"colour", "#7c7570"}, {"source", "bevel"}, {"params", QJsonObject{{"colours", QJsonArray{"#ffffff", "#f2ece9", "#dcd4d0"}}}}},
@@ -155,19 +137,17 @@ private slots:
         QCOMPARE(resolveRefs(tied, m), knob);
         m["t1"] = tint("#2fb8d8");
         const QJsonValue moved = resolveRefs(tied, m);
-        QCOMPARE(literalsOf(moved)[0], QStringLiteral("#7c7570"));   // greys exactly as they were
+        QCOMPARE(literalsOf(moved)[0], QStringLiteral("#7c7570"));
         QCOMPARE(literalsOf(moved)[1], QStringLiteral("#ffffff"));
         QCOMPARE(literalsOf(moved)[3], QStringLiteral("#dcd4d0"));
         QCOMPARE(literalsOf(moved)[6], QStringLiteral("#5a5f66"));
         QVERIFY(literalsOf(moved)[4] != QStringLiteral("#c9761a"));
         QVERIFY(literalsOf(moved)[5] != QStringLiteral("#f0a030"));
-        // picked by itself, a grey follows: lossless, and moves with the tint's lightness
         const QJsonValue one = assignTint(knob, 0, "t1", brass);
         QVERIFY(!slotRef(one, 0).isEmpty());
         QCOMPARE(resolveRefs(one, TintMap{{"t1", brass}}), knob);
     }
 
-    // a ref's `a` is the slot's alpha; without it the slot's colour gives it
     void refAlpha() {
         const TintMap m{{"t1", tint("#c9761a")}};
         const QJsonObject ref{{"id", "t1"}, {"l", 0.0}, {"c", 1.0}, {"h", 0.0}};
@@ -179,7 +159,6 @@ private slots:
         QCOMPARE(own.toString(), QStringLiteral("#80c9761a"));
     }
 
-    // slots: assign the third of a stack, resolve, untint
     void slotsInAnEntry() {
         const QJsonValue e = QJsonObject{
             {"layers", QJsonArray{"#20304a", QJsonObject{{"colour", "#556677"}, {"source", "bevel"},
@@ -191,7 +170,7 @@ private slots:
         QCOMPARE(slotRef(one, 2)["id"].toString(), QStringLiteral("t1"));
         QVERIFY(slotRef(one, 1).isEmpty());
         TintMap m{{"t1", t}};
-        QCOMPARE(resolveRefs(one, m), QJsonValue(e));   // nothing moved
+        QCOMPARE(resolveRefs(one, m), QJsonValue(e));
         const QJsonValue all = assignTint(e, -1, "t1", t);
         QCOMPARE(tintsOf(all), QStringList{"t1"});
         QCOMPARE(resolveRefs(all, m), QJsonValue(e));
@@ -200,16 +179,12 @@ private slots:
         QCOMPARE(untint(all, -1, {}), QJsonValue(e));
     }
 
-    // ---- All colours ----
-    // none is every colour to the byte; a shift and its opposite come back
-    // (within 1/255) where the gamut does not cut
     void allShiftRoundTrip() {
         const char* cols[] = {"#c9a227", "#2563eb", "#808080", "#000000", "#ffffff", "#7a3cff", "#141414", "#80e8962a", "#5a5f66"};
         for (const char* h : cols) {
             const Rgb c = parseHex(QLatin1String(h));
             QCOMPARE(hex(shiftColour(c, Shift{})), hex(c));
             QCOMPARE(hex(shiftColour(c, Shift{0, 1, 360})), hex(c));
-            // a violet at sRGB's edge turned 40° is past it, and cut
             if (!strcmp(h, "#7a3cff")) continue;
             const Rgb there = shiftColour(c, Shift{0, 1, 40});
             const Rgb back = shiftColour(there, Shift{0, 1, -40});
@@ -221,11 +196,9 @@ private slots:
         const Shift s = allShift(QJsonArray{QJsonObject{{"id", "t1"}, {"colour", "#808080"}},
                                             QJsonObject{{"id", kAllShiftId}, {"shift", QJsonObject{{"l", 0.1}, {"c", 1.5}, {"h", 30}}}}});
         QCOMPARE(s.l, 0.1); QCOMPARE(s.c, 1.5); QCOMPARE(s.h, 30.0);
-        // the shift entry is no tint
         QVERIFY(!tintMap(QJsonArray{QJsonObject{{"id", kAllShiftId}, {"shift", QJsonObject{{"h", 30}}}}}).contains(kAllShiftId));
     }
 
-    // hue turns every coloured slot by the angle; greys stay grey under hue and saturation
     void allShiftHueAndGreys() {
         const Shift turn{0, 1, 90};
         for (const char* h : {"#c9a227", "#2563eb", "#3c7ab0"}) {
@@ -246,8 +219,6 @@ private slots:
         }
     }
 
-    // every slot of an entry: plain colours, layers, stops, halo; an image
-    // layer and a plugin fill keep theirs
     void allShiftReachesEverySlot() {
         const QJsonValue e = QJsonObject{
             {"layers", QJsonArray{"#20304a",
@@ -260,7 +231,6 @@ private slots:
         const QJsonValue s = shiftEntry(e, Shift{0, 1, 60});
         const QStringList before = literalsOf(e), after = literalsOf(s);
         QCOMPARE(after.size(), before.size());
-        // the image's and the plugin's colours are slots 4, 5 and 6
         for (int i = 0; i < before.size(); ++i) {
             const bool own = i == 4 || i == 5 || i == 6;
             QVERIFY2(own ? after[i] == before[i] : after[i] != before[i], qPrintable(before[i]));
@@ -271,8 +241,6 @@ private slots:
         QCOMPARE(shiftEntry(QJsonValue("transparent"), Shift{0, 1, 45}), QJsonValue("transparent"));
     }
 
-    // over a tinted slot it stacks on the tint's own shift: the same as the
-    // tint shifted by both, where the gamut does not cut
     void allShiftStacksOnATint() {
         TintDef t = tint("#b08d3c");
         t.shiftH = 20;
@@ -286,8 +254,6 @@ private slots:
         QVERIFY(hex(stacked) != hex(tinted));
     }
 
-    // Set: every coloured place of the tint takes the hue, each keeping its own
-    // lightness and chroma; greys stay grey; back to Shift restores every place
     void hueSetGivesEveryPlaceTheHue() {
         const TintDef a = tint("#c9761a");
         const char* places[] = {"#c9761a", "#8a4f10", "#f0b070", "#e09040", "#6a6a6a"};
@@ -303,12 +269,10 @@ private slots:
             QVERIFY2(std::abs(dh) < 2.0 || now.C < 0.03, qPrintable(QStringLiteral("%1 at %2").arg(places[i]).arg(now.h)));
             QVERIFY2(std::abs(now.L - was.L) < 0.02, places[i]);
         }
-        // a slot assigned while Set is on keeps its offsets against the tint as Shift
         const QJsonObject r = placeRef(parseHex("#8a4f10"), set, "t1");
         QCOMPARE(hex(placeColour(r, a, 1)), hex(parseHex("#8a4f10")));
         for (int i = 0; i < refs.size(); ++i)
             QCOMPARE(hex(placeColour(refs[i], a, 1)), hex(parseHex(QLatin1String(places[i]))));
-        // read from a file
         const TintMap m = tintMap(QJsonArray{QJsonObject{{"id", "t1"}, {"colour", "#c9761a"},
                                                          {"shift", QJsonObject{{"h", 250}, {"hmode", "set"}}}}});
         QVERIFY(m.value("t1").hueSet);
@@ -325,7 +289,6 @@ private slots:
         for (const char* g : {"#808080", "#202020", "#f0f0f0"})
             QCOMPARE(hex(shiftColour(parseHex(QLatin1String(g)), set)), hex(parseHex(QLatin1String(g))));
     }
-    // A tint of the desktop accent draws the accent, or its fallback with none
     void desktopTintFallsBack() {
         const QJsonArray tints{QJsonObject{{"id", "d"}, {"colour", "systemaccent:#cc3333"}},
                                QJsonObject{{"id", "w"}, {"colour", "system:window"}}};
@@ -339,12 +302,10 @@ private slots:
         });
         QCOMPARE(hex(live.value("d").colour), QStringLiteral("#3daee9"));
         QCOMPARE(hex(live.value("w").colour), QStringLiteral("#202830"));
-        // a slot following it with no ref left over draws its literal
         const QJsonObject slot{{"colour", "#123456"}, {"tint", QJsonObject{{"id", "gone"}, {"l", 0}, {"c", 1}, {"h", 0}}}};
         QCOMPARE(resolveRefs(slot, live).toString(), QStringLiteral("#123456"));
     }
 
-    // desktop-coloured slots follow their tint at no offset; others stay
     void followDesktopAtNoOffset() {
         const TintMap tm = tintMap(QJsonArray{QJsonObject{{"id", "d"}, {"colour", "#3daee9"}},
                                               QJsonObject{{"id", "g"}, {"colour", "#202020"}}});
@@ -360,26 +321,22 @@ private slots:
         QCOMPARE(resolveRefs(ls[2], tm).toObject()["colour"].toString(), QStringLiteral("#202020"));
         QVERIFY(!isDesktopColour("systemaccent:nope"));
         QVERIFY(!isDesktopColour("system:"));
-        // and back: at no offset and the desktop's alpha a slot holds the desktop colour
         const DesktopColour desk = [](const QString& v) {
             return v == QLatin1String("system:selected") ? QStringLiteral("#40cc3333") : QStringLiteral("#ff202020");
         };
         const QJsonValue back = desktopAtZero(out, {{"d", "systemaccent:#cc3333"}, {"g", "system:window"}}, desk);
         QCOMPARE(back, QJsonValue(QJsonObject{{"layers", QJsonArray{"systemaccent:#cc3333", "#101010",
             QJsonObject{{"colour", "system:window"}, {"opacity", 0.5}}}}}));
-        // an offset, or another alpha, keeps the tint
         const QJsonObject off{{"colour", "#303030"}, {"tint", QJsonObject{{"id", "g"}, {"l", 0.1}, {"dc", 0}, {"hue", 0}}}};
         QCOMPARE(desktopAtZero(off, {{"g", "system:window"}}, desk), QJsonValue(off));
         const QJsonObject sel{{"colour", "#40cc3333"}, {"tint", QJsonObject{{"id", "s"}, {"l", 0}, {"c", 1}, {"h", 0}}}};
         QCOMPARE(desktopAtZero(sel, {{"s", "system:selected"}}, desk).toString(), QStringLiteral("system:selected"));
         QJsonObject opaque = sel; opaque["colour"] = "#cc3333";
         QCOMPARE(desktopAtZero(opaque, {{"s", "system:selected"}}, desk), QJsonValue(opaque));
-        // every slot of an entry drawn as the desktop gives it
         const QJsonValue drawn = withDesktopColours(QJsonObject{{"layers", QJsonArray{"system:window", "#101010"}}}, desk);
         QCOMPARE(drawn.toObject()["layers"].toArray()[0].toString(), QStringLiteral("#ff202020"));
     }
 
-    // accent at no offset, at alpha 0xdd: the byte-exact colour
     void noOffsetIsByteExact() {
         const QJsonObject ref{{"id", "d"}, {"l", 0}, {"c", 1}, {"h", 0}};
         int bad = 0;

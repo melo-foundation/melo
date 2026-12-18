@@ -1,0 +1,10 @@
+{
+  "recorded": "2026-12-10",
+  "answers": {
+    "search.json": "https://archive.org/advancedsearch.php?q=(blue moon) AND collection:georgeblood AND mediatype:audio&fl[]=identifier&fl[]=title&fl[]=creator&rows=3&page=1&output=json",
+    "search-page2.json": "the same, page=2",
+    "bad-query.json": "https://archive.org/advancedsearch.php?q=(title:() AND collection:georgeblood AND mediatype:audio&rows=3&page=1&output=json",
+    "metadata.json": "https://archive.org/metadata/78_blue-moon_johnny-long-and-his-orchestra-junie-mays-rodgers-hart_gbia0010739a",
+    "metadata-unknown.json": "https://archive.org/metadata/78_no-such-item-melo-test"
+  }
+}

@@ -1,6 +1,4 @@
 #!/bin/sh
-# Adds melo's apt repository unless a melo source is already configured.
-# A source this package wrote starts with $MARK; any other file is the user's.
 set -e
 
 TEMPLATE=/usr/lib/melo/share/melo/repo/melo.sources
@@ -15,12 +13,10 @@ URL=$(sed -n 's/^URIs:[[:space:]]*//p' "$TEMPLATE" | head -n 1)
 
 ours() { [ -f "$FILE" ] && [ "$(head -n 1 "$FILE")" = "$MARK" ]; }
 
-# Alpha 3 shipped the same file as a conffile: unedited, it is ours
 if [ -f "$FILE" ] && ! ours && cmp -s "$FILE" "$TEMPLATE"; then
     rm -f "$FILE"
 fi
 
-# a source of the user's, one-line or deb822, enabled or not, anywhere apt reads
 others() {
     for f in /etc/apt/sources.list "$DIR"/*.list "$DIR"/*.sources; do
         [ -f "$f" ] || continue

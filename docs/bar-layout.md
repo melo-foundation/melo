@@ -79,7 +79,8 @@ The bar's registry: `src/qml/components/BarLeaf.qml` builds every `type` here; a
 | `scrub` | `fitMax` `fitMargin` (width = min(bar − 2 × fitMargin, fitMax)) · `track` · `hover` · `corners` (ignored under a square-scrubber theme) · `bubble` · `edge` bool, track on the cell's bottom edge · `glide` · `trackRole` · `knob` 0–48, 0 none, −1 the theme's `scrubberKnobSize`; its rest is half of it | 200 × 24 · — / 0 · 6 · track + 2 · round, 0 with `edge` · true · false · false · `scrubberTrack` · −1 |
 | `elapsed` `total` `countdown` | `size` | its text · 11 |
 | `time` | `sep` · `second` `total` or `countdown` · `size` | its text · `" / "` · `total` · 11 |
-| `button` | `id` (required; a copy given `<id>#<n>` is the same button): `library` `radio` `eq` `queue` `vis` `shuffle` `repeat` (off → all → one; glyph `repeat`, `repeatOne` while one) `lyrics` `mini` `download` `link` `like` `dislike` (signed in only) `channel` `subscribe` `volume` (opens the volume slider above it; middle click mutes and gives the level back) `plugin:<pluginId>.<id>` · `size` | `size` square · — · 22 |
+| `source` | `size`. The playing copy's source and quality (`YouTube · Opus ~130 kbps`), the source alone when the quality is unknown, nothing while a copy loads. In no built-in layout | its text · 11 |
+| `button` | `id` (required; a copy given `<id>#<n>` is the same button): `library` `radio` `eq` `queue` `vis` `shuffle` `repeat` (off → all → one; glyph `repeat`, `repeatOne` while one) `lyrics` `mini` `download` `link` `like` `dislike` `channel` `subscribe` `volume` (opens the volume slider above it; middle click mutes and gives the level back) `plugin:<pluginId>.<id>` · `size` | `size` square · — · 22 |
 | `prev` `play` `playdisc` `next` `button` | `show`: `glyph` · `word` | `glyph` |
 | `spacer` | — | 0 × 0 |
 | `volume` | `show`: `slider` · `word` (`vol 72`: drag across to change it, click to mute and back, Left and Right step 5) · `size` of the word | 90 × 20 · `slider` · 12 |
@@ -89,7 +90,7 @@ The bar's registry: `src/qml/components/BarLeaf.qml` builds every `type` here; a
 |---|---|
 | px × the bar scale | every length of `docs/layout.md` but a leaf's own `width` `height` below; a spacer's `width` `height`; `corners` `track` `hover` `fitMax` `fitMargin`; the own size of `scrub` |
 | px × the control scale | `size` and `glyph` of a key or `button`; `discW` `discH`; the `width` `height` and own size of a key, a `button` and `volume`; a `scrub`'s `knob` |
-| px × the font scale | `size` of `title`, `artist` and the times |
+| px × the font scale | `size` of `title`, `artist`, `source` and the times |
 | a size step | `size` of `title` `artist` the times, a key and a `button`: `caption` 10 · `small` 11 · `body` 12 · `bodyLarge` 14 · `subtitle` 16 · `title` 20 · `display` 32, moved by the theme's `typeRamp` |
 | px × the art scale | a `thumb`'s `width` `height` and own size |
 | px, unscaled | `hideUnder` `maxWidth` |
@@ -121,7 +122,7 @@ An artist line of its own size is a `title` without its artist, over an `artist`
              { "type": "artist", "size": 14 } ] }
 ```
 
-A container's `text` reaches `title`, `artist` and the times unless the theme sets their ink for that cell's scope (`textDim@bar.artist`).
+A container's `text` reaches `title`, `artist`, `source` and the times unless the theme sets their ink for that cell's scope (`textDim@bar.artist`).
 
 ## Files
 
@@ -190,8 +191,8 @@ The keys work on the bar with **Layout** open, and in the **Layers** tree. Rebin
 | Glide · Bottom edge · Fit max 0–800 · Fit margin 0–200 | Layout › More | a `scrub` | `glide` · `edge` · `fitMax` · `fitMargin` |
 | After the elapsed `Total` `Countdown` · Separator | Layout | a `time` | `second` · `sep` |
 | Button size 9–32 (16–32 for glyphs) · Show `Glyph` `Word` | Layout | a `button` | `size` · `show` |
-| Text size 9–16 | Layout | `elapsed` `total` `countdown` `time` `artist` (and word `volume`) | `size` |
-| Size step `None` `Caption` `Small` `Body` `Body large` `Subtitle` `Title` `Display` | Layout | a `title` `artist`, a time, a key, a `button`, or word `volume` | `size`; `None` clears it |
+| Text size 9–16 | Layout | `elapsed` `total` `countdown` `time` `artist` `source` (and word `volume`) | `size` |
+| Size step `None` `Caption` `Small` `Body` `Body large` `Subtitle` `Title` `Display` | Layout | a `title` `artist`, a time, `source`, a key, a `button`, or word `volume` | `size`; `None` clears it |
 | Spacer 0–240 | Layout | a `spacer` | `width` |
 | Show `Glyph` `Word` · Length 40–240 | Layout | a `volume` | `show` · `width` |
 | More | Layout | something picked | — |

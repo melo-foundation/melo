@@ -4,9 +4,6 @@ import "../../src/qml"
 import "../../src/qml/components"
 import "../../src/qml/components/appearance"
 
-// A row stays hovered while the pointer is over its own controls, so a tint
-// row keeps its places outlined over its swatch and its ▾.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_arowhover.qml
 Item {
     id: root
     width: 400; height: 200
@@ -47,7 +44,6 @@ Item {
             mouseMove(root, 380, 190)
             tryCompare(row, "hovered", false)
         }
-        // the hover face follows the same hover
         function test_the_face_shows_over_a_control() {
             const p = swatch.mapToItem(root, swatch.width / 2, swatch.height / 2)
             mouseMove(root, p.x, p.y)

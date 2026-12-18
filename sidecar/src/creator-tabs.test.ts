@@ -2,9 +2,6 @@ import { describe, it, expect, vi, beforeEach, afterAll } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// Fixtures: guest responses for Oasis (OAC UCUDVBtnOQi4c7E8jebpjc9Q, Topic
-// UCmMUZbaYdNH0bEd1PAlAqsA) and Veritasium, trimmed by scripts to three items a
-// list, with tracking, player and visitor data removed.
 vi.mock("./settings", async (orig) => ({
   ...(await orig<typeof import("./settings")>()),
   loadSettings: () => ({ ui: { thumbQuality: "medium" } }),

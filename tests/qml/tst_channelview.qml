@@ -3,10 +3,8 @@ import QtTest
 import "../../src/qml/views"
 import "../../src/qml"
 import "../../src/qml/components"
+import "../../src/qml/components/discography.js" as Disco
 
-// The channel view over a stand-in sidecar: Page and Discography share one
-// header, Back walks opened creators, a failed page says so.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_channelview.qml
 Item {
     id: rootItem
     width: 1400; height: 900
@@ -41,6 +39,20 @@ Item {
                      { key: "singles", title: "Singles & EPs", items: [rel("2", "Single", 1994)], more: { browseId: "MPAD" + topic, params: "ps" } }] }
     }
 
+    function page(o) {
+        return Object.assign({ token: cv.gen, owner: "", group: "", owners: [], name: "", youtube: "", library: [], slots: [] }, o || {})
+    }
+    readonly property string jf: "artist:jellyfin:a1"
+    readonly property var jfSlot: ({ owner: "artist:jellyfin:a1", source: "jellyfin", sourceName: "Jellyfin" })
+    function libTrack(id) { return { id: id, title: "L " + id, channel: "Kikuo", duration: 200, thumbnail: "", source: "file" } }
+    function jfAnswer() {
+        return { token: cv.gen, owner: jf, source: "jellyfin", ok: true, name: "Kikuo", picture: "",
+                 sections: [{ title: "Songs", kind: "songs", items: [{ id: "jellyfin:s1", title: "Love me", channel: "Kikuo", source: "jellyfin",
+                                                                       artists: ["Kikuo"], artistIds: [jf], duration: 180, thumbnail: "" }] },
+                            { title: "Albums", kind: "albums", items: [{ id: "al1", title: "Kikuo Miku 3", year: 2012 }] }] }
+    }
+    function keys() { return cv.sections.map((x) => x.key) }
+
     ChannelView { id: cv; anchors.fill: parent; rpc: rootItem.rpc }
     Component { id: rowComp; ChannelTrackRow {} }
 
@@ -65,6 +77,7 @@ Item {
 
         function openOasis() {
             cv.open({ id: rootItem.oac, name: "Oasis" }, false)
+            rootItem.answer("artist/page", rootItem.page({ youtube: rootItem.oac, name: "Oasis" }))
             rootItem.answer("creator/sections", rootItem.oasisReply())
             rootItem.answer("creator/about", { about: { description: "", country: "United Kingdom", views: "9 views",
                                                         videos: "", joined: "Joined 1994", links: [{ title: "Website", url: "oasisinet.com" }] } })
@@ -105,7 +118,6 @@ Item {
             verify(rootItem.asked("creator/tab").some((c) => c.params.tab === "videos"))
         }
 
-        // grid: songs as rows, the rest as cards; list and compact: every shelf as rows
         function test_layout_shapes_the_shelves_and_the_discography() {
             cv.layout = "grid"
             openOasis()
@@ -119,14 +131,12 @@ Item {
             cv.layout = "compact"
             tryVerify(() => find(cv, "row-topSongs-0") && find(cv, "row-topSongs-0").height < listH, 1000)
             verify(find(cv, "row-albums-0").compact)
-            // the toggle in the top bar asks for the shared setting
             let asked = ""
             const f = (m) => asked = m
             cv.changeLayout.connect(f)
             mouseClick(find(cv, "layout-grid"))
             compare(asked, "grid")
             cv.changeLayout.disconnect(f)
-            // Discography: rows in list and compact, cards in the grid
             cv.setPageMode("discography")
             rootItem.answer("creator/discography", { releases: [rootItem.rel("1", "Album", 1995).release] })
             rootItem.answer("creator/discography", { releases: [rootItem.rel("2", "Single", 1994).release] })
@@ -141,7 +151,6 @@ Item {
             cv.layout = "list"
         }
 
-        // a similar artist lights its circle on hover and on focus, with no card behind it
         function test_similar_hover_rings_the_circle() {
             cv.layout = "grid"
             cv.open({ id: rootItem.oac, name: "Oasis" }, false)
@@ -165,7 +174,6 @@ Item {
             compare(ring.border.color, Theme.accent)
         }
 
-        // songs go to two columns at the width the card shelves gain their fifth column
         function test_song_columns_follow_the_card_grid() {
             cv.layout = "grid"
             cv.anchors.fill = undefined
@@ -180,7 +188,6 @@ Item {
             cv.anchors.fill = rootItem
         }
 
-        // plays only where the row has room for them; the length always
         function test_plays_leave_narrow_rows() {
             const row = rowComp.createObject(rootItem, { width: Theme.sp(500), plays: "2.2B plays", duration: 393, title: "Careless Whisper" })
             verify(!row.roomForPlays)
@@ -189,7 +196,6 @@ Item {
             row.destroy()
         }
 
-        // album art shows square inside the row's 16:9 slot; a video frame fills it
         function test_square_album_art() {
             const song = rowComp.createObject(rootItem, { width: 800, thumbnail: "https://lh3.googleusercontent.com/abc=w120-h120-l90-rj" })
             const video = rowComp.createObject(rootItem, { width: 800, thumbnail: "https://i.ytimg.com/vi/abc/hqdefault.jpg" })
@@ -202,7 +208,6 @@ Item {
             song.destroy(); video.destroy()
         }
 
-        // wide, the top ten's slots hold from skeleton to page to ten: nothing moves
         function test_top_ten_slots_hold() {
             cv.layout = "list"
             cv.anchors.fill = undefined
@@ -234,7 +239,96 @@ Item {
             cv.anchors.fill = rootItem
         }
 
-        // the header's ⋯ asks for the channel's link menu
+        function test_rows_take_their_shown_names_in_place() {
+            cv.layout = "list"
+            openOasis()
+            const row0 = find(cv, "row-topSongs-0"), row1 = find(cv, "row-topSongs-1")
+            const y = row1.mapToItem(cv, 0, 0).y
+            cv.rowPress("b", true)
+            cv.applyShown([{ id: "a", shownTitle: "Shown a", shownArtist: "Oasis" }, { id: "b", shownTitle: "Shown b", shownArtist: "" }])
+            wait(20)
+            compare(row0.title, "Shown a")
+            compare(row0.byline, "Oasis")
+            compare(row1.title, "T b", "a pressed row waits")
+            compare(find(cv, "row-topSongs-0"), row0, "the same delegate")
+            cv.rowPress("b", false)
+            compare(row1.title, "Shown b")
+            compare(row1.byline, "Oasis", "an empty artist falls back to the track's artists")
+            compare(row1.mapToItem(cv, 0, 0).y, y, "the row stays where it is")
+            compare(cv.sections[0].items[0].title, "Shown a")
+            compare(cv.sections[0].items[0].track.title, "T a")
+            cv.applyShown([{ id: "a", shownTitle: "Again", shownArtist: "" }])
+            compare(row0.title, "Shown a", "the first stays")
+            cv.open({ id: rootItem.veri, name: "Veritasium" }, false)
+            rootItem.answer("creator/sections", { creator: { id: rootItem.veri, kind: "channel", name: "Veritasium",
+                                                             ids: { channel: rootItem.veri }, sections: [], tabs: ["releases"] }, sections: [] })
+            rootItem.answer("creator/about", { about: null })
+            const videos = { items: [rootItem.track("v1"), rootItem.track("v2")], continuation: "" }
+            rootItem.answer("creator/tab", videos)
+            wait(30)
+            const latest = find(cv, "row-releases-0")
+            verify(latest)
+            cv.applyShown([{ id: "v1", shownTitle: "Shown v1", shownArtist: "Veritasium" }])
+            compare(latest.title, "Shown v1")
+            cv.openMore("releases")
+            rootItem.answer("creator/tab", videos)
+            wait(30)
+            compare(cv.mode, "list")
+            const list0 = find(cv, "listrow-0")
+            compare(list0.title, "T v1", "the list's own rows start with the video's names")
+            cv.applyShown([{ id: "v1", shownTitle: "Shown v1", shownArtist: "Veritasium" }])
+            compare(list0.title, "Shown v1")
+            compare(find(cv, "listrow-0"), list0, "the same delegate")
+            compare(cv.listItems[0].track.title, "T v1")
+            cv.applyShown([{ id: "v2", shownTitle: "Shown v2", shownArtist: "" }])
+            compare(find(cv, "listrow-1").title, "Shown v2")
+            cv.goBack()
+            compare(latest.title, "Shown v1", "the shelf keeps its change")
+        }
+
+        function test_discography_rows_take_their_shown_names_in_place() {
+            cv.setPageMode("discography")
+            cv.layout = "list"
+            const textsOf = (r) => {
+                const out = []
+                ;(function walk(it) { if (typeof it.text === "string" && /^(T |Shown )/.test(it.text)) out.push(it.text); for (const c of it.children) walk(c) })(r)
+                return out.filter((t, i, a) => a.indexOf(t) === i)
+            }
+            cv.open({ id: rootItem.veri, name: "Veritasium" }, false)
+            rootItem.answer("creator/sections", { creator: { id: rootItem.veri, kind: "channel", name: "Veritasium",
+                                                             ids: { channel: rootItem.veri }, sections: [], tabs: ["videos"] }, sections: [] })
+            rootItem.answer("creator/about", { about: null })
+            rootItem.answer("creator/tab", { items: [rootItem.track("v1"), rootItem.track("v2")], continuation: "" })
+            tryVerify(() => find(cv, "discoRow-1") !== null, 1000)
+            const row = find(cv, "discoRow-0")
+            compare(textsOf(row), ["T v1"])
+            cv.applyShown([{ id: "v1", shownTitle: "Shown v1", shownArtist: "Veritasium" }])
+            compare(textsOf(row), ["Shown v1"])
+            compare(find(cv, "discoRow-0"), row, "the same row")
+            compare(Disco.trackOf(row.model).title, "T v1", "the track keeps its own names")
+            compare(Disco.trackOf(row.model).shownTitle, "Shown v1")
+            cv.applyShown([{ id: "v1", shownTitle: "Shown again", shownArtist: "" }])
+            compare(textsOf(row), ["Shown v1"], "the first stays")
+            compare(textsOf(find(cv, "discoRow-1")), ["T v2"])
+            cv.open({ id: rootItem.oac, name: "Oasis" }, false)
+            rootItem.answer("creator/sections", rootItem.oasisReply())
+            rootItem.answer("creator/about", { about: null })
+            rootItem.answer("creator/discography", { releases: [rootItem.rel("1", "Album", 1995).release] })
+            rootItem.answer("creator/discography", { releases: [] })
+            tryVerify(() => find(cv, "discoRow-1") !== null && !find(cv, "discoRow-1").ph, 1000)
+            const relRow = find(cv, "discoRow-1")
+            verify(relRow.rel)
+            mouseClick(relRow, relRow.width / 2, relRow.height / 2)
+            tryVerify(() => rootItem.calls.some((c) => c.method === "yt/getAlbum"), 1000)
+            rootItem.answer("yt/getAlbum", { ok: true, title: "R 1", tracks: [Object.assign({}, rootItem.track("t1").track)], cursor: "" })
+            tryVerify(() => find(cv, "discoRow-2") !== null && !find(cv, "discoRow-2").ph, 1000)
+            const tr = find(cv, "discoRow-2")
+            compare(textsOf(tr), ["T t1"])
+            cv.applyShown([{ id: "t1", shownTitle: "Shown t1", shownArtist: "Oasis" }])
+            compare(textsOf(tr), ["Shown t1"])
+            compare(find(cv, "discoRow-2"), tr, "the same row")
+        }
+
         function test_header_link_menu() {
             openOasis()
             let asked = null
@@ -245,7 +339,6 @@ Item {
             cv.linkMenu.disconnect(f)
         }
 
-        // a channel's links take the link ink, highlight's until set; a song's E is a mark
         function test_links_and_marks() {
             openOasis()
             const links = find(cv, "channelLinks")
@@ -284,7 +377,6 @@ Item {
             cv.back.disconnect(f)
         }
 
-        // a video with no channel id: its channel is found, then its page opens as any other
         function test_video_opens_its_channel() {
             cv.open({ id: "", videoId: "dQw4w9WgXcQ", name: "Oasis" }, false)
             compare(cv.hdr.name, "Oasis")
@@ -309,14 +401,155 @@ Item {
 
         function test_failed_page_says_so() {
             cv.open({ id: rootItem.oac }, false)
-            rootItem.calls[0].cb({ ok: false, error: "no page for that" })
+            rootItem.answer("artist/page", rootItem.page({ youtube: rootItem.oac }))
+            rootItem.asked("creator/sections")[0].cb({ ok: false, error: "no page for that" })
             compare(cv.error, "no page for that")
             verify(!find(cv, "channelPage"))
         }
     
 
-        // from the window's least width up, Back, the Page / Discography strip and the layout never
-        // overlap or leave the page: too narrow for one line, the strip goes under
+        function test_a_youtube_artist_keeps_todays_sections() {
+            openOasis()
+            compare(rootItem.keys(), ["topSongs", "albums", "singles"])
+            compare(rootItem.asked("artist/page")[0].params.id, rootItem.oac)
+            cv.open({ id: rootItem.oac, name: "Oasis" }, false)
+            rootItem.answer("creator/sections", rootItem.oasisReply())
+            rootItem.answer("artist/page", rootItem.page({ youtube: rootItem.oac, name: "Oasis" }))
+            compare(rootItem.keys(), ["topSongs", "albums", "singles"])
+            verify(find(cv, "row-topSongs-0"))
+            verify(!find(cv, "sourceHead-topSongs"))
+        }
+
+        function test_library_first_then_youtube_then_sources() {
+            cv.open({ id: rootItem.oac, name: "Oasis" }, false)
+            rootItem.answer("artist/page", rootItem.page({ youtube: rootItem.oac, name: "Oasis",
+                                                           library: [rootItem.libTrack("local-1")], slots: [rootItem.jfSlot] }))
+            compare(rootItem.keys(), ["library", "~0", "~1", "~2", "src~" + rootItem.jf + "~0", "src~" + rootItem.jf + "~1"])
+            rootItem.answer("creator/sections", rootItem.oasisReply())
+            compare(rootItem.keys(), ["library", "topSongs", "albums", "singles", "src~" + rootItem.jf + "~0", "src~" + rootItem.jf + "~1"])
+            wait(30)
+            const top = find(cv, "section-topSongs"), lib = find(cv, "section-library")
+            verify(top && lib)
+            cv.artistSection(rootItem.jfAnswer())
+            wait(30)
+            verify(find(cv, "section-topSongs") === top, "YouTube's shelf was not rebuilt")
+            verify(find(cv, "section-library") === lib)
+            verify(find(cv, "sourceHead-src~" + rootItem.jf + "~0"))
+            verify(!find(cv, "sourceHead-src~" + rootItem.jf + "~1"), "one heading a source")
+        }
+
+        function test_a_plugin_only_artist_opens() {
+            cv.setPageMode("discography")
+            cv.open({ artist: true, id: "", owner: rootItem.jf, name: "Kikuo" }, false)
+            compare(rootItem.asked("artist/page")[0].params.owner, rootItem.jf)
+            rootItem.answer("artist/page", rootItem.page({ owner: rootItem.jf, group: rootItem.jf, name: "Kikuo", slots: [rootItem.jfSlot] }))
+            compare(rootItem.asked("creator/sections").length, 0)
+            compare(rootItem.keys(), ["src~" + rootItem.jf + "~0", "src~" + rootItem.jf + "~1"])
+            verify(!find(cv, "channelModes"), "no Discography without YouTube")
+            verify(find(cv, "channelPage"))
+            cv.artistSection(rootItem.jfAnswer())
+            wait(30)
+            compare(cv.hdr.name, "Kikuo")
+            compare(cv.error, "")
+            verify(find(cv, "row-src~" + rootItem.jf + "~0-0"))
+            const card = find(cv, "card-src~" + rootItem.jf + "~1-0")
+            verify(card)
+            mouseClick(card)
+            tryVerify(() => rootItem.asked("artist/album").length === 1, 1000)
+            compare(rootItem.asked("artist/album")[0].params, { source: "jellyfin", id: "al1" })
+            cv.goBack()
+            compare(cv.mode, "page")
+            cv.setPageMode("page")
+        }
+
+        function test_a_file_only_artist_shows_in_your_library() {
+            cv.open({ artist: true, id: "", owner: "", name: "Kikuo" }, false)
+            compare(rootItem.asked("artist/page")[0].params.name, "Kikuo")
+            rootItem.answer("artist/page", rootItem.page({ owner: "artist:n:kikuo", group: "artist:n:kikuo", name: "Kikuo",
+                                                           library: [rootItem.libTrack("local-1"), rootItem.libTrack("local-2")] }))
+            compare(rootItem.keys(), ["library"])
+            compare(cv.sections[0].title, "In your library")
+            compare(cv.sections[0].items.length, 2)
+            wait(30)
+            verify(find(cv, "row-library-0"))
+            verify(find(cv, "row-library-1"))
+            compare(cv.playTracks.length, 2)
+            compare(rootItem.asked("creator/sections").length, 0)
+        }
+
+        function test_in_your_library_shows_its_albums() {
+            cv.open({ artist: true, id: "", owner: "", name: "Kikuo" }, false)
+            rootItem.answer("artist/page", rootItem.page({ owner: "artist:n:kikuo", group: "artist:n:kikuo", name: "Kikuo",
+                library: [rootItem.libTrack("local-1"), rootItem.libTrack("local-2")],
+                libraryAlbums: [{ album: "Sayonara", count: 2, thumbnail: "" }] }))
+            compare(rootItem.keys(), ["library", "libraryAlbums"])
+            const albums = cv.sections[1]
+            compare(albums.layout, "cards")
+            compare(albums.items.map((x) => [x.type, x.title, x.cardSub]), [["lalbum", "Sayonara", "2 songs"]])
+            const opened = []
+            const on = (id, title, tracks) => opened.push([id, title])
+            cv.openTracks.connect(on)
+            cv.activate(albums.items[0], albums.items)
+            cv.openTracks.disconnect(on)
+            compare(opened, [["album:Sayonara", "Sayonara"]])
+        }
+
+        function test_a_failed_source_shows_its_error_and_retry() {
+            cv.open({ artist: true, id: "", owner: rootItem.jf, name: "Kikuo" }, false)
+            rootItem.answer("artist/page", rootItem.page({ name: "Kikuo", slots: [rootItem.jfSlot] }))
+            cv.artistSection({ token: cv.gen, owner: rootItem.jf, source: "jellyfin", ok: false, error: "No answer from Jellyfin." })
+            wait(30)
+            const key = "src~" + rootItem.jf + "~0"
+            verify(find(cv, "sourceError-" + key))
+            const retry = find(cv, "retry-" + key)
+            verify(retry)
+            mouseClick(retry)
+            compare(rootItem.asked("artist/source").length, 1)
+            compare(cv.sections[0].loading, true)
+            rootItem.answer("artist/source", rootItem.jfAnswer())
+            compare(rootItem.keys(), ["src~" + rootItem.jf + "~0", "src~" + rootItem.jf + "~1"])
+            compare(cv.sections[0].loading, false)
+        }
+
+        function test_an_early_source_answer_is_kept() {
+            cv.open({ artist: true, id: "", owner: rootItem.jf, name: "Kikuo" }, false)
+            cv.artistSection(rootItem.jfAnswer())
+            rootItem.answer("artist/page", rootItem.page({ name: "Kikuo", slots: [rootItem.jfSlot] }))
+            compare(cv.sections[0].loading, false)
+            compare(cv.sections[0].title, "Songs")
+        }
+
+        function test_same_artist_offer() {
+            const px = "artist:plex:9"
+            const offerPage = () => rootItem.page({ owner: "artist:n:kikuo", group: "artist:n:kikuo", name: "Kikuo",
+                                                    library: [rootItem.libTrack("local-1")],
+                                                    offers: [{ owner: px, name: "Kikuo", sourceName: "Plex" }] })
+            cv.open({ artist: true, id: "", owner: "", name: "Kikuo" }, false)
+            rootItem.answer("artist/page", offerPage())
+            compare(rootItem.keys(), ["library", "offer~" + px])
+            wait(30)
+            verify(find(cv, "offer-" + px))
+            mouseClick(find(cv, "offerLink-" + px))
+            compare(rootItem.asked("artist/link")[0].params, { owner: "artist:n:kikuo", with: px })
+            rootItem.answer("artist/link", { ok: true })
+            compare(rootItem.asked("artist/page").length, 2, "the page opens again, joined")
+            rootItem.answer("artist/page", offerPage())
+            wait(30)
+            mouseClick(find(cv, "offerApart-" + px))
+            compare(rootItem.asked("artist/apart")[0].params, { owner: "artist:n:kikuo", with: px })
+            rootItem.answer("artist/apart", { ok: true })
+            compare(rootItem.keys(), ["library"])
+        }
+
+        function test_retry_takes_focus_by_tab() {
+            cv.open({ artist: true, id: "", owner: rootItem.jf, name: "Kikuo" }, false)
+            rootItem.answer("artist/page", rootItem.page({ name: "Kikuo", slots: [rootItem.jfSlot] }))
+            cv.artistSection({ token: cv.gen, owner: rootItem.jf, source: "jellyfin", ok: false, error: "No answer from Jellyfin." })
+            wait(30)
+            const retry = find(cv, "retry-src~" + rootItem.jf + "~0")
+            verify(retry.activeFocusOnTab)
+        }
+
         function test_top_bar_fits_every_width() {
             openOasis()
             const back = find(cv, "channelBack"), modes = find(cv, "channelModes")

@@ -29,8 +29,6 @@ void UiActivity::wake() {
     timer_.start();
 }
 
-// A still pointer never receives the hover event a cursorShape change waits for;
-// the window's cursor is applied at once.
 void UiActivity::setWindowCursorHidden(QObject* window, bool hidden) {
     auto* w = qobject_cast<QWindow*>(window);
     if (!w) return;
@@ -55,10 +53,9 @@ bool UiActivity::eventFilter(QObject* watched, QEvent* e) {
         break;
     }
     case QEvent::MouseButtonPress:
-        // Qt Quick re-sends a press to each item that takes it: the window's is the one press
         if (watched->isWindowType()) {
             emit inputWoke();
-            emit windowPressed(watched);
+            emit windowPressed(watched, static_cast<QMouseEvent*>(e)->globalPosition());
         }
         setKeyFocus(false);
         wake();
@@ -73,7 +70,7 @@ bool UiActivity::eventFilter(QObject* watched, QEvent* e) {
         }
         break;
     case QEvent::KeyPress:
-    case QEvent::ShortcutOverride:   // Shortcuts eat the KeyPress
+    case QEvent::ShortcutOverride:
         emit inputWoke();
         wake();
         break;

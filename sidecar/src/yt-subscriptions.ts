@@ -1,10 +1,3 @@
-// A signed-in browser account's real subscriptions: the list (FEchannels, with
-// YouTube Music's artist list to tell artists apart), the feed
-// (FEsubscriptions without its "Most relevant" block) and subscribe /
-// unsubscribe. Signed with the identity's SAPISIDHASH like every other call.
-//
-// Shapes follow YouTube.js and ytmusicapi; melo has no recorded signed-in
-// answer to check them against.
 import { join } from "path";
 import { existsSync, readFileSync } from "fs";
 import { dataDir } from "./env";
@@ -20,9 +13,6 @@ import { webClientVersion, musicClientVersion } from "./client-version";
 type Ident = [CookieSource, string, string];
 const CHANNEL_ID = /^UC[\w-]{22}$/;
 
-// ---- parsers ----
-
-/** Every subscribed channel a FEchannels page (or its continuation) lists, and the token for more. */
 export function parseChannelsPage(data: any): { channels: StoredChannel[]; continuation: string } {
   const channels: StoredChannel[] = [];
   let continuation = "";
@@ -43,10 +33,6 @@ export function parseChannelsPage(data: any): { channels: StoredChannel[]; conti
 }
 
 export interface LibraryArtist { id: string; name: string; avatar: string; oac?: string }
-/**
- * YouTube Music's subscribed artists: the ids it opens as artist pages, and
- * the channel its SUBSCRIBE toggle names (the OAC) when the item has one.
- */
 export function parseLibraryArtists(data: any): { artists: LibraryArtist[]; continuation: string } {
   const artists: LibraryArtist[] = [];
   let continuation = "";
@@ -105,11 +91,6 @@ function feedVideo(c: any, now: number): FeedItem | null {
   return null;
 }
 
-/**
- * The subscriptions feed: the grid's own items, newest first as YouTube sends
- * them. Shelves riding on it ("Most relevant", Shorts) are left out; they are
- * not the chronological list.
- */
 export function parseSubscriptionsFeed(data: any, now = Date.now()): { items: FeedItem[]; continuation: string; skipped: string[] } {
   const items: FeedItem[] = [];
   const skipped: string[] = [];
@@ -136,13 +117,10 @@ export function parseSubscriptionsFeed(data: any, now = Date.now()): { items: Fe
   return { items, continuation, skipped };
 }
 
-/** Whether YouTube took a subscribe or unsubscribe: an answer with actions and no error. */
 export function subscriptionAccepted(status: number, data: any): boolean {
   if (status < 200 || status >= 300 || !data || data.error) return false;
   return Array.isArray(data.actions) && data.actions.length > 0;
 }
-
-// ---- network ----
 
 export interface YtNet {
   post: (origin: string, endpoint: string, body: Record<string, unknown>, who: Ident) => Promise<{ status: number; data: any }>;
@@ -160,20 +138,16 @@ async function post(origin: string, endpoint: string, body: Record<string, unkno
   });
   return { status: res.status, data: await res.json().catch(() => null) };
 }
-// shared by every signed-in account read, so one test seam answers them all
 export const net: YtNet = { post, sleep: (ms) => new Promise((ok) => setTimeout(ok, ms)) };
-/** @internal tests */
 export function setYtNetForTest(n: Partial<YtNet> | null): void {
   net.post = n?.post ?? post;
   net.sleep = n?.sleep ?? ((ms) => new Promise((ok) => setTimeout(ok, ms)));
 }
 
 const WEB = "https://www.youtube.com", MUSIC = "https://music.youtube.com";
-// a page every 1.5 s; 40 pages of channels at most
 const PAGE_GAP_MS = 1500;
 const MAX_PAGES = 40;
 
-/** The account's whole channel list, artists marked from YouTube Music's own list. */
 export async function fetchYoutubeList(who: Ident): Promise<StoredChannel[]> {
   let r = await net.post(WEB, "browse", { browseId: "FEchannels" }, who);
   if (r.status !== 200) throw new Error(`FEchannels ${r.status}`);
@@ -186,13 +160,11 @@ export async function fetchYoutubeList(who: Ident): Promise<StoredChannel[]> {
     page = parseChannelsPage(r.data);
     for (const c of page.channels) if (!out.some((x) => x.id === c.id)) out.push(c);
   }
-  // artists: one page is enough to mark most; a failure leaves them channels
   await net.sleep(PAGE_GAP_MS);
   const a = await net.post(MUSIC, "browse", { browseId: "FEmusic_library_corpus_artists" }, who).catch(() => null);
   if (a?.status === 200) {
     const artists = parseLibraryArtists(a.data).artists;
     for (const c of out) {
-      // by the toggle's OAC where it names one, else by id or name
       const hit = artists.find((x) => x.oac === c.id) || artists.find((x) => x.id === c.id || x.name.trim().toLowerCase() === c.name.trim().toLowerCase());
       if (hit) { c.kind = "artist"; if (hit.id !== c.id) c.ids = { ...c.ids, artist: hit.id, ...(hit.oac === c.id ? { topic: hit.id } : {}) }; }
     }
@@ -200,7 +172,6 @@ export async function fetchYoutubeList(who: Ident): Promise<StoredChannel[]> {
   return out;
 }
 
-/** The first two pages of the account's subscriptions feed. */
 export async function fetchYoutubeFeed(who: Ident, pages = 2): Promise<{ items: FeedItem[]; skipped: string[] }> {
   let r = await net.post(WEB, "browse", { browseId: "FEsubscriptions" }, who);
   if (r.status !== 200) throw new Error(`FEsubscriptions ${r.status}`);
@@ -217,10 +188,6 @@ export async function fetchYoutubeFeed(who: Ident, pages = 2): Promise<{ items: 
   return { items, skipped };
 }
 
-/**
- * Subscribe or unsubscribe on YouTube, one channel, one request. A refusal
- * that may be a stale cookie read re-reads the browser once and asks again.
- */
 export async function setYoutubeSubscription(id: string, on: boolean, who: Ident): Promise<boolean> {
   if (!CHANNEL_ID.test(id)) throw new Error("not a channel id");
   const ask = () => net.post(WEB, on ? "subscription/subscribe" : "subscription/unsubscribe",
@@ -233,9 +200,6 @@ export async function setYoutubeSubscription(id: string, on: boolean, who: Ident
   return subscriptionAccepted(r.status, r.data);
 }
 
-// ---- the list's on-disk copy, per identity ----
-
-// the real list is read again after 30 minutes
 export const YT_LIST_TTL_MS = 30 * 60_000;
 interface ListCache { at: number; channels: StoredChannel[] }
 const listPath = (key: string) => join(dataDir(), "subscriptions", "youtube-" + encodeURIComponent(key) + ".json");
@@ -259,7 +223,6 @@ export function storeYoutubeList(key: string, channels: StoredChannel[], at = Da
   writeFileAtomic(listPath(key), JSON.stringify(c));
 }
 
-/** The list after a subscribe or unsubscribe melo made itself, without reading it again. */
 export function patchYoutubeList(key: string, ch: StoredChannel, on: boolean): void {
   const c = cachedYoutubeList(key);
   if (!c) return;
@@ -268,5 +231,4 @@ export function patchYoutubeList(key: string, ch: StoredChannel, on: boolean): v
   storeYoutubeList(key, channels, c.at);
 }
 
-/** @internal tests */
 export function forgetYoutubeListsForTest(): void { memo.clear(); }

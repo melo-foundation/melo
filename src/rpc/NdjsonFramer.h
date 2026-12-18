@@ -1,8 +1,6 @@
 #pragma once
 #include <QByteArray>
 
-// The sidecar's stdout as NDJSON: chunks in, one call per complete line out,
-// blank lines dropped, a partial line kept for the next chunk.
 class NdjsonFramer {
 public:
     template <typename Emit>

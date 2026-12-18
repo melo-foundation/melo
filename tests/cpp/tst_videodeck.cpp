@@ -2,6 +2,7 @@
 #include <atomic>
 #include <cstring>
 #include <QFile>
+#include <QFileInfo>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
@@ -11,14 +12,13 @@
 #include <gst/gst.h>
 #include "VideoDeck.h"
 
-// Serves one directory over HTTP/1.1 with byte ranges, on its own thread: a
-// pull-mode demuxer may read from inside a seek on the calling thread.
 class RangeServer : public QThread {
 public:
     explicit RangeServer(QString dir) : dir_(std::move(dir)) {}
     ~RangeServer() override { quit(); wait(); }
     quint16 port() { ready_.acquire(); ready_.release(); return port_; }
-    QAtomicInt delayMs;   // the next response waits this long
+    QAtomicInt delayMs;
+    QAtomicInt chunk{16384};
 
 protected:
     void run() override {
@@ -83,12 +83,12 @@ private:
         sock->write(out);
         if (method != "GET") return;
         f.seek(from);
-        // 1.6 MB/s, faster than the clip plays: a seek ahead fetches its range
         auto body = std::make_shared<QByteArray>(f.read(to - from + 1));
         auto* timer = new QTimer(sock);
-        QObject::connect(timer, &QTimer::timeout, sock, [sock, body, timer] {
-            sock->write(body->left(16384));
-            body->remove(0, 16384);
+        const int n = chunk.loadRelaxed();
+        QObject::connect(timer, &QTimer::timeout, sock, [sock, body, timer, n] {
+            sock->write(body->left(n));
+            body->remove(0, n);
             if (body->isEmpty()) timer->stop();
         });
         timer->start(10);
@@ -99,7 +99,6 @@ private:
     QSemaphore ready_;
 };
 
-// queue2 logs its byte limit at INFO: "cur_level.bytes N (max M)"; the smallest M seen
 static std::atomic<qint64> s_queue2Max{-1};
 static void watchQueue2(GstDebugCategory* cat, GstDebugLevel, const gchar*, const gchar*, gint,
                         GObject*, GstDebugMessage* msg, gpointer) {
@@ -112,8 +111,6 @@ static void watchQueue2(GstDebugCategory* cat, GstDebugLevel, const gchar*, cons
     while ((seen < 0 || max < seen) && !s_queue2Max.compare_exchange_weak(seen, max)) {}
 }
 
-// A real deck over a real file: frames arrive in order, a seek starts a new
-// generation, the appsink queue pauses the decoder while nothing pulls.
 class TstVideoDeck : public QObject {
     Q_OBJECT
     QTemporaryDir dir_;
@@ -126,7 +123,6 @@ class TstVideoDeck : public QObject {
         return e != nullptr;
     }
 
-    // `frames` of the ball pattern at 25 fps, w x h, VP8 in WebM
     static bool makeClip(const QString& path, int w, int h, int frames) {
         const QString launch = QStringLiteral(
             "videotestsrc num-buffers=%1 pattern=ball ! video/x-raw,width=%2,height=%3,framerate=25/1 "
@@ -150,18 +146,16 @@ private slots:
         gst_init(nullptr, nullptr);
         if (!have("vp8enc") || !have("webmmux") || !have("vp8dec") || !have("videotestsrc"))
             QSKIP("vp8enc/webmmux/vp8dec missing: cannot make a test clip");
-        // pin vp8dec above hardware decoders so the fixture is I420
         if (GstPluginFeature* f = GST_PLUGIN_FEATURE(gst_element_factory_find("vp8dec"))) {
             gst_plugin_feature_set_rank(f, GST_RANK_PRIMARY + 1000);
             gst_object_unref(f);
         }
         webm_ = dir_.filePath("clip.webm");
         odd_ = dir_.filePath("odd.webm");
-        QVERIFY(makeClip(webm_, 160, 90, 75));   // 3 s
+        QVERIFY(makeClip(webm_, 160, 90, 75));
         QVERIFY(makeClip(odd_, 161, 91, 10));
     }
 
-    // The warm-up opens exactly the hardware decoders for the asked codecs.
     void theWarmUpOpensTheHardwareDecoders() {
         const auto names = VideoDeck::hardwareDecoders({"vp9", "av1", "h264"});
         for (const std::string& n : names) {
@@ -174,33 +168,27 @@ private slots:
             QVERIFY(std::find(names.begin(), names.end(), std::string("nvvp9dec")) != names.end());
         QVERIFY(std::find(names.begin(), names.end(), std::string("vp9dec")) == names.end());
         VideoDeck::warmDecoders({"vp9", "av1", "h264"});
-        VideoDeck::joinAllTeardowns();   // waits for the warm-up
+        VideoDeck::joinAllTeardowns();
     }
 
     void framesArriveInOrderAndTheQueuePaces() {
         VideoDeck deck(QUrl::fromLocalFile(webm_).toString().toStdString());
-        QTRY_VERIFY_WITH_TIMEOUT(deck.hasFrame(), 5000);    // the preroll arrived while PAUSED
+        QTRY_VERIFY_WITH_TIMEOUT(deck.hasFrame(), 5000);
         deck.start();
-        // consume at 0.5 s: frames at 0.48 or so, never later than the position
         std::optional<VideoFrame> f;
         QTRY_VERIFY_WITH_TIMEOUT((f = deck.frameAt(0.5)) && f->pts >= 0.4, 5000);
         QVERIFY(f->pts <= 0.52);
         QVERIFY(f->px && f->px->width == 160 && f->px->height == 90
                 && f->px->format == VideoFormat::I420 && f->px->planes[0].stride >= 160);
-        // not asking for 300 ms must not wedge anything: the decoder waits on
-        // the appsink queue and resumes when the next frame is wanted
         QTest::qWait(300);
         const auto g = deck.frameAt(1.0);
         QVERIFY(g && g->pts > f->pts);
-        // the decoder waited: only the queued handful is ready, not the whole clip
         const auto h = deck.frameAt(100.0);
         QVERIFY(h && h->pts - g->pts <= 0.8);
     }
 
-    // A dropped deck's pipeline is freed, and with it its decoder (and a hardware
-    // decoder's GPU context).
     void aDroppedDeckFreesItsPipeline() {
-        VideoDeck::joinAllTeardowns();   // the earlier tests' decks
+        VideoDeck::joinAllTeardowns();
         QCOMPARE(VideoDeck::livePipelines(), 0);
         {
             VideoDeck deck(QUrl::fromLocalFile(webm_).toString().toStdString());
@@ -233,7 +221,6 @@ private slots:
         QVERIFY(f->pts >= 1.9 && f->pts <= 2.12);
     }
 
-    // A prerolled deck shows its first frame on the tick it starts.
     void aPrerolledDeckShowsAtOnceOnStart() {
         VideoDeck deck(QUrl::fromLocalFile(webm_).toString().toStdString());
         QTRY_VERIFY_WITH_TIMEOUT(deck.hasFrame(), 5000);
@@ -242,12 +229,11 @@ private slots:
         QVERIFY(f && f->pts < 0.1);
     }
 
-    // A started deck that never showed keeps its preroll through a seek (the silence skip).
     void thePrerollHoldsThroughAnImmediateSeek() {
         VideoDeck deck(QUrl::fromLocalFile(webm_).toString().toStdString());
-        deck.start();                                         // started before the preroll: start() pulls nothing
-        QTRY_VERIFY_WITH_TIMEOUT(deck.hasFrame(), 5000);      // a frame is possible; frameAt not called
-        QVERIFY(deck.seekTo(2.0));                            // seekTo's own pull holds it
+        deck.start();
+        QTRY_VERIFY_WITH_TIMEOUT(deck.hasFrame(), 5000);
+        QVERIFY(deck.seekTo(2.0));
         const auto p = deck.frameAt(0.0);
         QVERIFY(p && p->pts < 0.1);
         std::optional<VideoFrame> f;
@@ -255,7 +241,6 @@ private slots:
         QVERIFY(f->pts <= 2.12);
     }
 
-    // A seek parked before start is never preceded by frame zero.
     void aParkedSeekNeverShowsFrameZero() {
         VideoDeck deck(QUrl::fromLocalFile(webm_).toString().toStdString());
         QVERIFY(deck.seekTo(2.0));
@@ -275,11 +260,9 @@ private slots:
         QVERIFY(landed);
     }
 
-    // A seek parked while the deck prerolls goes where the audio is when it is
-    // sent, so the first picture needs no catch-up jump.
     void aParkedSeekGoesWhereTheAudioIsNow() {
         VideoDeck deck(QUrl::fromLocalFile(webm_).toString().toStdString());
-        QVERIFY(deck.seekTo(0.5));   // the audio's place when the deck was made
+        QVERIFY(deck.seekTo(0.5));
         deck.start();
         QTRY_VERIFY_WITH_TIMEOUT(deck.hasFrame(), 5000);
         QTest::qWait(200);
@@ -289,8 +272,6 @@ private slots:
         QCOMPARE(f->gen, uint64_t(1));
     }
 
-    // A seek before the preroll is parked, not dropped: playback starts at
-    // the target and the clip's opening never shows.
     void anEarlySeekIsNotLost() {
         VideoDeck deck(QUrl::fromLocalFile(webm_).toString().toStdString());
         QVERIFY(deck.seekTo(2.0));
@@ -302,16 +283,13 @@ private slots:
         QVERIFY(!sawEarly);
     }
 
-    // Far behind the position (after a pause), the deck jumps instead of
-    // fast-forwarding through the queue.
-    // the picture held while it catches up is marked as not the position's
     void aHeldPictureIsMarkedBehind() {
         VideoDeck deck(QUrl::fromLocalFile(webm_).toString().toStdString());
         deck.start();
         std::optional<VideoFrame> f;
         QTRY_VERIFY_WITH_TIMEOUT((f = deck.frameAt(0.3)).has_value(), 5000);
         QVERIFY(!f->behind);
-        f = deck.frameAt(2.5);   // far behind: it jumps, and hands back the old picture
+        f = deck.frameAt(2.5);
         QVERIFY(f.has_value());
         QVERIFY(f->pts < 1.0);
         QVERIFY(f->behind);
@@ -328,7 +306,6 @@ private slots:
         QCOMPARE(f->gen, g0 + 1);
     }
 
-    // YouTube's MP4 is fragmented: the seek lands through a range request and the call returns at once.
     void seeksAFragmentedMp4OverHttp() {
         const char* enc = have("x264enc") ? "x264enc tune=zerolatency"
                         : have("av1enc") ? "av1enc cpu-used=8 usage-profile=realtime" : nullptr;
@@ -369,8 +346,6 @@ private slots:
         VideoDeck::joinAllTeardowns();
     }
 
-    // uridecodebin cuts queue2 to 2 s of the tagged bitrate once the stream is known (80 KB at
-    // 360p); YouTube's 5 s fragments then reopen the connection twice each.
     void theReadAheadKeepsItsSize() {
         if (!have("av1enc") || !have("mp4mux") || !have("qtdemux") || !have("souphttpsrc"))
             QSKIP("av1enc, mp4mux, qtdemux or souphttpsrc missing");
@@ -418,8 +393,6 @@ private slots:
         QCOMPARE(s_queue2Max.load(), qint64(VideoDeck::kReadAheadBytes));
     }
 
-    // The frame is the decoder's own I420: three planes, chroma at half size,
-    // BT.601 limited, the default for 576 lines or fewer with no colorimetry.
     void aPlanarFrameCarriesTheDecodersPlanes() {
         VideoDeck deck(QUrl::fromLocalFile(webm_).toString().toStdString());
         deck.start();
@@ -439,7 +412,6 @@ private slots:
         QVERIFY(!px.color.fullRange);
     }
 
-    // Odd sizes: the chroma planes round up, as GStreamer lays them out.
     void anOddSizedFrameRoundsItsChromaUp() {
         VideoDeck deck(QUrl::fromLocalFile(odd_).toString().toStdString());
         deck.start();
@@ -451,7 +423,6 @@ private slots:
         QVERIFY(px.planes[1].stride >= 81);
     }
 
-    // NV12 as a hardware decoder hands it over: Y, then one interleaved UV plane.
     void aPlanarNv12FrameCarriesTwoPlanes() {
         if (!have("testsrcbin")) QSKIP("testsrcbin missing: cannot make NV12 frames");
         VideoDeck deck("testbin://video,caps=[video/x-raw,format=NV12,width=161,height=91,framerate=25/1],"
@@ -472,7 +443,6 @@ private slots:
         QCOMPARE(a->planeCount, 1);
     }
 
-    // The RGBA twin is videoconvert's output: tight, opaque, made once.
     void theRgbaTwinIsMadeOnceAndIsTight() {
         VideoDeck deck(QUrl::fromLocalFile(webm_).toString().toStdString());
         deck.start();
@@ -487,11 +457,10 @@ private slots:
         const unsigned char* p = a->planes[0].data;
         bool lit = false;
         for (int i = 0; i < 160 * 90 * 4 && !lit; i += 4) lit = p[i] > 32 || p[i + 1] > 32 || p[i + 2] > 32;
-        QVERIFY(lit);                 // the ball pattern is not black
-        QCOMPARE(int(p[3]), 255);     // opaque
+        QVERIFY(lit);
+        QCOMPARE(int(p[3]), 255);
     }
 
-    // Rgba output: videoconvert makes RGBA, planes[0] is it.
     void rgbaOutputStillGivesRgba() {
         VideoDeck deck(QUrl::fromLocalFile(webm_).toString().toStdString(), VideoDeck::Output::Rgba);
         deck.start();
@@ -503,7 +472,6 @@ private slots:
         QVERIFY(rgbaOf(f->px) == f->px);
     }
 
-    // A frame held across a deck switch can still make its twin after the deck is gone.
     void theTwinOutlivesTheDeck() {
         std::shared_ptr<const VideoPixels> held;
         {
@@ -518,7 +486,6 @@ private slots:
         QVERIFY(t && t->width == 160 && t->height == 90);
     }
 
-    // A linked video file usually carries its own sound: the deck shows its picture all the same.
     void aFileWithItsOwnAudioShowsItsPicture() {
         if (!have("opusenc") || !have("audiotestsrc")) QSKIP("opusenc missing");
         const QString path = dir_.filePath("withaudio.webm");
@@ -547,6 +514,44 @@ private slots:
         }
         QVERIFY2(last > 1.5, qPrintable(QString::number(last)));
         QVERIFY(!d.failed());
+    }
+
+    void aSlowDownloadNeverHoldsTheCaller() {
+        if (!have("souphttpsrc")) QSKIP("souphttpsrc missing");
+        QTemporaryDir dir;
+        const QString clip = dir.filePath("slow.webm");
+        const QString launch = QStringLiteral(
+            "videotestsrc num-buffers=200 pattern=snow ! video/x-raw,width=320,height=240,framerate=25/1 "
+            "! vp8enc deadline=1 target-bitrate=2000000 ! webmmux ! filesink location=\"%1\"").arg(clip);
+        GError* err = nullptr;
+        GstElement* p = gst_parse_launch(launch.toUtf8().constData(), &err);
+        QVERIFY(p && !err);
+        gst_element_set_state(p, GST_STATE_PLAYING);
+        GstBus* bus = gst_element_get_bus(p);
+        GstMessage* m = gst_bus_timed_pop_filtered(bus, 30 * GST_SECOND, GstMessageType(GST_MESSAGE_EOS | GST_MESSAGE_ERROR));
+        QVERIFY(m && GST_MESSAGE_TYPE(m) == GST_MESSAGE_EOS);
+        gst_message_unref(m); gst_object_unref(bus);
+        gst_element_set_state(p, GST_STATE_NULL); gst_object_unref(p);
+
+        RangeServer server(dir.path());
+        server.chunk.storeRelaxed(1024);
+        server.start();
+        qint64 worst = 0;
+        {
+            VideoDeck deck(QStringLiteral("http://127.0.0.1:%1/slow.webm").arg(server.port()).toStdString());
+            deck.seekTo(0.5);
+            deck.start();
+            QElapsedTimer t; t.start();
+            while (t.elapsed() < 4000) {
+                QElapsedTimer c; c.start();
+                deck.frameAt(0.5 + t.elapsed() / 1000.0);
+                const qint64 took = c.elapsed();
+                worst = std::max(worst, took);
+                QTest::qWait(16);
+            }
+        }
+        VideoDeck::joinAllTeardowns();
+        QVERIFY2(worst < 100, qPrintable(QString::number(worst)));
     }
 
     void cleanupTestCase() { VideoDeck::joinAllTeardowns(); }

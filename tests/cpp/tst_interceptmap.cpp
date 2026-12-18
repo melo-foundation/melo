@@ -44,9 +44,6 @@ private slots:
         m.setOccupant(QStringLiteral("toggleCompact"), QStringLiteral("x"));
         QCOMPARE(m.occupant(QStringLiteral("toggleCompact")), QStringLiteral("x"));
     }
-    // Melo's own chrome is takeable too. Every button in the player bar and
-    // title bar is a command, and each of those commands offers here before it
-    // acts — so a granted plugin answers the EQ button instead of melo.
     void catalogIncludesTheChromeActions() {
         InterceptMap m;
         for (const QString& a : {QStringLiteral("toggleQueue"),

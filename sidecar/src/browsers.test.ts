@@ -1,9 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { detectBrowsers, pickBrowser } from "./browsers";
 
-// Which browsers to offer as accounts: the ones whose cookie store is where
-// yt-dlp looks for it without being handed a path. A browser listed but not
-// readable would be a menu entry that fails when picked.
 describe("detectBrowsers", () => {
   const on = (paths: string[]) => (p: string) => paths.includes(p);
 
@@ -13,7 +10,6 @@ describe("detectBrowsers", () => {
     expect(got).toEqual(["firefox", "chromium"]);
   });
 
-  // Firefox 147+ creates new profiles under XDG_CONFIG_HOME; older ones stay in ~/.mozilla
   it("finds a new Firefox profile in the XDG config folder, as yt-dlp does", () => {
     expect(detectBrowsers({ platform: "linux", home: "/h", env: {},
       exists: on(["/h/.config/mozilla/firefox"]) })).toEqual(["firefox"]);
@@ -48,8 +44,6 @@ describe("detectBrowsers", () => {
   });
 });
 
-// "Use browser account" plays with a browser that is installed and signed in,
-// not whatever the setting held.
 describe("pickBrowser", () => {
   const login = (browser: string, signedIn: boolean | null) => ({ browser, signedIn });
 

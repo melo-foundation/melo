@@ -9,8 +9,6 @@
 
 using ThemeFormat::Shift;
 
-// Pictures under the All colours shift: baked copies in the cache, each pixel
-// the colour shiftColour gives, the theme's own files untouched.
 class TestPictureBake : public QObject {
     Q_OBJECT
 
@@ -82,7 +80,6 @@ private slots:
         }
         QCOMPARE(sum(one), s1);
         QCOMPARE(sum(two), s2);
-        // no shift is the picture itself
         QCOMPARE(PictureBake::bakedUrl(root(), src, Shift{}), src);
     }
 
@@ -105,7 +102,6 @@ private slots:
         QVERIFY(b.shown().value(src) != src && !b.shown().value(src).isEmpty());
         QVERIFY(b.want({src}, Shift{}));
         QVERIFY(b.shown().isEmpty());
-        // a value baked before comes back at once
         QVERIFY(b.want({src}, Shift{0, 1, 30, false}));
         QVERIFY(!b.shown().isEmpty());
     }
@@ -116,14 +112,13 @@ private slots:
         const Shift later{0, 1, 140, false};
         QVERIFY(PictureBake::bake(root(), big, later));
         QSignalSpy moved(&b, &PictureBaker::shownChanged);
-        QVERIFY(!b.want({big}, Shift{0, 1, 10, false}));   // bakes
+        QVERIFY(!b.want({big}, Shift{0, 1, 10, false}));
         QVERIFY(b.busy());
-        QVERIFY(b.want({big}, later));                      // already baked: shown now
+        QVERIFY(b.want({big}, later));
         const QHash<QString, QString> now = b.shown();
         b.waitForIdle();
         QCOMPARE(b.shown(), now);
         QCOMPARE(moved.count(), 0);
-        // coalesced: of three asked while one bakes, only the last is shown
         QVERIFY(!b.want({big}, Shift{0, 1, 20, false}));
         QVERIFY(!b.want({big}, Shift{0, 1, 30, false}));
         QVERIFY(!b.want({big}, Shift{0, 1, 40, false}));
@@ -132,8 +127,6 @@ private slots:
         QVERIFY(PictureBake::bakedUrl(root(), big, Shift{0, 1, 30, false}).isEmpty());
     }
 
-    // A picture following a colour: only pixels near `from` move, the edge of
-    // the range part-way (Photoshop's Replace Color, Fuzziness as a falloff)
     void onlyPixelsNearTheColourMove() {
         using namespace ThemeFormat;
         const PictureMove m{parseHex("#ff9a30"), parseHex("#30b060"), kPictureRange};
@@ -141,22 +134,17 @@ private slots:
         const auto hueOf = [](const Rgb& c) { return lchOf(c).h; };
         const auto turn = [](double a, double b) { double d = b - a; while (d > 180) d -= 360; while (d <= -180) d += 360; return d; };
         const double full = turn(hueOf(m.from), hueOf(m.to));
-        // the colour itself lands on the new colour
         QVERIFY(deltaE(px("#ff9a30"), m.to) < 0.01);
-        // the LED's core and halo move whole: they keep their offset from it
         for (const char* near : {"#ffc070", "#ff7a10"}) {
             QVERIFY(deltaE(parseHex(near), m.from) < 0.15);
             QVERIFY2(std::abs(turn(hueOf(parseHex(near)), hueOf(px(near))) - full) < 3, near);
         }
-        // far: the same colour
         for (const char* far : {"#2050ff", "#000000", "#0b0b0c"}) {
             QCOMPARE(toHex(px(far)), toHex(parseHex(far)));
         }
-        // between half the range and the range (0.27 off it): part of the way
         const Rgb mid = parseHex("#3a2008");
         const double went = turn(hueOf(mid), hueOf(px("#3a2008")));
         QVERIFY2(went / full > 0.1 && went / full < 0.9, qPrintable(QString::number(went / full)));
-        // no move where the layer's colour is still `from`
         QVERIFY((PictureMove{parseHex("#ff9a30"), parseHex("#ff9a30"), kPictureRange}).none());
     }
 
@@ -164,11 +152,9 @@ private slots:
         using namespace ThemeFormat;
         const PictureMove m{parseHex("#808080"), parseHex("#b08050"), 0.2};
         QVERIFY(deltaE(moveColour(parseHex("#808080"), m), m.to) < 0.01);
-        // a lighter grey near it takes the same step
         const Rgb g = moveColour(parseHex("#8c8c8c"), m);
         QVERIFY(lchOf(g).C > 0.05);
         QVERIFY(lchOf(g).L > lchOf(m.to).L);
-        // a colour and a far grey stay
         for (const char* far : {"#ff0000", "#000000", "#2050ff"})
             QCOMPARE(toHex(moveColour(parseHex(far), m)), toHex(parseHex(far)));
     }
@@ -184,7 +170,6 @@ private slots:
             const QString want = toHex(shiftColour(moveColour(parseHex(QColor::fromRgb(p).name()), m), s));
             QCOMPARE(QColor::fromRgb(PictureBake::recolourPixel(p, r)).name(), want.toLower());
         }
-        // one picture, two moves: two copies, the shift-only one apart
         const QString src = QUrl::fromLocalFile(source("led.png", 16, 16, 9)).toString();
         const PictureMove other{parseHex("#ff9a30"), parseHex("#3060ff"), kPictureRange};
         PictureBaker b(root());
@@ -194,7 +179,6 @@ private slots:
         const QString plain = b.shown().value(src);
         QVERIFY(!a.isEmpty() && !c.isEmpty() && !plain.isEmpty());
         QVERIFY(a != c && a != plain && c != plain);
-        // with no shift, a move alone still bakes; no move and no shift is the picture
         QVERIFY(!b.want(QList<PictureBake::Pic>{{src, m}, {src, {}}}, Shift{}));
         b.waitForIdle();
         QVERIFY(!b.shown().value(PictureBake::showKey(src, m)).isEmpty());

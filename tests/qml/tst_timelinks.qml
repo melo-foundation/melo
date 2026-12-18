@@ -2,7 +2,6 @@ import QtQuick
 import QtTest
 import "../../src/qml/components/nowplaying/timelinks.js" as TL
 
-// A description's timestamps become seek links; the rest stays plain, escaped text.
 TestCase {
     name: "TimeLinks"
 
@@ -17,7 +16,6 @@ TestCase {
         compare(TL.linkTimes("at 5:00", 0), 'at <a href="t:300">5:00</a>')
     }
     function test_notTimes() {
-        // a ratio, a version, a four-part run and seconds past 59 are not timestamps
         compare(TL.linkTimes("16:9 v1.2:3 12:30:45:10 3:75", 0), "16:9 v1.2:3 12:30:45:10 3:75")
     }
     function test_escapesMarkup() {

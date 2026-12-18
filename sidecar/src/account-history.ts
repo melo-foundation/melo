@@ -1,9 +1,3 @@
-// A signed-in account's watch history (www.youtube.com FEhistory), newest
-// first, as a read-only list: the Library card and PlaylistView's pages.
-//
-// Shapes follow YouTube.js (Innertube.getHistory, parser/youtube/History.js:
-// item sections of Video or LockupView); the test fixtures are hand-built in
-// them (test-fixtures/signed-in/README.txt).
 import type { CookieSource } from "./settings";
 import { textOf, pickThumb, parseDuration, decodeTitle, firstChannelId, parseLockupVideo } from "./innertube";
 import { net } from "./yt-subscriptions";
@@ -12,7 +6,6 @@ import { describeLibraryPage, type AccountPlaylist } from "./account-playlists";
 type Ident = [CookieSource, string, string];
 const WEB = "https://www.youtube.com";
 
-/** The id the History card and its list go by; never an editable playlist. */
 export const HISTORY_ID = "FEhistory";
 
 export interface HistoryTrack {
@@ -33,7 +26,6 @@ function videoOf(v: any): HistoryTrack | null {
   };
 }
 
-/** The videos a FEhistory page (or its continuation) lists, newest first, and the token for more. Shorts are left out. */
 export function parseHistory(data: any): { tracks: HistoryTrack[]; continuation: string } {
   const tracks: HistoryTrack[] = [];
   let continuation = "";
@@ -56,7 +48,6 @@ export function parseHistory(data: any): { tracks: HistoryTrack[]; continuation:
   return { tracks, continuation };
 }
 
-/** One page of history: the first without a token, else the page the token names. */
 export async function fetchHistoryPage(who: Ident, continuation = ""): Promise<{ tracks: HistoryTrack[]; continuation: string }> {
   const r = await net.post(WEB, "browse", continuation ? { continuation } : { browseId: HISTORY_ID }, who);
   if (r.status !== 200 || !r.data) throw new Error(`${HISTORY_ID} ${r.status}`);
@@ -64,7 +55,6 @@ export async function fetchHistoryPage(who: Ident, continuation = ""): Promise<{
   return parseHistory(r.data);
 }
 
-/** The Library card: the most recent video's art. */
 export function historyCard(tracks: HistoryTrack[]): AccountPlaylist {
   return { playlistId: HISTORY_ID, title: "History", thumbnail: tracks[0]?.thumbnail ?? "", count: -1, subtitle: "", editable: false };
 }

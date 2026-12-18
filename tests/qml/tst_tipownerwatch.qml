@@ -2,8 +2,6 @@ import QtQuick
 import QtTest
 import "../../src/qml/components"
 
-// The tooltip goes with its item, including when the item's own handler let it go first.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_tipownerwatch.qml
 Item {
     id: rootItem
     width: 200; height: 200
@@ -19,7 +17,6 @@ Item {
     }
     TipOwnerWatch { popup: popup }
 
-    // a label that hides its own tip first, as Tip.hide(item) does
     Component { id: selfHiding; Item { width: 10; height: 10; onVisibleChanged: if (!visible) popup.hideFor(this) } }
     Component { id: plain; Item { width: 10; height: 10 } }
 
@@ -53,7 +50,6 @@ Item {
             compare(popup.drops, 1)
         }
 
-        // a tip moved to another label, then the first label destroyed: the tip stays
         function test_destroyed_former_owner_keeps_the_tip() {
             const a = plain.createObject(rootItem), b = createTemporaryObject(plain, rootItem)
             popup.showFor(a)

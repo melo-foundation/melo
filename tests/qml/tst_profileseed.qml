@@ -3,7 +3,6 @@ import QtTest
 import "../../src/qml/components/profileseed.js" as Seed
 import "../../src/qml/components/accounts.js" as Accounts
 
-// Create profile from playlist: the count while it is made, then what came of it.
 TestCase {
     name: "ProfileSeed"
 

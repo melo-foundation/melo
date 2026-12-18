@@ -4,15 +4,11 @@ import "../../src/qml"
 import "../../src/qml/components"
 import "../../src/qml/components/barstyles"
 
-// `titleButtons` puts the title bar's window buttons on a framed face; `bare`
-// (default) is the icon alone. The icon does not move between the two.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_iconbuttons.qml
 Item {
     id: root
     width: 600; height: 240
     TitleBar { id: title; width: 600 }
     LayoutToggle { id: lay; x: 10; y: 60; layout: "grid" }
-    // the bar's buttons and the transport sit in `player`
     Item { id: bar; x: 200; y: 60; width: 300; height: 60
            readonly property string themeScope: "player" }
     Component { id: transportC; TransportButton {} }
@@ -23,7 +19,6 @@ Item {
         property var savedP: ({})
         function initTestCase() {
             savedP = Object.assign({}, Theme.p)
-            // the transport reacts only with a track
             Function("return this")().PlayerState = { hasTrack: true, isPlaying: false }
             Function("return this")().Player = { next() {}, previous() {}, togglePlay() {} }
         }
@@ -34,7 +29,6 @@ Item {
             for (const k in Theme.p) delete Theme.p[k]
             Object.assign(Theme.p, savedP); Theme.pChanged(); wait(20)
         }
-        // the flat-button recipe (docs/theme-format.md, Flat buttons), as ThemeStore draws it
         function flat(extra) {
             Object.assign(Theme.p, { "@parts": true, "@scoped": true, button: "#202020", buttonHover: "#808080",
                                      buttonPress: "#909090", buttonActive: "#405060", accent: "#3060ff",
@@ -55,7 +49,7 @@ Item {
         function bareFace(s) { return s.color.a === 0 && (s.borderWidth === 0 || s.borderColor.a === 0) }
         function set(v) { Theme.ts.titleButtons = v; Theme.tsChanged(); wait(20) }
 
-        function buttons() {   // every IconButton in the title bar, in order
+        function buttons() {
             const out = []
             function walk(it) {
                 for (const c of it.children) {
@@ -79,8 +73,6 @@ Item {
             return g.mapToItem(title, g.width / 2, g.height / 2)
         }
 
-        // A held button sinks: the glyph moves a pixel down and right while
-        // the mouse is down and comes back when it is let go.
         function test_sink_moves_the_glyph_while_it_is_held() {
             const b = buttons()[0]
             const rest = centreOf(b)
@@ -99,9 +91,6 @@ Item {
             delete Theme.ts.buttonPress; Theme.tsChanged(); wait(20)
         }
 
-        // A gap of nought is nought: two framed faces touch. The button's
-        // box is its face when it has one, so nothing but buttonGap separates
-        // them.
         function test_button_gap_is_the_whole_gap() {
             Theme.ts.titleButtons = "button"; Theme.ts.buttonGap = 0; Theme.tsChanged(); wait(20)
             const bs = buttons()
@@ -116,11 +105,11 @@ Item {
 
         function test_bare_draws_no_face() {
             const bs = buttons()
-            verify(bs.length >= 6)   // search settings pin minimize maximize close
+            verify(bs.length >= 6)
             for (const b of bs) {
                 compare(b.framed, false)
                 compare(faceOf(b).visible, false)
-                compare(b.width, b.size)   // the icon's own size, as it was
+                compare(b.width, b.size)
             }
         }
 
@@ -134,13 +123,11 @@ Item {
                 compare(faceOf(b).visible, true)
                 compare(b.width, b.frameWidth)
                 compare(b.height, b.frameHeight)
-                // the bar is 24 high and the face must fit in it
                 verify(b.height <= title.height)
                 const now = centreOf(b)
                 compare(Math.round(now.x), Math.round(before[i].x))
                 compare(Math.round(now.y), Math.round(before[i].y))
             }
-            // and back
             set("bare")
             for (let i = 0; i < bs.length; ++i) {
                 compare(faceOf(bs[i]).visible, false)
@@ -150,7 +137,6 @@ Item {
             }
         }
 
-        // ---- flat buttons: the button style with a clear rest face ----
         function test_a_flat_title_button_shows_its_face_only_under_the_pointer() {
             flat()
             const b = buttons()[0], f = faceOf(b)
@@ -161,7 +147,6 @@ Item {
             mousePress(b, b.width / 2, b.height / 2); wait(20)
             verify(same(f.color, "#909090"), "the press face")
             mouseRelease(b, -1, -1); wait(20)
-            // the close button too
             const bs = buttons(), c = bs[bs.length - 1], cf = faceOf(c)
             compare(c.face, "close")
             mouseMove(root, root.width - 2, root.height - 2); wait(20)
@@ -196,7 +181,6 @@ Item {
             verify(same(f.borderColor, "#ff0000"), "the press frame")
             mouseRelease(t, -1, -1); wait(20)
         }
-        // the play disc keeps its disc, bare, framed and flat
         function test_the_play_disc_keeps_its_disc_data() {
             return [ { tag: "bare", flat: false, style: "bare" }, { tag: "button", flat: false, style: "button" },
                      { tag: "flat", flat: true, style: "button" } ]

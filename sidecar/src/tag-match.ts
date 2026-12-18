@@ -1,7 +1,5 @@
-// How well a lookup's answer matches the track it was asked about: title,
-// artist credits, rendition markers and length, folded into one score.
+import { isVoiceSynth } from "./metadata-heuristic";
 
-/** Lower-case words and digits only; accents dropped from Latin letters, "&" read as "and". */
 export function normText(s: string): string {
   const out: string[] = [];
   let prev = "";
@@ -14,7 +12,6 @@ export function normText(s: string): string {
     .replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
 }
 
-/** A title without its brackets, version suffix or featured artists. */
 export function baseTitle(s: string): string {
   return normText((s || "")
     .replace(/[(\[（【「『][^)\]）】」』]*[)\]）】」』]/g, " ")
@@ -22,30 +19,82 @@ export function baseTitle(s: string): string {
     .replace(/\s+(feat\.?|ft\.?)\s+.*$/i, ""));
 }
 
-/** The artists a credit names: "A & B feat. C" is A, B and C. */
 export function credits(s: string): string[] {
-  return (s || "").split(/\s*(?:,|&|、|\bx\b|\bfeat\.?|\bft\.?|\band\b|\bwith\b|\/)\s*/i)
+  return (s || "").normalize("NFKC").split(/\s*(?:,|&|、|×|\bx\b|\b(?:feat|ft)\b\.?|\band\b|\bwith\b|\/)\s*/i)
     .map(normText).filter(Boolean);
 }
 
-/** Whether two credits share an artist. */
 export function artistMatch(a: string, b: string): boolean {
   if (!normText(a) || !normText(b)) return false;
   if (normText(a) === normText(b)) return true;
-  const theirs = new Set(credits(b));
-  return credits(a).some((c) => theirs.has(c));
+  const [mine, theirs] = artistsToCompare(credits(a), credits(b));
+  return mine.some((c) => theirs.some((t) => t === c || channelOf(c, t) || channelOf(t, c) || sameArtistByName(c, t)));
 }
 
-// A performance, not the studio recording: a live clip gets no album
-const LIVE = /\b(live|unplugged|concert|festival|first take|home take|tiny desk)\b|ライブ|라이브|演唱会|演唱會/i;
-// A different rendition of a song than its studio recording
-const RENDITION = /\b(8[- ]?bit|chiptune|cover|remix|karaoke|instrumental|acoustic|nightcore|sped ?up|slowed|reverb|8d|loop|mix|playlist|full album|off ?vocal)\b|カラオケ|オフボーカル|歌ってみた/i;
+export function artistsToCompare(a: string[], b: string[]): [string[], string[]] {
+  const people = (xs: string[]) => xs.filter((x) => !isVoiceSynth(x));
+  const pa = people(a), pb = people(b);
+  return pa.length || pb.length ? [pa, pb] : [a, b];
+}
+
+let storedArtistNames: (name: string) => string[] = () => [];
+export function setArtistNames(read: ((name: string) => string[]) | undefined): void { storedArtistNames = read ?? (() => []); }
+
+export function sameArtistByName(a: string, b: string): boolean {
+  const x = channelText(a), y = channelText(b);
+  if (!x || !y) return false;
+  return x === y || storedArtistNames(a).some((n) => channelText(n) === y);
+}
+
+const GLUED_TAILS = ["ちゃんねる", "チャンネル", "オフイシャル", "vevo"];
+const WORD_TAILS = ["ch", "channel", "official", "topic"];
+const MAX_TAILS = 3;
+const largeKana = (s: string) => s.replace(/[ぁぃぅぇぉゎァィゥェォヮ]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 1));
+const channelText = (s: string) => largeKana(normText(s));
+const squashed = (s: string) => s.replace(/\s/g, "");
+
+function channelBases(channel: string): Array<{ base: string; glued: boolean }> {
+  const out: Array<{ base: string; glued: boolean }> = [];
+  let now = [channelText(channel)];
+  for (let i = 0; i < MAX_TAILS && now.length; i++) {
+    const next: string[] = [];
+    for (const c of now) {
+      for (const tail of [...GLUED_TAILS, ...WORD_TAILS]) {
+        if (!c.endsWith(tail)) continue;
+        const left = c.slice(0, -tail.length), glued = GLUED_TAILS.includes(tail);
+        if (!glued && left && !/(\s|[^\p{sc=Latin}\p{N}])$/u.test(left)) continue;
+        const base = left.trim();
+        if (!base) continue;
+        out.push({ base, glued });
+        next.push(base);
+      }
+    }
+    now = next;
+  }
+  return out;
+}
+
+export function channelArtistNames(channel: string): string[] {
+  return [...new Set(channelBases(channel).map((b) => b.base))];
+}
+
+export function channelOf(channel: string, artist: string): boolean {
+  const c = squashed(channelText(channel)), a = squashed(channelText(artist));
+  if (!c || !a) return false;
+  if (c === a) return true;
+  return channelBases(channel).some(({ base, glued }) => {
+    const b = squashed(base);
+    return a === b || (glued && a.startsWith(b) && c.startsWith(a));
+  });
+}
+
+export const LIVE = /\b(live|unplugged|concert|festival|first take|home take|one take|tiny desk)\b|一発撮り|ライブ|라이브|演唱会|演唱會/i;
+export const RENDITION = /\b(8[- ]?bit|chiptune|cover|remix|karaoke|instrumental|acoustic|nightcore|sped ?up|slowed|reverb|8d|loop|mix|playlist|full album|off ?vocal)\b|カラオケ|オフボーカル|歌ってみた/i;
 
 export function isLive(title: string): boolean {
   return LIVE.test(title || "");
 }
 
-/** A video title that marks a live take outside the song's own name: "Live Forever" is a studio song. */
 export function isLiveTake(videoTitle: string, songTitle: string): boolean {
   const song = baseTitle(songTitle);
   const rest = song ? ` ${normText(videoTitle)} `.replace(` ${song} `, " ") : normText(videoTitle);
@@ -56,21 +105,17 @@ export function isRendition(title: string): boolean {
   return RENDITION.test(title || "") || isLive(title);
 }
 
-/** Both are renditions or both are not: a live clip never takes the studio track, nor a studio upload a remix. */
 export function renditionAgrees(asked: string, found: string): boolean {
   return isRendition(asked) === isRendition(found);
 }
 
-// spotDL's length score, exp(-0.1·Δs), which drops a candidate under 0.25: about 14 s apart
 export const LENGTH_TOLERANCE_S = 14;
 
-/** spotDL's length score in [0, 1]; null when either length is unknown. */
 export function lengthScore(a?: number, b?: number): number | null {
   if (!(a && a > 0) || !(b && b > 0)) return null;
   return Math.exp(-0.1 * Math.abs(a - b));
 }
 
-/** False only when both lengths are known and further apart than the tolerance. */
 export function lengthAgrees(a?: number, b?: number, tolerance = LENGTH_TOLERANCE_S): boolean {
   if (!(a && a > 0) || !(b && b > 0)) return true;
   return Math.abs(a - b) <= tolerance;
@@ -78,12 +123,9 @@ export function lengthAgrees(a?: number, b?: number, tolerance = LENGTH_TOLERANC
 
 export interface MatchSide { title: string; artist: string; duration?: number }
 
-// Picard's order of weights (title, then length, then artist), normalised; an
-// unknown length counts half. A wrong artist alone scores 0.65, under the bar.
 const W_TITLE = 0.45, W_ARTIST = 0.35, W_LENGTH = 0.2;
 export const MIN_CONFIDENCE = 0.7;
 
-/** 0 to 1: how sure a found track is the one asked about. 0 for another song, rendition or length. */
 export function matchScore(asked: MatchSide, found: MatchSide, renditionOf: string = asked.title): number {
   const a = baseTitle(asked.title), f = baseTitle(found.title);
   if (!a || !f) return 0;
@@ -98,18 +140,12 @@ export function matchScore(asked: MatchSide, found: MatchSide, renditionOf: stri
   return Math.round((W_TITLE * title + W_ARTIST * artist + W_LENGTH * length) * 1000) / 1000;
 }
 
-// --- MusicBrainz: which release a recording is credited to ---
-
 export interface MbRelease {
   id?: string; title?: string; date?: string; status?: string;
   "release-group"?: { id?: string; "primary-type"?: string; "secondary-types"?: string[] };
   "artist-credit"?: { name?: string }[];
 }
 
-/**
- * 0 an official studio album, 1 a single or EP, 2 another official release;
- * null for a compilation, live album, DJ mix, bootleg or Various Artists release.
- */
 export function releaseClass(r: MbRelease): number | null {
   const rg = r["release-group"] || {};
   if ((rg["secondary-types"] || []).length) return null;
@@ -119,13 +155,11 @@ export function releaseClass(r: MbRelease): number | null {
   return t === "Album" ? 0 : t === "Single" || t === "EP" ? 1 : 2;
 }
 
-/** Whether a release is the lead artist's own: one with no credit counts as theirs. */
 export function leadsRelease(r: MbRelease, lead?: string): boolean {
   const credit = (r["artist-credit"] || []).map((a) => a.name || "").join(", ");
   return !lead || !credit || artistMatch(credit, lead);
 }
 
-/** The release to tag with: the lead artist's own, then the best class, then the earliest date. */
 export function pickRelease(releases: MbRelease[], lead?: string): MbRelease | null {
   let best: MbRelease | null = null, bestKey = "";
   for (const r of releases || []) {

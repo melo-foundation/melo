@@ -1,0 +1,250 @@
+{
+ "video": false,
+ "length": 158110,
+ "relations": [
+  {
+   "end": null,
+   "source-credit": "",
+   "attribute-values": {},
+   "attributes": [],
+   "attribute-ids": {},
+   "begin": null,
+   "direction": "forward",
+   "ended": false,
+   "type": "performance",
+   "work": {
+    "disambiguation": "",
+    "attributes": [],
+    "title": "memeしい",
+    "id": "09edcacd-80c1-407a-9779-d6c34cd77ea0",
+    "language": "jpn",
+    "type-id": "f061270a-2fd6-32f1-a641-f0f8676d14e6",
+    "iswcs": [],
+    "languages": [
+     "jpn"
+    ],
+    "type": "Song"
+   },
+   "type-id": "a3005666-a872-32c3-ad06-98af558e99b0",
+   "target-credit": "",
+   "target-type": "work"
+  }
+ ],
+ "isrcs": [
+  "TCJPL2553442"
+ ],
+ "title": "memeしい",
+ "id": "37fb25ca-ecf5-4b08-940a-f629eb2b4f05",
+ "first-release-date": "2025-08-27",
+ "artist-credit": [
+  {
+   "name": "青栗鼠",
+   "joinphrase": "⧸",
+   "artist": {
+    "disambiguation": "",
+    "aliases": [
+     {
+      "name": "Aoris",
+      "end": null,
+      "sort-name": "Aoris",
+      "begin": null,
+      "locale": "en",
+      "ended": false,
+      "type": "Artist name",
+      "primary": true,
+      "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc"
+     }
+    ],
+    "id": "0c7b1950-974a-451b-9a9d-4831350d83cf",
+    "name": "青栗鼠",
+    "country": "JP",
+    "sort-name": "Aoris",
+    "type-id": "b6e035f4-3ce9-331c-97df-83397230b0df",
+    "type": "Person"
+   }
+  },
+  {
+   "artist": {
+    "disambiguation": "UTAU and Synthesizer V voicebank",
+    "aliases": [
+     {
+      "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc",
+      "primary": true,
+      "type": "Artist name",
+      "ended": false,
+      "locale": "en",
+      "begin": null,
+      "end": null,
+      "sort-name": "Kasane, Teto",
+      "name": "Kasane Teto"
+     },
+     {
+      "type-id": null,
+      "primary": null,
+      "ended": false,
+      "type": null,
+      "locale": null,
+      "begin": null,
+      "sort-name": "Kasane Teto SV",
+      "end": null,
+      "name": "Kasane Teto SV"
+     },
+     {
+      "locale": null,
+      "ended": false,
+      "type": "Search hint",
+      "primary": null,
+      "type-id": "1937e404-b981-3cb7-8151-4c86ebfc8d8e",
+      "end": null,
+      "sort-name": "Pear",
+      "name": "Pear",
+      "begin": null
+     },
+     {
+      "name": "Teto",
+      "end": null,
+      "sort-name": "Teto",
+      "begin": null,
+      "type": "Artist name",
+      "ended": false,
+      "locale": "en",
+      "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc",
+      "primary": false
+     },
+     {
+      "end": null,
+      "sort-name": "Kasane, Teto",
+      "name": "Teto Kasane",
+      "begin": null,
+      "locale": "en",
+      "type": "Artist name",
+      "ended": false,
+      "primary": false,
+      "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc"
+     },
+     {
+      "locale": "ru",
+      "ended": false,
+      "type": "Artist name",
+      "primary": true,
+      "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc",
+      "name": "Касане Тето",
+      "end": null,
+      "sort-name": "Касане Тето",
+      "begin": null
+     },
+     {
+      "primary": false,
+      "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc",
+      "locale": "ru",
+      "ended": false,
+      "type": "Artist name",
+      "begin": null,
+      "end": null,
+      "sort-name": "Тето",
+      "name": "Тето"
+     },
+     {
+      "begin": null,
+      "name": "Тето Груша",
+      "sort-name": "Тето Груша",
+      "end": null,
+      "type-id": "1937e404-b981-3cb7-8151-4c86ebfc8d8e",
+      "primary": null,
+      "ended": false,
+      "type": "Search hint",
+      "locale": null
+     },
+     {
+      "end": null,
+      "sort-name": "Тетя Груша",
+      "name": "Тетя Груша",
+      "begin": null,
+      "ended": false,
+      "type": null,
+      "locale": "ru",
+      "type-id": null,
+      "primary": false
+     },
+     {
+      "type": null,
+      "ended": false,
+      "locale": "ru",
+      "type-id": null,
+      "primary": false,
+      "name": "Тётя Груша",
+      "sort-name": "Тётя Груша",
+      "end": null,
+      "begin": null
+     },
+     {
+      "begin": null,
+      "sort-name": "Химера",
+      "end": null,
+      "name": "Химера",
+      "type-id": "1937e404-b981-3cb7-8151-4c86ebfc8d8e",
+      "primary": null,
+      "type": "Search hint",
+      "ended": false,
+      "locale": null
+     },
+     {
+      "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc",
+      "primary": true,
+      "ended": false,
+      "type": "Artist name",
+      "locale": "he",
+      "begin": null,
+      "name": "קאסאנה טטו",
+      "sort-name": "קאסאנה טטו",
+      "end": null
+     },
+     {
+      "name": "重音テト",
+      "sort-name": "Kasane, Teto",
+      "end": null,
+      "begin": null,
+      "type": "Artist name",
+      "ended": false,
+      "locale": "ja",
+      "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc",
+      "primary": true
+     },
+     {
+      "primary": true,
+      "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc",
+      "locale": "ko",
+      "type": "Artist name",
+      "ended": false,
+      "begin": null,
+      "name": "카사네 테토",
+      "sort-name": "카사네 테토",
+      "end": null
+     }
+    ],
+    "id": "98f7cec1-3be2-4ccf-97a9-3dbb001700b4",
+    "name": "重音テト",
+    "country": "JP",
+    "sort-name": "Kasane, Teto",
+    "type-id": "5c1375b0-f18d-3db7-a164-a49d7a63773f",
+    "type": "Character"
+   },
+   "name": "重音テト",
+   "joinphrase": ""
+  }
+ ],
+ "disambiguation": "",
+ "aliases": [
+  {
+   "begin": null,
+   "name": "memeism",
+   "end": null,
+   "sort-name": "memeism",
+   "primary": null,
+   "type-id": null,
+   "locale": null,
+   "ended": false,
+   "type": null
+  }
+ ]
+}

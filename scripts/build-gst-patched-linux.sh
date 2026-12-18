@@ -1,12 +1,4 @@
 #!/bin/bash
-# Builds the patched videoparsers plugin from gst-plugins-bad matching the
-# installed version and replaces the system plugin with it. For the Anylinux
-# AppImage (Arch container) where gst-plugins-bad's version floats.
-#
-#   scripts/build-gst-patched-linux.sh <gst version> <sha256> <install path>
-#
-# Example:
-#   scripts/build-gst-patched-linux.sh 1.28.9 <sha> /usr/lib/gstreamer-1.0
 set -euo pipefail
 
 GST_VERSION=$1

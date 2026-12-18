@@ -2,9 +2,6 @@ import QtQuick
 import QtTest
 import "../../src/qml/views"
 
-// Navigating to a different playlist must not leave the previous one's rows
-// mounted: apply() fills in place (so skeletons morph), which across a
-// navigation would keep old rows, and their decoded thumbnails, on screen.
 Item {
     id: rootItem
     width: 500; height: 300
@@ -25,7 +22,6 @@ Item {
             ])
             compare(titlesNow().length, 2, "playlist A loaded")
 
-            // navigate to a different playlist, also with known tracks
             pv.open("PL_B", "B", [
                 { id: "ccccccccccc", title: "BETA ONE", channel: "cb", duration: 30, thumbnail: "" }
             ])
@@ -36,10 +32,8 @@ Item {
         }
 
         function test_c_seeded_mix_skeleton_is_capped() {
-            // seeded mixes return ~20 from one watch-next page
             compare(pv.expectedMax("RDAMVM9bQmwjT-1mw"), 20, "RDAMVM seeded")
             compare(pv.expectedMax("RD6ObvFPLk8eI"), 20, "RD<videoId> seeded")
-            // curated mixes and playlists are real playlist objects
             compare(pv.expectedMax("RDMMYCoauaN_CMI"), 20, "RDMM seeded")
             compare(pv.expectedMax("RDCLAK5uy_nDL8KeBrUagwyISwNmyEiSfYgz1gVCesg"), 0, "RDCLAK curated")
             compare(pv.expectedMax("RDGMEMYH9CUrFO7CfLJpaD7UR85wVMBgPBgTEvi08"), 0, "RDGM seedless")
@@ -60,7 +54,7 @@ Item {
         function test_e_loadMore_is_a_noop_without_cursor() {
             pv.open("PL_Z", "Z", [{ id: "hhhhhhhhhhh", title: "Z1", channel: "c", duration: 5, thumbnail: "" }])
             const before = pv.allTracks().length
-            pv.loadMore()   // no cursor -> must not append placeholders
+            pv.loadMore()
             compare(pv.allTracks().length, before, "no rows added")
             compare(pv.fetchingMore, false, "did not mark in-flight")
         }

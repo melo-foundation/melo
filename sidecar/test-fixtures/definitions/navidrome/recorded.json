@@ -1,0 +1,13 @@
+{
+  "recorded": "2026-12-10",
+  "server": "Navidrome 0.65.0 (b2debbb3), scripts/server-sources/servers.sh with make-media.sh's music",
+  "answers": {
+    "search3.json": "/rest/search3?query=&songCount=3&songOffset=0&artistCount=0&albumCount=0",
+    "search3-empty.json": "/rest/search3?query=zzzznothing&songCount=3&artistCount=0&albumCount=0",
+    "getSong.json": "/rest/getSong?id=<the first search3 song>",
+    "getSong-unknown.json": "/rest/getSong?id=nosuchid",
+    "ping.json": "/rest/ping",
+    "wrong-password.json": "/rest/ping?u=melo&p=wrong",
+    "stream-unknown.json": "/rest/stream?id=nosuchid&format=raw (HTTP 200)"
+  }
+}

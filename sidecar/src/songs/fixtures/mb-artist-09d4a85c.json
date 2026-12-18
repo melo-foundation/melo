@@ -1,0 +1,853 @@
+{
+ "disambiguation": "",
+ "country": "JP",
+ "sort-name": "Yonezu, Kenshi",
+ "id": "09d4a85c-4916-4b4e-bc96-c4cfcf371046",
+ "name": "\u7c73\u6d25\u7384\u5e2b",
+ "ipis": [
+  "00648202356"
+ ],
+ "gender": "Male",
+ "life-span": {
+  "begin": "1991-03-10",
+  "ended": false,
+  "end": null
+ },
+ "relations": [
+  {
+   "target-credit": "",
+   "type": "allmusic",
+   "attributes": [],
+   "begin": null,
+   "type-id": "6b3e3c85-0002-4f34-aca6-80ace0d7e846",
+   "target-type": "url",
+   "ended": false,
+   "attribute-ids": {},
+   "direction": "forward",
+   "end": null,
+   "url": {
+    "id": "b2f3c28a-a894-49b0-b671-a7d5354eb2f5",
+    "resource": "https://www.allmusic.com/artist/mn0002942051"
+   },
+   "attribute-values": {},
+   "source-credit": ""
+  },
+  {
+   "attributes": [],
+   "begin": null,
+   "target-credit": "",
+   "type": "art gallery",
+   "direction": "forward",
+   "attribute-ids": {},
+   "attribute-values": {},
+   "source-credit": "",
+   "end": null,
+   "url": {
+    "resource": "https://www.pixiv.net/member.php?id=259546",
+    "id": "43ec5363-d9bb-4e66-bcbd-953e7a965a4a"
+   },
+   "target-type": "url",
+   "type-id": "8203341a-27be-40bb-b755-08d8ca9d7a9c",
+   "ended": false
+  },
+  {
+   "ended": false,
+   "target-type": "url",
+   "type-id": "eb535226-f8ca-499d-9b18-6a144df4ae6f",
+   "attribute-values": {},
+   "source-credit": "",
+   "end": null,
+   "url": {
+    "resource": "http://lineblog.me/yonezu_kenshi/",
+    "id": "8ddb0b9e-a13e-4a14-a74d-0161e3bc5f03"
+   },
+   "direction": "forward",
+   "attribute-ids": {},
+   "type": "blog",
+   "target-credit": "",
+   "begin": null,
+   "attributes": []
+  },
+  {
+   "attribute-ids": {},
+   "direction": "forward",
+   "end": null,
+   "url": {
+    "id": "793f48b8-073a-4751-b398-b866b1e4485d",
+    "resource": "https://www.discogs.com/artist/6118156"
+   },
+   "attribute-values": {},
+   "source-credit": "",
+   "type-id": "04a5b104-a4c2-4bac-99a1-7b837c37d9e4",
+   "target-type": "url",
+   "ended": false,
+   "begin": null,
+   "attributes": [],
+   "target-credit": "",
+   "type": "discogs"
+  },
+  {
+   "url": {
+    "id": "38fc1bc3-1c94-4c8b-a247-2eb2c5c2c2cb",
+    "resource": "https://open.spotify.com/artist/1snhtMLeb2DYoMOcVbb8iB"
+   },
+   "end": null,
+   "source-credit": "",
+   "attribute-values": {},
+   "attribute-ids": {},
+   "direction": "forward",
+   "ended": false,
+   "type-id": "769085a1-c2f7-4c24-a532-2375a77693bd",
+   "target-type": "url",
+   "begin": null,
+   "attributes": [],
+   "type": "free streaming",
+   "target-credit": ""
+  },
+  {
+   "attributes": [],
+   "begin": null,
+   "type": "free streaming",
+   "target-credit": "",
+   "source-credit": "",
+   "attribute-values": {},
+   "end": null,
+   "url": {
+    "resource": "https://www.deezer.com/artist/5289039",
+    "id": "0cb3daa5-08f8-4787-87b5-e13dd296f9dc"
+   },
+   "direction": "forward",
+   "attribute-ids": {},
+   "ended": false,
+   "target-type": "url",
+   "type-id": "769085a1-c2f7-4c24-a532-2375a77693bd"
+  },
+  {
+   "attributes": [],
+   "begin": null,
+   "target-credit": "",
+   "type": "free streaming",
+   "direction": "forward",
+   "attribute-ids": {},
+   "attribute-values": {},
+   "source-credit": "",
+   "end": null,
+   "url": {
+    "id": "01f24aa0-1f09-4026-8fc8-651c07c6911b",
+    "resource": "https://www.deezer.com/artist/7232650"
+   },
+   "target-type": "url",
+   "type-id": "769085a1-c2f7-4c24-a532-2375a77693bd",
+   "ended": false
+  },
+  {
+   "direction": "forward",
+   "attribute-ids": {},
+   "source-credit": "",
+   "attribute-values": {},
+   "end": null,
+   "url": {
+    "id": "3d079da7-86d8-4826-8abe-446657f1cb91",
+    "resource": "https://www.joysound.com/web/search/artist/232873"
+   },
+   "target-type": "url",
+   "type-id": "e4d73442-3762-45a8-905c-401da65544ed",
+   "ended": false,
+   "attributes": [],
+   "begin": null,
+   "target-credit": "",
+   "type": "lyrics"
+  },
+  {
+   "type": "lyrics",
+   "target-credit": "",
+   "begin": null,
+   "attributes": [],
+   "ended": false,
+   "type-id": "e4d73442-3762-45a8-905c-401da65544ed",
+   "target-type": "url",
+   "end": null,
+   "url": {
+    "resource": "https://www.uta-net.com/artist/12795/",
+    "id": "80bbf898-ebad-44ff-a64c-1d2bbf876d32"
+   },
+   "attribute-values": {},
+   "source-credit": "",
+   "attribute-ids": {},
+   "direction": "forward"
+  },
+  {
+   "ended": false,
+   "target-type": "url",
+   "type-id": "fe33d22f-c3b0-4d68-bd53-a856badf2b15",
+   "source-credit": "",
+   "attribute-values": {},
+   "url": {
+    "resource": "http://reissuerecords.net/",
+    "id": "cf422f15-1774-4e63-aea7-6addfc484cd0"
+   },
+   "end": null,
+   "direction": "forward",
+   "attribute-ids": {},
+   "type": "official homepage",
+   "target-credit": "",
+   "begin": null,
+   "attributes": []
+  },
+  {
+   "direction": "forward",
+   "attribute-ids": {},
+   "source-credit": "",
+   "attribute-values": {},
+   "url": {
+    "id": "bc42e6d9-23e2-451f-9998-95a0454420b6",
+    "resource": "http://www.sonymusic.co.jp/artist/kenshiyonezu/"
+   },
+   "end": null,
+   "target-type": "url",
+   "type-id": "fe33d22f-c3b0-4d68-bd53-a856badf2b15",
+   "ended": false,
+   "begin": null,
+   "attributes": [],
+   "target-credit": "",
+   "type": "official homepage"
+  },
+  {
+   "url": {
+    "resource": "http://anison.info/data/person/31568.html",
+    "id": "08871dba-0677-438e-88ab-b268efb875c8"
+   },
+   "end": null,
+   "source-credit": "",
+   "attribute-values": {},
+   "attribute-ids": {},
+   "direction": "forward",
+   "ended": false,
+   "type-id": "d94fb61c-fa20-4e3c-a19a-71a949fb2c55",
+   "target-type": "url",
+   "attributes": [],
+   "begin": null,
+   "type": "other databases",
+   "target-credit": ""
+  },
+  {
+   "attributes": [],
+   "begin": null,
+   "type": "other databases",
+   "target-credit": "",
+   "end": null,
+   "url": {
+    "id": "06cb6b0e-73b6-4e2e-9fb3-c81590367645",
+    "resource": "http://anison.info/data/person/41292.html"
+   },
+   "attribute-values": {},
+   "source-credit": "",
+   "attribute-ids": {},
+   "direction": "forward",
+   "ended": false,
+   "type-id": "d94fb61c-fa20-4e3c-a19a-71a949fb2c55",
+   "target-type": "url"
+  },
+  {
+   "target-type": "url",
+   "type-id": "d94fb61c-fa20-4e3c-a19a-71a949fb2c55",
+   "ended": false,
+   "direction": "forward",
+   "attribute-ids": {},
+   "source-credit": "",
+   "attribute-values": {},
+   "end": null,
+   "url": {
+    "resource": "http://id.loc.gov/authorities/names/no2019008188",
+    "id": "303db807-8c24-47c9-a537-bf3f72545dc2"
+   },
+   "target-credit": "",
+   "type": "other databases",
+   "begin": null,
+   "attributes": []
+  },
+  {
+   "type-id": "d94fb61c-fa20-4e3c-a19a-71a949fb2c55",
+   "target-type": "url",
+   "ended": false,
+   "attribute-ids": {},
+   "direction": "forward",
+   "url": {
+    "id": "41a7705f-ee05-41b7-b207-857ccb1f0e07",
+    "resource": "https://id.ndl.go.jp/auth/ndlna/001309677"
+   },
+   "end": null,
+   "attribute-values": {},
+   "source-credit": "",
+   "target-credit": "",
+   "type": "other databases",
+   "attributes": [],
+   "begin": null
+  },
+  {
+   "target-type": "url",
+   "type-id": "d94fb61c-fa20-4e3c-a19a-71a949fb2c55",
+   "ended": false,
+   "direction": "forward",
+   "attribute-ids": {},
+   "source-credit": "",
+   "attribute-values": {},
+   "url": {
+    "id": "798385e5-dcf9-494c-97ea-44bca69e2494",
+    "resource": "https://www.worldcat.org/identities/lccn-no2019008188/"
+   },
+   "end": null,
+   "target-credit": "",
+   "type": "other databases",
+   "attributes": [],
+   "begin": null
+  },
+  {
+   "attribute-ids": {},
+   "direction": "forward",
+   "end": null,
+   "url": {
+    "id": "bb8946e0-0e58-474a-be44-25e46f4d4448",
+    "resource": "https://itunes.apple.com/artist/id530814268"
+   },
+   "attribute-values": {},
+   "source-credit": "",
+   "type-id": "f8319a2f-f824-4617-81c8-be6560b3b203",
+   "target-type": "url",
+   "ended": false,
+   "attributes": [],
+   "begin": null,
+   "target-credit": "",
+   "type": "purchase for download"
+  },
+  {
+   "begin": null,
+   "attributes": [],
+   "type": "purchase for download",
+   "target-credit": "",
+   "source-credit": "",
+   "attribute-values": {},
+   "end": null,
+   "url": {
+    "id": "0aa3fd7f-2726-441e-8a80-305d790e8cf0",
+    "resource": "https://mora.jp/artist/718981/"
+   },
+   "direction": "forward",
+   "attribute-ids": {},
+   "ended": false,
+   "target-type": "url",
+   "type-id": "f8319a2f-f824-4617-81c8-be6560b3b203"
+  },
+  {
+   "url": {
+    "id": "59fa2226-d6a0-4584-9203-2a6e7b54b3ea",
+    "resource": "https://music.apple.com/jp/artist/530814268"
+   },
+   "end": null,
+   "source-credit": "",
+   "attribute-values": {},
+   "attribute-ids": {},
+   "direction": "forward",
+   "ended": false,
+   "type-id": "f8319a2f-f824-4617-81c8-be6560b3b203",
+   "target-type": "url",
+   "begin": null,
+   "attributes": [],
+   "type": "purchase for download",
+   "target-credit": ""
+  },
+  {
+   "target-credit": "",
+   "type": "purchase for download",
+   "begin": null,
+   "attributes": [],
+   "target-type": "url",
+   "type-id": "f8319a2f-f824-4617-81c8-be6560b3b203",
+   "ended": false,
+   "direction": "forward",
+   "attribute-ids": {},
+   "source-credit": "",
+   "attribute-values": {},
+   "end": null,
+   "url": {
+    "resource": "https://music.line.me/artist/mi000000000ab9cecf",
+    "id": "04ebea55-59c6-4569-8f12-8bd5f9f16390"
+   }
+  },
+  {
+   "attributes": [],
+   "begin": null,
+   "target-credit": "",
+   "type": "purchase for download",
+   "attribute-ids": {},
+   "direction": "forward",
+   "url": {
+    "resource": "https://ototoy.jp/_/default/a/170782",
+    "id": "f8a77e01-3be9-4779-9daa-cfc973ebd464"
+   },
+   "end": null,
+   "source-credit": "",
+   "attribute-values": {},
+   "type-id": "f8319a2f-f824-4617-81c8-be6560b3b203",
+   "target-type": "url",
+   "ended": false
+  },
+  {
+   "attribute-values": {},
+   "source-credit": "",
+   "url": {
+    "id": "4e1f2a63-992c-4181-9605-5418744fe70b",
+    "resource": "https://recochoku.jp/artist/2000101201/"
+   },
+   "end": null,
+   "direction": "forward",
+   "attribute-ids": {},
+   "ended": false,
+   "target-type": "url",
+   "type-id": "f8319a2f-f824-4617-81c8-be6560b3b203",
+   "begin": null,
+   "attributes": [],
+   "type": "purchase for download",
+   "target-credit": ""
+  },
+  {
+   "type": "purchase for download",
+   "target-credit": "",
+   "attributes": [],
+   "begin": null,
+   "ended": false,
+   "target-type": "url",
+   "type-id": "f8319a2f-f824-4617-81c8-be6560b3b203",
+   "source-credit": "",
+   "attribute-values": {},
+   "url": {
+    "resource": "https://www.qobuz.com/us-en/interpreter/kenshi-yonezu/1432355",
+    "id": "f328c09b-3f1d-49c6-ba6d-5741f82e9def"
+   },
+   "end": null,
+   "direction": "forward",
+   "attribute-ids": {}
+  },
+  {
+   "type": "social network",
+   "target-credit": "",
+   "begin": null,
+   "attributes": [],
+   "ended": true,
+   "target-type": "url",
+   "type-id": "99429741-f3f6-484b-84f8-23af51991770",
+   "source-credit": "",
+   "attribute-values": {},
+   "url": {
+    "resource": "https://plus.google.com/108587435361498902448",
+    "id": "fffcc5b6-1285-4010-b9db-d3cad94f9b0b"
+   },
+   "end": "2019-04",
+   "direction": "forward",
+   "attribute-ids": {}
+  },
+  {
+   "ended": false,
+   "target-type": "url",
+   "type-id": "99429741-f3f6-484b-84f8-23af51991770",
+   "attribute-values": {},
+   "source-credit": "\u7c73\u6d25\u7384\u5e2b \u30cf\u30c1",
+   "url": {
+    "resource": "https://twitter.com/hachi_08",
+    "id": "f64f79d4-389e-433c-8dd8-9929490bec37"
+   },
+   "end": null,
+   "direction": "forward",
+   "attribute-ids": {},
+   "type": "social network",
+   "target-credit": "",
+   "attributes": [],
+   "begin": null
+  },
+  {
+   "attribute-values": {},
+   "source-credit": "\u7c73\u6d25\u7384\u5e2b kenshi yonezu",
+   "url": {
+    "resource": "https://www.instagram.com/hachi_08/",
+    "id": "4d6c64a9-d1b7-4b88-b87e-919003bf5e87"
+   },
+   "end": null,
+   "direction": "forward",
+   "attribute-ids": {},
+   "ended": false,
+   "target-type": "url",
+   "type-id": "99429741-f3f6-484b-84f8-23af51991770",
+   "begin": null,
+   "attributes": [],
+   "type": "social network",
+   "target-credit": ""
+  },
+  {
+   "attributes": [],
+   "begin": null,
+   "type": "social network",
+   "target-credit": "",
+   "attribute-values": {},
+   "source-credit": "",
+   "url": {
+    "id": "51833c36-dc1e-4013-8292-21f273c81493",
+    "resource": "https://www.tiktok.com/@kenshiyonezu_08"
+   },
+   "end": null,
+   "direction": "forward",
+   "attribute-ids": {},
+   "ended": false,
+   "target-type": "url",
+   "type-id": "99429741-f3f6-484b-84f8-23af51991770"
+  },
+  {
+   "attributes": [],
+   "begin": null,
+   "type": "social network",
+   "target-credit": "",
+   "attribute-values": {},
+   "source-credit": "",
+   "url": {
+    "id": "3a88656f-e3ad-4f78-abfc-63a495386095",
+    "resource": "https://www.weibo.com/u/6888753808"
+   },
+   "end": null,
+   "direction": "forward",
+   "attribute-ids": {},
+   "ended": false,
+   "target-type": "url",
+   "type-id": "99429741-f3f6-484b-84f8-23af51991770"
+  },
+  {
+   "ended": false,
+   "target-type": "url",
+   "type-id": "89e4a949-0976-440d-bda1-5f772c1e5710",
+   "attribute-values": {},
+   "source-credit": "",
+   "end": null,
+   "url": {
+    "id": "3424df50-d053-4b18-a022-4b242625cba9",
+    "resource": "https://soundcloud.com/hachihachihachi"
+   },
+   "direction": "forward",
+   "attribute-ids": {},
+   "type": "soundcloud",
+   "target-credit": "",
+   "begin": null,
+   "attributes": []
+  },
+  {
+   "attribute-ids": {},
+   "direction": "forward",
+   "url": {
+    "resource": "https://music.tower.jp/artist/detail/2000101201",
+    "id": "06e94ba7-a968-4629-be8e-a2e0cffcb83a"
+   },
+   "end": "2025-03-31",
+   "source-credit": "",
+   "attribute-values": {},
+   "type-id": "63cc5d1f-f096-4c94-a43f-ecb32ea94161",
+   "target-type": "url",
+   "ended": true,
+   "attributes": [],
+   "begin": null,
+   "target-credit": "",
+   "type": "streaming"
+  },
+  {
+   "attribute-ids": {},
+   "direction": "forward",
+   "url": {
+    "id": "d3353ae9-7775-49a7-a8e0-3f068ec36155",
+    "resource": "https://music.amazon.co.jp/artists/B00CIQM8BI"
+   },
+   "end": null,
+   "source-credit": "",
+   "attribute-values": {},
+   "type-id": "63cc5d1f-f096-4c94-a43f-ecb32ea94161",
+   "target-type": "url",
+   "ended": false,
+   "attributes": [],
+   "begin": null,
+   "target-credit": "",
+   "type": "streaming"
+  },
+  {
+   "begin": null,
+   "attributes": [],
+   "type": "streaming",
+   "target-credit": "",
+   "attribute-values": {},
+   "source-credit": "",
+   "end": null,
+   "url": {
+    "id": "bae5c918-5c25-40c4-aefd-d39b739dfc41",
+    "resource": "https://music.apple.com/jp/artist/1623628876"
+   },
+   "direction": "forward",
+   "attribute-ids": {},
+   "ended": false,
+   "target-type": "url",
+   "type-id": "63cc5d1f-f096-4c94-a43f-ecb32ea94161"
+  },
+  {
+   "begin": null,
+   "attributes": [],
+   "target-credit": "",
+   "type": "streaming",
+   "attribute-ids": {},
+   "direction": "forward",
+   "url": {
+    "resource": "https://music.line.me/webapp/artist/mi000000000ab9cecf",
+    "id": "308a7631-1d24-4f34-b2f5-add0669248d0"
+   },
+   "end": null,
+   "attribute-values": {},
+   "source-credit": "",
+   "type-id": "63cc5d1f-f096-4c94-a43f-ecb32ea94161",
+   "target-type": "url",
+   "ended": false
+  },
+  {
+   "direction": "forward",
+   "attribute-ids": {},
+   "attribute-values": {},
+   "source-credit": "",
+   "url": {
+    "resource": "https://s.awa.fm/artist/3a82a7c1cac33813a863",
+    "id": "f7bb1dfe-336e-4d27-b083-2f97e64b51b2"
+   },
+   "end": null,
+   "target-type": "url",
+   "type-id": "63cc5d1f-f096-4c94-a43f-ecb32ea94161",
+   "ended": false,
+   "attributes": [],
+   "begin": null,
+   "target-credit": "",
+   "type": "streaming"
+  },
+  {
+   "ended": false,
+   "target-type": "url",
+   "type-id": "63cc5d1f-f096-4c94-a43f-ecb32ea94161",
+   "source-credit": "",
+   "attribute-values": {},
+   "url": {
+    "id": "22bf56f3-4747-4c68-a148-456883e7e178",
+    "resource": "https://tidal.com/artist/5527993"
+   },
+   "end": null,
+   "direction": "forward",
+   "attribute-ids": {},
+   "type": "streaming",
+   "target-credit": "",
+   "attributes": [],
+   "begin": null
+  },
+  {
+   "begin": null,
+   "attributes": [],
+   "type": "streaming",
+   "target-credit": "",
+   "source-credit": "",
+   "attribute-values": {},
+   "end": null,
+   "url": {
+    "id": "b6d02bfa-b1a1-4987-a405-89ea1c08d8b6",
+    "resource": "https://tidal.com/browse/5527993"
+   },
+   "direction": "forward",
+   "attribute-ids": {},
+   "ended": false,
+   "target-type": "url",
+   "type-id": "63cc5d1f-f096-4c94-a43f-ecb32ea94161"
+  },
+  {
+   "type": "streaming",
+   "target-credit": "",
+   "attributes": [],
+   "begin": null,
+   "ended": false,
+   "target-type": "url",
+   "type-id": "63cc5d1f-f096-4c94-a43f-ecb32ea94161",
+   "attribute-values": {},
+   "source-credit": "",
+   "url": {
+    "id": "58f0bed8-87cb-416d-a27f-9925ab0b1a77",
+    "resource": "https://twitcasting.tv/hachi_08"
+   },
+   "end": null,
+   "direction": "forward",
+   "attribute-ids": {}
+  },
+  {
+   "ended": false,
+   "target-type": "url",
+   "type-id": "63cc5d1f-f096-4c94-a43f-ecb32ea94161",
+   "source-credit": "",
+   "attribute-values": {},
+   "end": null,
+   "url": {
+    "id": "f328c09b-3f1d-49c6-ba6d-5741f82e9def",
+    "resource": "https://www.qobuz.com/us-en/interpreter/kenshi-yonezu/1432355"
+   },
+   "direction": "forward",
+   "attribute-ids": {},
+   "type": "streaming",
+   "target-credit": "",
+   "attributes": [],
+   "begin": null
+  },
+  {
+   "attributes": [],
+   "begin": null,
+   "type": "vgmdb",
+   "target-credit": "",
+   "attribute-values": {},
+   "source-credit": "",
+   "url": {
+    "resource": "https://vgmdb.net/artist/15121",
+    "id": "36cefc7f-1903-4e33-bfc9-f39d083ec420"
+   },
+   "end": null,
+   "direction": "forward",
+   "attribute-ids": {},
+   "ended": false,
+   "target-type": "url",
+   "type-id": "0af15ab3-c615-46d6-b95b-a5fcd2a92ed9"
+  },
+  {
+   "target-credit": "",
+   "type": "VIAF",
+   "attributes": [],
+   "begin": null,
+   "type-id": "e8571dcc-35d4-4e91-a577-a3382fd84460",
+   "target-type": "url",
+   "ended": false,
+   "attribute-ids": {},
+   "direction": "forward",
+   "end": null,
+   "url": {
+    "id": "260f33ae-8bcc-4bac-82c7-0359f96c7cdd",
+    "resource": "http://viaf.org/viaf/66154739812152990161"
+   },
+   "attribute-values": {},
+   "source-credit": ""
+  },
+  {
+   "target-credit": "",
+   "type": "video channel",
+   "attributes": [],
+   "begin": null,
+   "target-type": "url",
+   "type-id": "d86c9450-b6d0-4760-a275-e7547495b48b",
+   "ended": false,
+   "direction": "forward",
+   "attribute-ids": {},
+   "source-credit": "",
+   "attribute-values": {},
+   "end": null,
+   "url": {
+    "resource": "https://www.nicovideo.jp/user/380847",
+    "id": "771efca4-a829-4a55-ab0a-38a0e7d57e4c"
+   }
+  },
+  {
+   "target-credit": "",
+   "type": "wikidata",
+   "begin": null,
+   "attributes": [],
+   "type-id": "689870a4-a1e4-4912-b17f-7b2664215698",
+   "target-type": "url",
+   "ended": false,
+   "attribute-ids": {},
+   "direction": "forward",
+   "url": {
+    "id": "56f666a0-a1e3-430e-b93b-d631cc479222",
+    "resource": "https://www.wikidata.org/wiki/Q11604296"
+   },
+   "end": null,
+   "source-credit": "",
+   "attribute-values": {}
+  },
+  {
+   "end": null,
+   "url": {
+    "id": "a41a9889-330e-465f-a790-2899fb7f90ac",
+    "resource": "https://www.youtube.com/channel/UCUCeZaZeJbEYAAzvMgrKOPQ"
+   },
+   "source-credit": "\u7c73\u6d25\u7384\u5e2b / \u30cf\u30c1",
+   "attribute-values": {},
+   "attribute-ids": {},
+   "direction": "forward",
+   "ended": false,
+   "type-id": "6a540e5b-58c6-4192-b6ba-dbc71ec8fcf0",
+   "target-type": "url",
+   "attributes": [],
+   "begin": null,
+   "type": "youtube",
+   "target-credit": ""
+  }
+ ],
+ "type": "Person",
+ "end-area": null,
+ "begin-area": {
+  "type": null,
+  "name": "Tokushima",
+  "id": "ba1a43c1-afa8-4456-884c-08156d36ab4b",
+  "sort-name": "Tokushima",
+  "disambiguation": "",
+  "type-id": null
+ },
+ "aliases": [
+  {
+   "name": "Kenshi Yonezu",
+   "end": null,
+   "sort-name": "Yonezu, Kenshi",
+   "begin": null,
+   "locale": "en",
+   "type": "Artist name",
+   "ended": false,
+   "primary": true,
+   "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc"
+  },
+  {
+   "begin": null,
+   "name": "\u7c73\u6d25\u7384\u5e2b",
+   "end": null,
+   "sort-name": "\u3088\u306d\u3065\u3051\u3093\u3057",
+   "primary": true,
+   "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc",
+   "locale": "ja",
+   "type": "Artist name",
+   "ended": false
+  },
+  {
+   "ended": false,
+   "type": "Search hint",
+   "locale": null,
+   "type-id": "1937e404-b981-3cb7-8151-4c86ebfc8d8e",
+   "primary": null,
+   "name": "\ucf04\uc2dc \uc694\ub124\uc988",
+   "end": null,
+   "sort-name": "\ucf04\uc2dc \uc694\ub124\uc988",
+   "begin": null
+  }
+ ],
+ "type-id": "b6e035f4-3ce9-331c-97df-83397230b0df",
+ "isnis": [
+  "0000000465536121"
+ ],
+ "area": {
+  "type": null,
+  "iso-3166-1-codes": [
+   "JP"
+  ],
+  "type-id": null,
+  "sort-name": "Japan",
+  "name": "Japan",
+  "id": "2db42837-c832-3c27-b4a3-08198f75693c",
+  "disambiguation": ""
+ },
+ "gender-id": "36d3d30a-839d-3eda-8cb3-29be4384e4a9"
+}

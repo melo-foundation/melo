@@ -63,7 +63,6 @@ void QOffscreenWindow::setGeometryImpl(const QRect &rect)
     if (m_positionIncludesFrame) {
         adjusted.translate(m_margins.left(), m_margins.top());
     } else {
-        // make sure we're not placed off-screen
         if (adjusted.left() < m_margins.left())
             adjusted.translate(m_margins.left(), 0);
         if (adjusted.top() < m_margins.top())
@@ -162,7 +161,7 @@ void QOffscreenWindow::setWindowState(Qt::WindowStates state)
     m_positionIncludesFrame = false;
 
     if (state & Qt::WindowMinimized)
-        ; // nothing to do
+        ;
     else if (state & Qt::WindowFullScreen)
         setGeometryImpl(screen()->geometry());
     else if (state & Qt::WindowMaximized)

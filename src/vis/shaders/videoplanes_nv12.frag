@@ -1,7 +1,5 @@
 #version 440
 #extension GL_GOOGLE_include_directive : enable
-// Y from an R8 plane, Cb/Cr from an RG8 plane at half size; colorMatrix is
-// the stream's YUV→RGB (VideoColorMatrix.h), then the theme's media filter. Output is premultiplied.
 layout(location = 0) in vec2 vTex;
 layout(location = 0) out vec4 fragColor;
 #include "videoplanes_buf.glsl"
@@ -11,7 +9,7 @@ vec3 mfSource(vec2 uv) {
     vec4 rgb = colorMatrix * vec4(texture(yTex, uv).r, texture(uvTex, uv).rg, 1.0);
     return clamp(rgb.rgb, 0.0, 1.0);
 }
-layout(binding = 4) uniform sampler2D mfNoise;   // BlueNoise64.h, for the filter
+layout(binding = 4) uniform sampler2D mfNoise;
 #include "mediafilter.glsl"
 void main() {
     vec3 c = mfSource(vTex);

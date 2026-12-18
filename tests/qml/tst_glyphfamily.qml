@@ -3,9 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// In a glyph set's line (glyphStyle heavy): a ruled title bar's keys at the player bar's share of
-// their cell, and a menu's check at its label's cap height in the row's ink; in the line set, the keys keep their size.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner -import tests/qml/stubs -input tests/qml/tst_glyphfamily.qml
 Item {
     id: root
     width: 700; height: 300

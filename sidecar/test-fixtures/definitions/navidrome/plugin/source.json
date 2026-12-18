@@ -1,0 +1,119 @@
+{
+  "format": 1,
+  "base": "{server}/rest",
+  "auth": {
+    "type": "subsonic",
+    "user": "{setting.user}",
+    "password": "{setting.password}",
+    "apiKey": "{setting.apiKey}"
+  },
+  "errors": [
+    {
+      "when": {
+        "path": "subsonic-response.status",
+        "is": "failed"
+      },
+      "message": "subsonic-response.error.message",
+      "signedOut": {
+        "path": "subsonic-response.error.code",
+        "in": [
+          40,
+          41,
+          44
+        ]
+      },
+      "missing": {
+        "path": "subsonic-response.error.code",
+        "in": [
+          70
+        ]
+      }
+    }
+  ],
+  "pictures": {
+    "path": "{base}/getCoverArt"
+  },
+  "search": {
+    "request": {
+      "url": "{base}/search3",
+      "query": {
+        "query": "{query}",
+        "songCount": "{limit}",
+        "songOffset": "{offset}",
+        "artistCount": "0",
+        "albumCount": "0"
+      }
+    },
+    "rows": {
+      "each": "subsonic-response.searchResult3.song[]",
+      "id": "id",
+      "title": "title",
+      "artists": "artists[].name | artist",
+      "album": "album",
+      "duration": {
+        "path": "duration",
+        "unit": "s"
+      },
+      "thumbnail": "{base}/getCoverArt?id={row.coverArt}&size=600",
+      "isrc": "isrc[0]",
+      "mbid": "musicBrainzId"
+    },
+    "pages": {
+      "type": "offset",
+      "limit": 50
+    }
+  },
+  "stream": {
+    "request": {
+      "url": "{base}/getSong",
+      "query": {
+        "id": "{id}"
+      }
+    },
+    "url": "{base}/stream?id={id}&format=raw&maxBitRate=0",
+    "signed": true,
+    "check": "range",
+    "ext": "subsonic-response.song.suffix",
+    "mime": "subsonic-response.song.contentType",
+    "duration": {
+      "path": "subsonic-response.song.duration",
+      "unit": "s"
+    },
+    "quality": {
+      "codec": {
+        "path": "subsonic-response.song.suffix",
+        "map": {
+          "flac": "flac",
+          "mp3": "mp3",
+          "opus": "opus",
+          "ogg": "vorbis",
+          "oga": "vorbis",
+          "aac": "aac",
+          "wav": "wav",
+          "aif": "aiff",
+          "aiff": "aiff",
+          "wv": "wavpack",
+          "ape": "ape",
+          "tak": "tak",
+          "tta": "tta",
+          "mpc": "musepack",
+          "wma": "wma",
+          "dsf": "dsd",
+          "dff": "dsd"
+        }
+      },
+      "bitrate": "subsonic-response.song.bitRate",
+      "sampleRate": "subsonic-response.song.samplingRate",
+      "bitDepth": "subsonic-response.song.bitDepth",
+      "channels": "subsonic-response.song.channelCount"
+    }
+  },
+  "match": {},
+  "check": {
+    "request": {
+      "url": "{base}/ping"
+    },
+    "account": "{setting.user}",
+    "server": "subsonic-response.type"
+  }
+}

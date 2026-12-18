@@ -6,12 +6,8 @@
 #include <QRegularExpression>
 #include <QSet>
 
-// A theme setting written from QML but missing from ThemeStore's
-// kAppearanceKeys is silently dropped and its control never latches. Both sides
-// are read as text: the array is file-static and the QML is data.
 class TestThemeKeys : public QObject {
     Q_OBJECT
-    // the part key lists (ThemeParts.h), then the store that reads them
     static QString storeSource() {
         QString out;
         for (const char* f : {"/src/core/ThemeParts.h", "/src/core/ThemeStore.cpp"}) {
@@ -61,8 +57,6 @@ private slots:
                              "will never take effect: " + missing.join(", ")));
     }
 
-    // Edit appearance writes the keys elements.js names; one missing from
-    // kAppearanceKeys is a row that never takes effect.
     void everyInspectorKeyIsAllowed() {
         const QString root = QStringLiteral(MELO_SOURCE_DIR);
         QFile store(root + "/src/core/ThemeStore.cpp");
@@ -96,8 +90,6 @@ private slots:
         while (m.hasNext()) out << m.next().captured(1);
         return out;
     }
-    // The part list is in two files; a part in one and not the other is
-    // saved and never applied.
     void partKindsAgreeAcrossTheTwoFiles() {
         const QString root = QStringLiteral(MELO_SOURCE_DIR);
         QFile f(root + "/src/core/ThemeStore.cpp");
@@ -110,10 +102,6 @@ private slots:
         QCOMPARE(store, format);
     }
 
-    // Every surface role is blendable and the role list agrees across
-    // ThemeFormat.cpp, Theme.qml and SettingsWindow (which reads
-    // Theme.surfaceRoles). A mismatch is a swatch nothing draws or a surface
-    // nobody can theme.
     void surfaceRolesAgreeAcrossTheThreeFiles() {
         const QString root = QStringLiteral(MELO_SOURCE_DIR);
         auto read = [&root](const char* rel) {
@@ -121,16 +109,13 @@ private slots:
             if (!f.open(QIODevice::ReadOnly)) return QString();
             return QString::fromUtf8(f.readAll());
         };
-        // both read the role table: no list of surfaces is written out in either
         QVERIFY(read("/src/qml/style/Theme.qml").contains(QStringLiteral("readonly property var surfaceRoles: tree.surfaces")));
         QVERIFY(!read("/src/core/ThemeTree.cpp").contains(QStringLiteral("kSurfaceRoles")));
         const QString sw = read("/src/qml/components/SettingsWindow.qml");
         QVERIFY2(sw.contains(QStringLiteral("blendableKeys: Theme.surfaceRoles.concat(Theme.inkRoles)")),
                  "SettingsWindow keeps its own list of blendable keys instead of "
                  "reading Theme.surfaceRoles");
-        // and every role has a colour property in Theme, for the plain readers
         const QString tq = read("/src/qml/style/Theme.qml");
-        // (the surfaces format 12 listed; a newer role is read through role())
         const QStringList store = quotedIn(read("/src/core/ThemeFormat.cpp"), QStringLiteral("kSurfaceRoles[] = {"), QLatin1Char('}'));
         QVERIFY(store.size() == 27);
         for (const QString& r : store)
@@ -138,8 +123,6 @@ private slots:
                      qPrintable("Theme.qml has no colour property for role " + r));
     }
 
-    // the modal dims read the scrim role, the hairlines between parts the divider;
-    // a control's outline keeps border
     void scrimsAndHairlinesReadTheirRoles() {
         const QString root = QStringLiteral(MELO_SOURCE_DIR "/src/qml/");
         auto read = [&root](const char* rel) {
@@ -153,7 +136,6 @@ private slots:
             QVERIFY2(src.contains(QStringLiteral("objectName: \"scrim\"; color: Theme.scrim")), f);
             QVERIFY2(!src.contains(QStringLiteral("Qt.rgba(0, 0, 0, 0.5)")), f);
         }
-        // the hairline sites: a 1 px line in Theme.divider or role "divider", none left in border
         const QRegularExpression hair(QStringLiteral(
             R"((height|width): 1[;\s}][^\n]*(color: Theme\.border\b|role: "border")|color: Theme\.border\s*$)"),
             QRegularExpression::MultilineOption);
@@ -168,10 +150,6 @@ private slots:
         }
     }
 
-    // A palette entry is a colour string or an object. The v2 string
-    // "blend:multiply:adaptive:h,l,s" is a value Qt.color() cannot read, and
-    // an aborted colour binding takes down every section that shows it, so
-    // nothing in QML may build one.
     void nothingConstructsTheOldBlendString() {
         const QString root = QStringLiteral(MELO_SOURCE_DIR);
         QStringList offenders;
@@ -182,8 +160,6 @@ private slots:
             QFile f(path);
             if (!f.open(QIODevice::ReadOnly)) continue;
             const QString text = QString::fromUtf8(f.readAll());
-            // only concatenation of a "blend:" literal counts, so a comment
-            // may still mention one
             if (text.contains(QStringLiteral("\"blend:\" +")))
                 offenders << QFileInfo(path).fileName();
         }
@@ -192,9 +168,6 @@ private slots:
                              "not a v3 entry: " + offenders.join(", ")));
     }
 
-    // Every appearance key is in exactly one part. The parts are what presets
-    // apply and what a theme selection copies; a key in none of them is a
-    // setting no preset can carry, and a key in two is applied twice.
     void everyAppearanceKeyIsInExactlyOnePart() {
         const QString root = QStringLiteral(MELO_SOURCE_DIR);
         QFile f(root + "/src/core/ThemeStore.cpp");
@@ -219,7 +192,6 @@ private slots:
         if (!twice.isEmpty()) QFAIL(qPrintable("in two parts: " + twice.join(", ")));
     }
 
-    // `inputFocus` travels with the controls part and a theme may leave it unset (edge)
     void inputFocusIsAControlsKeyLeftUnset() {
         const QString src = storeSource();
         QVERIFY(quotedIn(src, QStringLiteral("kAppearanceKeys[] = {"), QLatin1Char('}')).contains("inputFocus"));
@@ -227,17 +199,15 @@ private slots:
         QVERIFY(quotedIn(src, QStringLiteral("kUnsetKeys[] = {"), QLatin1Char('}')).contains("inputFocus"));
     }
 
-    // the focus ring's width and offset travel with the controls part and default in Theme.qml
     void focusRingKeysAreControlsKeysLeftUnset() {
         const QString src = storeSource();
-        for (const char* k : {"focusRingWidth", "focusRingOffset"}) {
+        for (const char* k : {"focusRingWidth", "focusRingOffset", "focusRingRadius"}) {
             QVERIFY2(quotedIn(src, QStringLiteral("kAppearanceKeys[] = {"), QLatin1Char('}')).contains(k), k);
             QVERIFY2(quotedIn(src, QStringLiteral("kControlsKeys[] = {"), QLatin1Char('}')).contains(k), k);
             QVERIFY2(quotedIn(src, QStringLiteral("kUnsetKeys[] = {"), QLatin1Char('}')).contains(k), k);
         }
     }
 
-    // `pageActions` travels with the controls part and a theme may leave it unset (secondary)
     void pageActionsIsAControlsKeyLeftUnset() {
         const QString src = storeSource();
         QVERIFY(quotedIn(src, QStringLiteral("kAppearanceKeys[] = {"), QLatin1Char('}')).contains("pageActions"));
@@ -245,7 +215,6 @@ private slots:
         QVERIFY(quotedIn(src, QStringLiteral("kUnsetKeys[] = {"), QLatin1Char('}')).contains("pageActions"));
     }
 
-    // words, separators and the chosen tab's weight travel with the controls part and default in Theme.qml
     void textKeysAreControlsKeysLeftUnset() {
         const QString src = storeSource();
         for (const char* k : {"tabActiveWeight", "windowButtons", "windowButtonWords", "tabSeparator", "chipSeparator"}) {
@@ -255,7 +224,6 @@ private slots:
         }
     }
 
-    // the card gap, merged edges, the media filter and Home's title travel with the controls part and default in Theme.qml
     void cardAndEdgeKeysAreControlsKeysLeftUnset() {
         const QString src = storeSource();
         for (const char* k : {"pageTitle", "headerGrid", "cardGap", "edgeMerge", "mediaFilter", "mediaFilterArt", "mediaFilterChannels",
@@ -267,9 +235,6 @@ private slots:
         }
     }
 
-    // The blend modes live in a table in BlendItem.cpp and in an array in
-    // ColorPicker.qml, and nothing links them: a mode added to one and not the
-    // other is a chip that draws nothing or a mode nobody can reach.
     void everyBlendModeOfferedIsOneThatRenders() {
         const QString root = QStringLiteral(MELO_SOURCE_DIR);
 
@@ -305,11 +270,6 @@ private slots:
         }
         QVERIFY2(!offered.isEmpty(), "blendModes parsed as empty");
 
-        // The picker has two rows. The blend row is hardware factors and must
-        // match BlendItem exactly. The source row is where the colour comes
-        // from; its "adaptive" is the shader in HueLum.qml, not a factor, so a
-        // copy in blendModes would draw nothing.
-        // the list after "sourceModes:" is the palette row; a filters-only picker offers filters alone
         const int sn = qml.indexOf(QStringLiteral("property var sourceModes:"));
         QVERIFY2(sn > 0, "sourceModes not found");
         const int sf = qml.indexOf(QLatin1Char('['), sn);
@@ -333,8 +293,6 @@ private slots:
         QVERIFY2(hf.open(QIODevice::ReadOnly),
                  "HueLum.qml not readable, but the picker offers adaptive");
 
-        // adaptive replaced invert in the picker, but themes on disk still say
-        // "blend:invert" and BlendItem still has to render them.
         const QSet<QString> keptForOldThemes{QStringLiteral("invert")};
 
         QStringList notReal;
@@ -352,9 +310,6 @@ private slots:
                              "nobody can reach them: " + unreachable.join(", ")));
     }
 
-    // A size preset sets every size key: a skipped key keeps its hand-set
-    // value, and matchingPreset can no longer tell which preset is active. Read
-    // as text so the failure names the forgotten key.
     void everySizePresetNamesEverySizeKey() {
         const QString root = QStringLiteral(MELO_SOURCE_DIR);
         QFile store(root + "/src/core/ThemeStore.cpp");
@@ -373,7 +328,6 @@ private slots:
         }
         QVERIFY2(keys.size() >= 6, qPrintable("kSizeKeys parsed as " + keys.join(",")));
 
-        // the one place the built-in sizes are constructed
         const int af = src.indexOf(QStringLiteral("add(QStringLiteral(\"size\")"));
         QVERIFY2(af > 0, "the built-in size presets were not found");
         const int at = src.indexOf(QStringLiteral("});"), af);

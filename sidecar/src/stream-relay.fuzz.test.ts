@@ -2,7 +2,6 @@ import { describe, it, expect } from "vitest";
 import fc from "fast-check";
 import { clientRange, byteCount, openHead } from "./stream-relay";
 
-// Property runs over the relay's answer to a player's Range. FC_RUNS raises the count.
 const RUNS = Number(process.env.FC_RUNS ?? 300);
 
 const digits = fc.oneof(fc.nat({ max: 1e7 }).map(String), fc.stringMatching(/^[0-9]{1,25}$/));
@@ -46,7 +45,6 @@ describe("relay range answers, any input", () => {
       }), { numRuns: RUNS });
   }, 600_000);
 
-  // RFC 9110 14.1.1: a last byte before the first makes the range invalid
   it("calls a range ending before it starts inverted", () => {
     expect(clientRange("bytes=100-50")).toBe("inverted");
     expect(clientRange("bytes=5-5")).toEqual({ start: 5, end: 5 });

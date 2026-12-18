@@ -2,8 +2,6 @@ import QtQuick
 import QtTest
 import "../../src/qml/components/layoutstate.js" as LayoutState
 
-// The window layout reopens as it was left: mini or full, maximised, the popup
-// under the bar, and every window that was open.
 TestCase {
     name: "LayoutRestore"
 
@@ -31,10 +29,8 @@ TestCase {
     }
 
     function test_an_attached_kind_is_not_a_window() {
-        // open but put back under the bar: the popup shows it instead
         const ui = { "window.vis": { open: true, detached: false } }
         compare(LayoutState.plan(getter(ui), true).windows.length, 0)
-        // without window placement every kind is a window
         compare(LayoutState.plan(getter(ui), false).windows, ["vis"])
     }
 
@@ -62,7 +58,7 @@ TestCase {
         compare(LayoutState.popupOf(true, false, false), "vis")
         compare(LayoutState.popupOf(true, true, false), "vis")
         compare(LayoutState.popupOf(false, true, false), "queue")
-        compare(LayoutState.popupOf(false, true, true), "")      // the queue is in its window
+        compare(LayoutState.popupOf(false, true, true), "")
         compare(LayoutState.popupOf(false, false, false), "")
     }
 
@@ -76,7 +72,6 @@ TestCase {
     }
 
     function test_hidden_main_keeps_maximised() {
-        // closing melo hides main: that must not read as "not maximised"
         compare(LayoutState.record(st({ visibility: "other" })), { mini: false })
         compare(LayoutState.record(st({ visibility: "maximized" })), { mini: false, maximized: true })
         compare(LayoutState.record(st({ visibility: "windowed" })), { mini: false, maximized: false })
@@ -87,7 +82,6 @@ TestCase {
         compare(LayoutState.record(st({ miniPlayer: true, popup: "" })), { mini: true, popup: "" })
     }
 
-    // what record() saves, plan() reopens
     function test_round_trip() {
         const f = LayoutState.record(st({ miniPlayer: true, popup: "queue" }))
         const p = LayoutState.plan(getter({ "layout": f }), true)
@@ -99,12 +93,25 @@ TestCase {
 
     function test_a_place_stays_on_its_screen() {
         compare(LayoutState.onScreen(2200, 300, 1000, 700, twoScreens), { x: 2200, y: 300 })
-        // past the right screen's edge: pulled back onto it, not onto the left one
         compare(LayoutState.onScreen(3900, 300, 1000, 700, twoScreens), { x: 3480, y: 300 })
     }
 
     function test_a_place_on_no_screen_is_dropped() {
         compare(LayoutState.onScreen(9000, 300, 1000, 700, twoScreens), null)
+    }
+
+    function test_the_screen_holding_most_of_a_window() {
+        const mixed = [{ x: 0, y: 0, width: 1920, height: 1080 }, { x: 1920, y: 0, width: 3840, height: 2160 }]
+        compare(LayoutState.mostOn(1600, 500, 526, 286, mixed), 0)
+        compare(LayoutState.mostOn(1770, 500, 526, 286, mixed), 1)
+        compare(LayoutState.mostOn(2437, 527, 526, 286, [mixed[0]]), -1)
+    }
+
+    function test_a_window_clamped_into_a_screen() {
+        const s = { x: 0, y: 0, width: 1920, height: 1080 }
+        compare(LayoutState.clampInto(2437, 527, 526, 286, s), { x: 1394, y: 527 })
+        compare(LayoutState.clampInto(-291, 192, 526, 286, s), { x: 0, y: 192 })
+        compare(LayoutState.clampInto(100, 100, 3000, 286, s), { x: 0, y: 100 })
     }
 
     function test_x11_places_before_mapping_then_maximises() {
@@ -117,7 +124,6 @@ TestCase {
     function test_kwin_wayland_moves_then_maximises() {
         const at = { x: 2200, y: 300 }
         compare(LayoutState.mainStart(true, at, false, true), { preplace: null, maximizeNow: false, maximizeByKwin: true })
-        // nothing saved: it maps maximised where KWin puts it
         compare(LayoutState.mainStart(true, null, false, true), { preplace: null, maximizeNow: true, maximizeByKwin: false })
     }
 

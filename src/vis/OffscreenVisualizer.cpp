@@ -47,13 +47,10 @@ std::string presetDir() {
     return "/usr/share/melo/presets";
 }
 
-// good frames before the crash marker goes: about 0.5 s
 constexpr int kGoodFrames = 30;
-// a picture that stays black this long while the music has signal is a failed one
 constexpr qint64 kBlackMs = 8000;
 }
 
-// Owns the OpenGL side; lives on the visualizer's thread and is only ever called there.
 class VisWorker : public QObject {
 public:
     VisWorker(QOffscreenSurface* surface, QPointer<OffscreenVisualizer> item,
@@ -70,7 +67,6 @@ public:
         if (alive_->load(std::memory_order_acquire))
             renderOne(size, filterCode);
         pending.store(false);
-        // MELO_GEOM_DEBUG: frames drawn each 2 s and what one costs this thread
         if (trace_) {
             ++frames_;
             busyNs_ += took.nsecsElapsed();
@@ -91,7 +87,6 @@ public:
         lastFrameClock_.invalidate();
         signalClock_.invalidate();
     }
-    // the GL objects go with the context current, here, before the thread ends
     void shutdown() {
         if (ctx_ && ctx_->makeCurrent(surface_)) {
             pm_.reset();
@@ -105,7 +100,6 @@ public:
         ctx_.reset();
         bufs_[0] = QImage();
         bufs_[1] = QImage();
-        // clean teardown proves the driver did not crash or hang (covers paused / brief peeks)
         if (markerArmed_ && !abandoned_->load(std::memory_order_acquire)) {
             VisualizerSafe::cleared(configDir_);
             markerArmed_ = false;
@@ -117,7 +111,6 @@ private:
         if (failed_) return;
         failed_ = true;
         std::fprintf(stderr, "[vis] offscreen visualizer off: %s\n", qPrintable(why));
-        // a failure it saw is not a crash: the next start tries again
         if (markerArmed_ && !abandoned_->load(std::memory_order_acquire)) {
             VisualizerSafe::cleared(configDir_);
             markerArmed_ = false;
@@ -192,7 +185,6 @@ private:
             post([switched](OffscreenVisualizer* v) { v->presetSwitched(switched); });
         }
 
-        // projectM's setup and preset loads leave framebuffer 0 bound: rebind before each frame
         scene_->bind();
         f->glViewport(0, 0, size.width(), size.height());
         f->glDisable(GL_BLEND);
@@ -208,13 +200,11 @@ private:
             if (drawFiltered(scene_->texture(), size)) read = out_.get();
         }
         read->bind();
-        // ping-pong buffer pair: reuse pre-allocated memory when detached instead of allocating per frame
         if (!bufs_[bufIdx_].isDetached() && bufs_[bufIdx_ ^ 1].isDetached()) bufIdx_ ^= 1;
         QImage& buf = bufs_[bufIdx_];
         bufIdx_ ^= 1;
         if (buf.size() != size || buf.format() != QImage::Format_RGBA8888)
             buf = QImage(size, QImage::Format_RGBA8888);
-        // drain benign GL errors left by glewInit or presets so glReadPixels checks only itself
         while (f->glGetError() != GL_NO_ERROR) {}
         f->glPixelStorei(GL_PACK_ALIGNMENT, 4);
         f->glReadPixels(0, 0, size.width(), size.height(), GL_RGBA, GL_UNSIGNED_BYTE, buf.bits());
@@ -235,9 +225,7 @@ private:
         post([img](OffscreenVisualizer* v) { v->frameArrived(img); });
     }
 
-    // 16 points of the picture; all black for kBlackMs while the music has signal is a failure
     void watchBlack(const QImage& img, float peak) {
-        // ignore gaps > 1 s between frames (hidden, paused, minimized, sleep)
         if (lastFrameClock_.isValid() && lastFrameClock_.elapsed() > 1000) blackClock_.invalidate();
         lastFrameClock_.restart();
         if (peak >= 0.02f) signalClock_.restart();
@@ -256,7 +244,6 @@ private:
         else if (blackClock_.elapsed() > kBlackMs) fail(QStringLiteral("its picture stays black"));
     }
 
-    // the theme's media filter from projectM's texture into the bound framebuffer
     bool drawFiltered(GLuint texture, QSize size) {
         if (programFailed_) return false;
         auto* f = ctx_->functions();
@@ -298,7 +285,6 @@ private:
         return true;
     }
 
-    // a call on the item, on the GUI thread, if it is still there
     template <class F> void post(F&& fn) {
         if (!alive_->load(std::memory_order_acquire)) return;
         QCoreApplication* app = QCoreApplication::instance();
@@ -341,8 +327,6 @@ private:
 };
 
 namespace {
-// Uploads the newest frame into the item's texture; the item asks for the next as it takes one,
-// so projectM draws at most once per window frame.
 class OffscreenRenderer : public QQuickRhiItemRenderer {
 public:
     void initialize(QRhiCommandBuffer*) override {
@@ -381,7 +365,6 @@ public:
             cleared_ = false;
             next_ = QImage();
         } else if (t && !hasFrame_ && !lastGood_.isNull()) {
-            // keep the last valid picture across resize/reparent instead of flashing black
             const QImage fill = lastGood_.size() == t->pixelSize()
                 ? lastGood_
                 : lastGood_.scaled(t->pixelSize(), Qt::IgnoreAspectRatio, Qt::FastTransformation);
@@ -391,7 +374,6 @@ public:
             hasFrame_ = true;
             cleared_ = false;
         } else if (!hasFrame_ && !cleared_) {
-            // a new texture holds nothing yet: black until its first frame
             cb->beginPass(renderTarget(), QColor(Qt::black), {1.0f, 0});
             cb->endPass();
             cleared_ = true;
@@ -411,7 +393,7 @@ private:
 void OffscreenVisualizer::setConfigDir(const QString& dir) { g_configDir = dir; }
 
 OffscreenVisualizer::OffscreenVisualizer() {
-    setMirrorVertically(true);   // OpenGL reads its picture bottom row first
+    setMirrorVertically(true);
     surface_ = new QOffscreenSurface;
     QSurfaceFormat fmt = QSurfaceFormat::defaultFormat();
     fmt.setAlphaBufferSize(0);
@@ -429,7 +411,6 @@ OffscreenVisualizer::~OffscreenVisualizer() {
     VisWorker* w = worker_;
     QMetaObject::invokeMethod(w, [w] { w->shutdown(); }, Qt::QueuedConnection);
     thread_->quit();
-    // a driver stuck in a call keeps its thread: melo leaves it rather than abort on ~QThread
     if (thread_->wait(2000)) {
         delete worker_;
         delete thread_;
@@ -473,7 +454,6 @@ void OffscreenVisualizer::resetAsked() {
 
 void OffscreenVisualizer::askFrame(QSize size) {
     if (!isVisible() || size.isEmpty()) return;
-    // paused: one frame for a new size, filter, or preset switch, then the picture stays
     if (!playing_ && !forceFrame_ && size == askedSize_ && filter_ == askedFilter_) return;
     if (worker_->pending.exchange(true)) return;
     forceFrame_ = false;

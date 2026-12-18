@@ -3,9 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// A ruled key held and dragged off: as a native button, its pressed look lasts only while the pointer
-// is on it; off it, face and glyph are back at rest together, and a release there does not fire.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner -import tests/qml/stubs -input tests/qml/tst_keypress.qml
 Item {
     id: root
     width: 300; height: 120
@@ -30,16 +27,13 @@ Item {
             verify(g.pressed, "held on the key")
             const held = faceOf(close)
             verify(held !== rest, "a held face")
-            // off the key, still holding
             mouseMove(root, 250, 110)
 
             compare(g.pressed, false)
             compare(g.hovered, false)
             compare(faceOf(close), rest, "the face is back at rest with the glyph")
-            // back on: held again
             mouseMove(close, 16, 12)
             verify(g.pressed, "held again on the key")
-            // off again and let go: nothing fires
             mouseMove(root, 250, 110)
             mouseRelease(root, 250, 110)
             compare(closed.count, 0)

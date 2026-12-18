@@ -2,13 +2,6 @@ import QtQuick
 import Melo 1.0
 import ".."
 
-// One layer of a stack drawn through a hardware blend mode (multiply, screen,
-// darken, lighten, subtract).
-// The layer is rendered again inside a zero-sized clip, so it produces a texture
-// but draws nowhere, and BlendRect puts that texture down at the same z; a hidden
-// source hands over an empty texture (see BlendItem).
-// Its own file because it needs the Melo module, which qmltestrunner and the
-// offscreen platform lack; loaded by source only for a layer that names a mode.
 Item {
     id: bl
     property Item host: null
@@ -32,7 +25,6 @@ Item {
         anchors.fill: parent
         source: src
         mode: bl.mode
-        // white is the identity: the tint is already in the layer's own pixels
         color: "#ffffff"
     }
 }

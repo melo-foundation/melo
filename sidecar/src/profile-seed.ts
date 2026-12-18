@@ -1,7 +1,3 @@
-// "Create profile from playlist": a new guest profile whose YouTube history is
-// the playlist's tracks. Each track gets the reports a guest play sends
-// (watchtime.ts) and a /next fetch under the profile's own cookies, without
-// audio, three tracks at a time. Never into the profile in use.
 export interface SeedTrack { id: string; duration: number }
 export interface SeedProgress {
   profile: string; done: number; failed: number; total: number;
@@ -9,29 +5,24 @@ export interface SeedProgress {
 }
 
 export interface SeedNet {
-  /** The playback report; its cpn. */
   playback(videoId: string, duration: number, profile: string): Promise<string>;
-  /** True when the watch page gave tracking URLs for this cpn. */
   tracked(cpn: string): boolean;
   delayplay(videoId: string, cpn: string, duration: number, profile: string): Promise<void>;
   watchtime(videoId: string, cpn: string, st: number, et: number, duration: number, profile: string): Promise<void>;
   next(videoId: string, profile: string): Promise<unknown>;
 }
 export interface SeedDeps extends SeedNet {
-  /** The guest profile in use, "" when melo is not speaking as a guest. */
   activeProfile(): string;
   progress(p: SeedProgress): void;
 }
 
 export const CONCURRENCY = 3;
 export const WATCH_S = 30;
-// a length the list did not give counts as 4 minutes
 export const UNKNOWN_LENGTH_S = 240;
 export const ACTIVE_PROFILE = "Switch to another profile first";
 
 const VIDEO_ID = /^[\w-]{11}$/;
 
-/** The list's YouTube tracks, each once, in order. */
 export function seedTracks(raw: { id?: unknown; youtubeId?: unknown; duration?: unknown }[]): SeedTrack[] {
   const seen = new Set<string>();
   const out: SeedTrack[] = [];
@@ -45,7 +36,6 @@ export function seedTracks(raw: { id?: unknown; youtubeId?: unknown; duration?: 
   return out;
 }
 
-/** `base`, or "base 2", "base 3"…: the first name no profile has, in any case. */
 export function freeName(base: string, taken: string[]): string {
   const lower = new Set(taken.map((t) => t.normalize("NFC").toLowerCase()));
   if (!lower.has(base.toLowerCase())) return base;
@@ -62,7 +52,6 @@ export interface CreateDeps {
   sanitize(name: string): string;
 }
 
-/** A new guest profile named after the list; returns its name. */
 export async function createSeedProfile(title: string, c: CreateDeps): Promise<string> {
   const name = freeName(c.sanitize(title || "Playlist"), c.profiles());
   await c.create(name);
@@ -70,7 +59,6 @@ export async function createSeedProfile(title: string, c: CreateDeps): Promise<s
 }
 
 export class SeedQueue {
-  // profile -> its job; a rename moves the entry, a delete removes it
   private jobs = new Map<string, { total: number; done: number; failed: number }>();
 
   constructor(private deps: SeedDeps) {}
@@ -81,7 +69,6 @@ export class SeedQueue {
 
   has(profile: string): boolean { return this.jobs.has(profile); }
 
-  /** The profile is gone: its job ends after the batch in flight. */
   drop(profile: string): void { this.jobs.delete(profile); }
 
   renamed(oldName: string, newName: string): void {
@@ -96,7 +83,6 @@ export class SeedQueue {
     return null;
   }
 
-  /** One track: playback, delayplay, 30 s of watchtime, then /next. */
   private async one(t: SeedTrack, profile: string): Promise<boolean> {
     const d = this.deps;
     try {
@@ -111,7 +97,6 @@ export class SeedQueue {
     }
   }
 
-  /** Seeds `profile` with `tracks`; resolves with the last progress. */
   async run(profile: string, tracks: SeedTrack[]): Promise<SeedProgress> {
     const d = this.deps;
     if (d.activeProfile() === profile) throw new Error(ACTIVE_PROFILE);

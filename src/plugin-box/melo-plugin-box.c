@@ -1,15 +1,3 @@
-// melo-plugin-box: starts a plugin's Node process inside a kernel sandbox.
-//
-//   melo-plugin-box [--raw-network] [--read DIR]... [--write DIR]... -- NODE ARGS...
-//   melo-plugin-box --probe
-//
-// In order: close every fd above 3, no_new_privs, Landlock (when the kernel
-// has it), a seccomp filter, exec. Exit 111: the sandbox could not be applied
-// and nothing ran. Exit 127: the program could not be started.
-//
-// The seccomp filter is a denylist: Node comes from the system, a download or
-// the AppImage, and an allowlist would break on a Node update. The denied
-// calls are the ones that leave the process.
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -28,11 +16,9 @@
 #include <linux/filter.h>
 #include <linux/seccomp.h>
 
-#ifndef __x86_64__
-#error "melo-plugin-box: x86_64 only; add this architecture's syscall numbers first"
-#endif
-
-// x86_64 syscall numbers, fixed by the ABI; old headers lack the newer ones.
+#if defined(__x86_64__)
+#define BOX_AUDIT_ARCH AUDIT_ARCH_X86_64
+#define X32_BIT 0x40000000u
 enum {
     NR_socket = 41, NR_connect = 42, NR_accept = 43, NR_sendto = 44, NR_bind = 49, NR_listen = 50,
     NR_clone = 56, NR_kill = 62, NR_ptrace = 101, NR_rt_sigqueueinfo = 129, NR_tkill = 200,
@@ -44,11 +30,24 @@ enum {
     NR_clone3 = 435, NR_close_range = 436, NR_pidfd_getfd = 438,
     NR_landlock_create_ruleset = 444, NR_landlock_add_rule = 445, NR_landlock_restrict_self = 446,
 };
-#define X32_BIT 0x40000000u
-// CLONE_NEWNS | NEWCGROUP | NEWUTS | NEWIPC | NEWUSER | NEWPID | NEWNET
+#elif defined(__aarch64__)
+#define BOX_AUDIT_ARCH AUDIT_ARCH_AARCH64
+enum {
+    NR_unshare = 97, NR_ptrace = 117, NR_kill = 129, NR_tkill = 130, NR_tgkill = 131,
+    NR_rt_sigqueueinfo = 138, NR_socket = 198, NR_bind = 200, NR_listen = 201, NR_accept = 202,
+    NR_connect = 203, NR_sendto = 206, NR_add_key = 217, NR_request_key = 218, NR_keyctl = 219,
+    NR_clone = 220, NR_rt_tgsigqueueinfo = 240, NR_perf_event_open = 241, NR_accept4 = 242,
+    NR_setns = 268, NR_sendmmsg = 269, NR_process_vm_readv = 270, NR_process_vm_writev = 271,
+    NR_kcmp = 272, NR_seccomp = 277, NR_bpf = 280, NR_userfaultfd = 282,
+    NR_pidfd_send_signal = 424, NR_io_uring_setup = 425, NR_io_uring_enter = 426,
+    NR_io_uring_register = 427, NR_clone3 = 435, NR_close_range = 436, NR_pidfd_getfd = 438,
+    NR_landlock_create_ruleset = 444, NR_landlock_add_rule = 445, NR_landlock_restrict_self = 446,
+};
+#else
+#error "melo-plugin-box: x86_64 and aarch64 only; add this architecture's syscall numbers first"
+#endif
 #define CLONE_NS_MASK 0x7E020000u
 
-// --- Landlock (uapi copied so old headers build; sizes are ABI) ---
 struct ll_ruleset_attr { uint64_t handled_access_fs, handled_access_net, scoped; };
 struct ll_path_beneath { uint64_t allowed_access; int32_t parent_fd; } __attribute__((packed));
 #define LL_RULE_PATH_BENEATH 1
@@ -80,14 +79,11 @@ struct ll_path_beneath { uint64_t allowed_access; int32_t parent_fd; } __attribu
 #define FS_READ  (FS_EXECUTE | FS_READ_FILE | FS_READ_DIR)
 #define FS_WRITE (FS_READ | FS_WRITE_FILE | FS_REMOVE_DIR | FS_REMOVE_FILE | FS_MAKE_DIR | FS_MAKE_REG \
                   | FS_MAKE_SYM | FS_REFER | FS_TRUNCATE)
-// rights that apply to a file rather than a directory
 #define FS_FILE_RIGHTS (FS_EXECUTE | FS_WRITE_FILE | FS_READ_FILE | FS_TRUNCATE | FS_IOCTL_DEV)
 
 #define EXIT_BOX 111
 #define EXIT_EXEC 127
 
-// What Node needs to load and run, beside its own install: the loader, libraries,
-// TLS and time zone configuration, and the harmless devices.
 static const char* const system_read[] = {
     "/usr", "/lib", "/lib64", "/etc/ld.so.cache", "/etc/localtime", "/etc/ssl", "/etc/pki",
     "/etc/crypto-policies", "/dev/null", "/dev/zero", "/dev/random", "/dev/urandom", NULL,
@@ -104,7 +100,7 @@ static long ll_abi(void) {
 }
 
 static uint64_t fs_handled(long abi) {
-    uint64_t m = (FS_MAKE_SYM << 1) - 1;  // ABI 1: bits 0..12
+    uint64_t m = (FS_MAKE_SYM << 1) - 1;
     if (abi >= 2) m |= FS_REFER;
     if (abi >= 3) m |= FS_TRUNCATE;
     if (abi >= 5) m |= FS_IOCTL_DEV;
@@ -112,12 +108,10 @@ static uint64_t fs_handled(long abi) {
     return m;
 }
 
-// 0 on success or when the path does not exist; an errno otherwise.
 static int ll_allow(int ruleset, const char* path, uint64_t access, uint64_t handled) {
     int fd = open(path, O_PATH | O_CLOEXEC);
     if (fd < 0) return errno == ENOENT || errno == ENOTDIR ? 0 : errno;
     struct ll_path_beneath rule = { .allowed_access = access & handled, .parent_fd = fd };
-    // a file takes only file rights
     int dirfd = openat(fd, ".", O_PATH | O_CLOEXEC | O_DIRECTORY);
     if (dirfd >= 0) close(dirfd); else rule.allowed_access &= FS_FILE_RIGHTS;
     int rc = (int)syscall(NR_landlock_add_rule, ruleset, LL_RULE_PATH_BENEATH, &rule, 0);
@@ -132,7 +126,6 @@ struct opts {
     const char* writes[16]; int nwrites;
 };
 
-// Returns the ABI applied, 0 when the kernel has no Landlock; exits on failure.
 static long apply_landlock(const struct opts* o) {
     long abi = ll_abi();
     if (abi < 1) return 0;
@@ -161,7 +154,6 @@ static long apply_landlock(const struct opts* o) {
     return abi;
 }
 
-// --- seccomp ---
 #define MAX_FILTER 128
 struct prog { struct sock_filter f[MAX_FILTER]; unsigned short n; };
 static void emit(struct prog* p, struct sock_filter s) {
@@ -176,10 +168,8 @@ static void emit(struct prog* p, struct sock_filter s) {
 #define JSET(k, t, f) emit(p, (struct sock_filter)BPF_JUMP(BPF_JMP | BPF_JSET | BPF_K, (k), (t), (f)))
 #define ERRNO(e) (SECCOMP_RET_ERRNO | ((e) & SECCOMP_RET_DATA))
 
-// nr -> return errno; the accumulator holds nr
 static void deny(struct prog* p, unsigned nr, int e) { JEQ(nr, 0, 1); RET(ERRNO(e)); }
 
-// nr -> allowed only when the low word of arg 0 is `pid`; reloads nr after
 static void own_pid_only(struct prog* p, unsigned nr, uint32_t pid) {
     JEQ(nr, 0, 4);
     LD_ARG0();
@@ -190,8 +180,7 @@ static void own_pid_only(struct prog* p, unsigned nr, uint32_t pid) {
 
 static uint32_t kill_action(void) {
     uint32_t a = SECCOMP_RET_KILL_PROCESS;
-    // SECCOMP_GET_ACTION_AVAIL and KILL_PROCESS arrived in 4.14
-    if (syscall(NR_seccomp, 2 /* SECCOMP_GET_ACTION_AVAIL */, 0, &a) == 0) return SECCOMP_RET_KILL_PROCESS;
+    if (syscall(NR_seccomp, 2 , 0, &a) == 0) return SECCOMP_RET_KILL_PROCESS;
     return SECCOMP_RET_KILL;
 }
 
@@ -199,13 +188,14 @@ static void build_filter(struct prog* p, int raw_network, uint32_t pid) {
     p->n = 0;
     uint32_t kill = kill_action();
     LD(arch);
-    JEQ(AUDIT_ARCH_X86_64, 1, 0);
+    JEQ(BOX_AUDIT_ARCH, 1, 0);
     RET(kill);
     LD(nr);
+#ifdef X32_BIT
     JGE(X32_BIT, 0, 1);
     RET(kill);
+#endif
     if (raw_network) {
-        // AF_INET and AF_INET6 only: no Unix, netlink or packet sockets
         JEQ(NR_socket, 0, 5);
         LD_ARG0();
         JEQ(AF_INET, 2, 0);
@@ -217,24 +207,20 @@ static void build_filter(struct prog* p, int raw_network, uint32_t pid) {
                                         NR_sendto, NR_sendmmsg };
         for (size_t i = 0; i < sizeof net / sizeof *net; i++) deny(p, net[i], EACCES);
     }
-    // io_uring performs socket calls this filter never sees; ENOSYS is what an old kernel says
     deny(p, NR_io_uring_setup, ENOSYS);
     deny(p, NR_io_uring_enter, ENOSYS);
     deny(p, NR_io_uring_register, ENOSYS);
-    // clone3 hides its flags behind a pointer; glibc falls back to clone on ENOSYS
     deny(p, NR_clone3, ENOSYS);
     static const unsigned perm[] = { NR_ptrace, NR_process_vm_readv, NR_process_vm_writev, NR_pidfd_getfd,
                                      NR_pidfd_send_signal, NR_kcmp, NR_unshare, NR_setns, NR_bpf,
                                      NR_userfaultfd, NR_add_key, NR_keyctl, NR_request_key,
                                      NR_perf_event_open };
     for (size_t i = 0; i < sizeof perm / sizeof *perm; i++) deny(p, perm[i], EPERM);
-    // clone into new namespaces
     JEQ(NR_clone, 0, 4);
     LD_ARG0();
     JSET(CLONE_NS_MASK, 0, 1);
     RET(ERRNO(EPERM));
     RET(SECCOMP_RET_ALLOW);
-    // signals: this process only (exec keeps the pid)
     own_pid_only(p, NR_kill, pid);
     own_pid_only(p, NR_tkill, pid);
     own_pid_only(p, NR_tgkill, pid);
@@ -248,7 +234,6 @@ static int apply_seccomp(int raw_network) {
     build_filter(&p, raw_network, (uint32_t)getpid());
     struct sock_fprog fp = { .len = p.n, .filter = p.f };
     if (syscall(NR_seccomp, SECCOMP_SET_MODE_FILTER, 0, &fp) == 0) return 0;
-    // seccomp() arrived in 3.17; the prctl form works from 3.5
     if (errno == ENOSYS && prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &fp, 0, 0) == 0) return 0;
     return errno;
 }
@@ -260,8 +245,7 @@ static void close_above_3(void) {
     for (long fd = 4; fd < max; fd++) close((int)fd);
 }
 
-// --- probe ---
-struct check { const char* name; long expect; };  // expect: 0 = succeeds, else that errno
+struct check { const char* name; long expect; };
 
 static long try_call(int which) {
     long r;
@@ -272,12 +256,12 @@ static long try_call(int which) {
     case 3: r = syscall(NR_socket, AF_NETLINK, SOCK_RAW, 0); break;
     case 4: r = syscall(NR_connect, 0, NULL, 0); break;
     case 5: r = syscall(NR_io_uring_setup, 1, NULL); break;
-    case 6: r = syscall(NR_ptrace, 0 /* PTRACE_TRACEME */, 0, 0, 0); break;
+    case 6: r = syscall(NR_ptrace, 0 , 0, 0, 0); break;
     case 7: r = syscall(NR_process_vm_readv, getppid(), NULL, 0, NULL, 0, 0); break;
     case 8: r = syscall(NR_kill, getppid(), 0); break;
     case 9: r = syscall(NR_tgkill, getppid(), getppid(), 0); break;
     case 10: r = syscall(NR_kill, getpid(), 0); break;
-    case 11: r = syscall(NR_unshare, 0x10000000 /* CLONE_NEWUSER */); break;
+    case 11: r = syscall(NR_unshare, 0x10000000 ); break;
     case 12: r = syscall(NR_clone3, NULL, 0); break;
     case 13: r = syscall(NR_bpf, 0, NULL, 0); break;
     case 14: r = syscall(NR_keyctl, 0, 0, 0, 0, 0); break;
@@ -302,7 +286,6 @@ static const char* err_name(long e) {
     }
 }
 
-// Runs every call in a child under the filter; returns the number of wrong results.
 static int probe_mode(int raw) {
     int fds[2];
     if (pipe(fds)) return 1;
@@ -325,7 +308,6 @@ static int probe_mode(int raw) {
         printf("seccomp%s: unavailable (exit %d)\n", raw ? " raw-network" : "", WEXITSTATUS(status));
         return -1;
     }
-    // what each call must return under the filter
     const long want_box[NCALLS] = { EACCES, EACCES, EACCES, EACCES, EACCES, ENOSYS, EPERM, EPERM, EPERM,
                                     EPERM, 0, EPERM, ENOSYS, EPERM, EPERM, EPERM };
     long want[NCALLS];
@@ -334,7 +316,6 @@ static int probe_mode(int raw) {
     int bad = 0;
     printf("seccomp%s:", raw ? " raw-network" : "");
     for (int i = 0; i < NCALLS; i++) {
-        // connect(0, NULL, 0) on stdin: ENOTSOCK or EBADF when allowed
         int ok = res[i] == want[i] || (raw && i == 4 && res[i] != EACCES);
         if (!ok) bad++;
         printf(" %s=%s%s", call_names[i], err_name(res[i]), ok ? "" : "(WRONG)");
@@ -349,7 +330,7 @@ static int probe_landlock(void) {
     pid_t c = fork();
     if (c == 0) {
         struct opts o = { 0 };
-        o.reads[o.nreads++] = "/proc/self";  // anything; /etc/hostname must stay unreadable
+        o.reads[o.nreads++] = "/proc/self";
         if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0)) _exit(EXIT_BOX);
         apply_landlock(&o);
         int fd = open("/etc/hostname", O_RDONLY);

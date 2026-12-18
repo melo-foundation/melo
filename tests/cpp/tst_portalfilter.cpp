@@ -3,9 +3,6 @@
 
 #include "PortalFilter.h"
 
-// The Windows dialog's file-type list, built from the same (name, patterns)
-// every Portal call site passes: one entry, patterns joined the way
-// COMDLG_FILTERSPEC wants them. No patterns: no filter, every file shows.
 class TstPortalFilter : public QObject {
     Q_OBJECT
 private slots:

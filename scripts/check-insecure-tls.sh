@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# Fail when a tracked file turns TLS certificate checks off.
-#
-#   scripts/check-insecure-tls.sh
-#
-# A file that must name one of the patterns goes in ALLOW, as a git pathspec glob.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -32,7 +27,6 @@ PATTERNS=(
 )
 RE="$(IFS='|'; echo "${PATTERNS[*]}")"
 
-# the patterns against lines they must and must not catch
 BAD=(
   'const agent = new Agent({ rejectUnauthorized: false });'
   'NODE_TLS_REJECT_UNAUTHORIZED=0 node x.js'

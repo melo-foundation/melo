@@ -1,0 +1,13 @@
+{
+  "id": "great-78",
+  "name": "Internet Archive 78s",
+  "version": "0.1.0",
+  "apiVersion": 3,
+  "minMelo": "0.6.0-preview",
+  "description": "The Great 78 Project",
+  "capabilities": ["source"],
+  "source": { "roles": ["catalogue", "stream", "matcher"] },
+  "entry": { "definition": "source.json" },
+  "permissions": { "network": ["archive.org"] },
+  "settings": []
+}

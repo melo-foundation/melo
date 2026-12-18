@@ -3,7 +3,6 @@
 #include "VideoRequest.h"
 #include "PlayerState.h"
 
-// The request the player sends, and the state QML reads.
 class TstVideoWanted : public QObject {
     Q_OBJECT
 private slots:

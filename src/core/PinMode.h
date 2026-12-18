@@ -2,20 +2,6 @@
 #include <QString>
 #include <QStringList>
 
-// How melo can keep its windows above others on this session:
-//   "kwin"  a KWin script sets keepAbove (Plasma 6, Wayland or X11)
-//   "flag"  Qt::WindowStaysOnTopHint, which the window system honours (X11)
-//   "menu"  the compositor's window menu (xdg_toplevel.show_window_menu), whose
-//           "Always on Top" entry the user picks; melo never learns the state
-//   "none"  nothing
-// Wayland has no request for "above". Every xdg-shell compositor advertises
-// xdg_wm_base, so the protocol cannot say which one draws a window menu with
-// that entry: the desktop name decides. KDE is listed for KWin sessions where
-// the scripting bus is unreachable (a sandbox) or Plasma 5, whose scripts melo
-// cannot run; KWin's menu has "Keep Above".
-//
-// `override` is MELO_PIN_MODE, for testing a mode on a session that would not
-// pick it. An unknown value is ignored.
 inline QString pinModeFor(const QString& platform, const QString& desktops,
                           bool kwinAvailable, const QString& override = {}) {
     static const QStringList modes{QStringLiteral("kwin"), QStringLiteral("flag"),
@@ -34,7 +20,6 @@ inline QString pinModeFor(const QString& platform, const QString& desktops,
     return QStringLiteral("none");
 }
 
-// KWin's major version from its supportInformation() text ("KWin version: 5.27.11"); 0 when absent.
 inline int kwinMajorFrom(const QString& supportInfo) {
     const QString key = QStringLiteral("KWin version:");
     const int at = supportInfo.indexOf(key);
@@ -44,12 +29,6 @@ inline int kwinMajorFrom(const QString& supportInfo) {
     return ok ? v : 0;
 }
 
-// Whether melo drives KWin through its scripting API. Plasma 6 only: Plasma 5
-// names workspace.windowList() clientList(), and every script melo loads calls
-// it. `kdeSessionVersion` is KDE_SESSION_VERSION; when it is unset or unreadable,
-// `kwinSupportInfo` (KWin's supportInformation()) decides, and without either it
-// counts as Plasma 6. A Kubuntu 24.04 live terminal has no KDE_SESSION_VERSION.
-// Wayland and X11 clients alike; offscreen and the rest never.
 inline bool kwinScriptingFor(const QString& platform, bool kwinOnBus,
                              const QString& kdeSessionVersion,
                              const QString& kwinSupportInfo = {}) {

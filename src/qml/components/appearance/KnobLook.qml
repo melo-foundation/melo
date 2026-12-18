@@ -2,7 +2,6 @@ import QtQuick
 import ".."
 import "../.."
 
-// An arranger knob of a look or an ink: its key, Own or the none label; the head opens the colour picker
 ARow {
     id: kl
     property var arranger: null

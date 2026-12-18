@@ -1,0 +1,71 @@
+{
+ "artist-credit": [
+  {
+   "artist": {
+    "country": "JP",
+    "tags": [],
+    "sort-name": "Chikuwa chang",
+    "disambiguation": "",
+    "name": "ちくわちゃん",
+    "aliases": [
+     {
+      "locale": "en",
+      "primary": true,
+      "ended": false,
+      "end": null,
+      "sort-name": "Chikuwa chang",
+      "type": "Artist name",
+      "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc",
+      "name": "Chikuwa chang",
+      "begin": null
+     },
+     {
+      "type": "Artist name",
+      "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc",
+      "begin": null,
+      "name": "ちくわちゃん",
+      "primary": true,
+      "locale": "ja",
+      "ended": false,
+      "end": null,
+      "sort-name": "チクワチャン"
+     }
+    ],
+    "type": "Person",
+    "type-id": "b6e035f4-3ce9-331c-97df-83397230b0df",
+    "id": "a6101fae-5ff1-4caf-b9a3-4035fbb10d8f"
+   },
+   "joinphrase": "",
+   "name": "ちくわちゃん"
+  }
+ ],
+ "id": "6914d6c5-0231-4ebe-9e08-e2f07196b720",
+ "aliases": [],
+ "relations": [
+  {
+   "direction": "forward",
+   "target-credit": "",
+   "source-credit": "",
+   "begin": null,
+   "target-type": "url",
+   "type": "free streaming",
+   "attributes": [],
+   "url": {
+    "id": "8490d658-70e5-4b49-b5d8-12f352c1e43c",
+    "resource": "https://www.youtube.com/watch?v=F5V5fxKVLXo"
+   },
+   "type-id": "7e41ef12-a124-4324-afdb-fdbae687a89c",
+   "attribute-values": {},
+   "attribute-ids": {},
+   "ended": false,
+   "end": null
+  }
+ ],
+ "length": 207000,
+ "isrcs": [],
+ "releases": [],
+ "disambiguation": "",
+ "tags": [],
+ "title": "人生マタタビ",
+ "video": false
+}

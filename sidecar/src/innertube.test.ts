@@ -1,8 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { parseNextResponse, hasAuthCookie, cookiesForHost, parseAccountMenu, parsePremium, authCookie, signedInFrom, decodeTitle, parseLockupVideo, parseSearchResponse, parsePanelVideo, parseMusicListItem } from "./innertube";
+import { parseNextResponse, hasAuthCookie, cookiesForHost, parseAccountMenu, parsePremium, authCookie, signedInFrom, decodeTitle, parseLockupVideo, parseSearchResponse, parsePanelVideo, parseMusicListItem, parseMusicVideoRows } from "./innertube";
 
-// Shape taken from a live /next response: the related list ends in a
-// continuation item, and the numbers live in the primary/secondary renderers.
 const response = {
   contents: {
     twoColumnWatchNextResults: {
@@ -56,8 +54,6 @@ const response = {
 };
 
 describe("parseNextResponse", () => {
-  // A related item from /next: the length sits in a thumbnailBottomOverlayViewModel
-  // or a thumbnailOverlayBadgeViewModel.
   const lockup = (id: string, overlay: object) => ({
     lockupViewModel: {
       contentId: id,
@@ -102,8 +98,6 @@ describe("parseNextResponse", () => {
     expect(empty).toEqual({ autoplay: null, suggestions: [], continuation: "", info: null, chips: [] });
   });
 
-  // A signed-in /next: the related list sits in an itemSectionRenderer behind a
-  // chip cloud, and the autoplay video is not in it.
   const signedIn = (overlays: object) => ({
     contents: { twoColumnWatchNextResults: {
       autoplay: { autoplay: { sets: [{ autoplayVideo: { watchEndpoint: { videoId: "auto1" } } }] } },
@@ -156,9 +150,6 @@ describe("parseNextResponse", () => {
   });
 });
 
-// Signed-in is the presence of the cookie the SAPISIDHASH is computed from:
-// buildHeaders sends an Authorization header exactly when this is true, so
-// the UI must answer the same question the same way.
 describe("hasAuthCookie", () => {
   const c = (name: string) => ({ name, value: "x", domain: ".youtube.com" }) as any;
 
@@ -176,9 +167,6 @@ describe("hasAuthCookie", () => {
   });
 });
 
-// A request carries the cookies a browser would send to that host and no
-// others. Given accounts.google.com and .google.com.br cookies, youtube.com
-// answers a signed-in session with CookieMismatch.
 describe("cookiesForHost", () => {
   const c = (name: string, domain: string) => ({ name, value: "x", domain }) as any;
   const jar = [
@@ -213,9 +201,6 @@ describe("cookiesForHost", () => {
   });
 });
 
-// The account a signed-in session opens as, from InnerTube's account_menu —
-// the call youtube.com makes to draw its avatar menu. Shape taken from a live
-// response; the values here are invented.
 describe("parseAccountMenu", () => {
   const live = {
     actions: [{ openPopupAction: { popup: { multiPageMenuRenderer: { header: {
@@ -247,8 +232,6 @@ describe("parseAccountMenu", () => {
   });
 });
 
-// Premium, as yt-dlp's _is_premium_subscriber reads it: the top bar's logo.
-// Signed-out shape from a live browse response.
 describe("parsePremium", () => {
   const bar = (iconType: string, tip: string) => ({ topbar: { desktopTopbarRenderer: { logo: { topbarLogoRenderer: {
     iconImage: { iconType }, tooltipText: { runs: [{ text: tip }] } } } } } });
@@ -268,10 +251,6 @@ describe("parsePremium", () => {
   });
 });
 
-// The auth cookie counts only where YouTube sees it: SAPISIDHASH comes from
-// document.cookie, which on youtube.com holds only youtube.com's cookies. A
-// signed-out Chromium can keep SAPISID, __Secure-3PAPISID and SID on
-// .google.com.br, which a search of the whole jar would read as signed in.
 describe("authCookie", () => {
   const c = (name: string, domain: string, value = "v") => ({ name, value, domain }) as any;
 
@@ -296,9 +275,6 @@ describe("authCookie", () => {
   });
 });
 
-// Signed in means YouTube names an account: during a sign-out the auth cookie
-// can outlive YouTube's acceptance of it. account_menu decides; only a request
-// with no answer at all falls back to the cookie.
 describe("signedInFrom", () => {
   const ada = { name: "Ada", handle: "@ada", photo: "" };
   it("is signed in when YouTube names the account", () => {
@@ -315,8 +291,6 @@ describe("signedInFrom", () => {
   });
 });
 
-// Shapes and strings from live responses (2026-10-24): 8chYzR2wWMI, KipIjSUmwAw,
-// XPZ82pet7Ac, and channel UCqCEKG8pfkU0cviZUDrpvyg, whose name is the typed "&lt;3".
 const lockup = (title: string, channel: string) => ({
   contentId: "8chYzR2wWMI", contentType: "LOCKUP_CONTENT_TYPE_VIDEO",
   metadata: { lockupMetadataViewModel: { title: { content: title },
@@ -357,8 +331,6 @@ describe("titles as YouTube stores them", () => {
   });
 });
 
-// Shapes from a live search page ("hatsune miku"): vertical shelves
-// ("Latest from …") hold plain video items; Shorts rows hold shortsLockupViewModel.
 describe("search shelves", () => {
   const video = (id: string, title: string) => ({ videoRenderer: {
     videoId: id, title: { runs: [{ text: title }] }, ownerText: { runs: [{ text: "Hatsune Miku" }] },
@@ -396,7 +368,6 @@ describe("search shelves", () => {
     expect(r.results.map((x) => x.id)).toEqual([...ids(2, "d"), ...ids(3, "e")]);
   });
 
-  // trimmed from a live type=channel and type=movie answer
   it("reads a channel result with its avatar and subscriber count", () => {
     const r = parseSearchResponse(page([{ channelRenderer: {
       channelId: "UCSJ4gkVC6NrvII8umztf0Ow", title: { simpleText: "Lofi Girl" },
@@ -415,5 +386,19 @@ describe("search shelves", () => {
       longBylineText: { runs: [{ text: "YouTube Movies & TV" }] }, lengthText: { simpleText: "2:19:49" } } }]));
     expect(r.results).toEqual([{ id: "5u61BCvBGRk", title: "Rust", channel: "YouTube Movies & TV", duration: 8389,
                                  thumbnail: "https://i.ytimg.com/vi/5u61BCvBGRk/movieposter_en.jpg" }]);
+  });
+});
+
+describe("YouTube Music's videos list", () => {
+  const item = (id: string, type?: string) => ({ musicResponsiveListItemRenderer: {
+    flexColumns: [{ musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text: `Song ${id}` }] } } },
+                  { musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text: "A" }, { text: " • " }, { text: "3:20" }] } } }],
+    overlay: { musicItemThumbnailOverlayRenderer: { content: { musicPlayButtonRenderer: { playNavigationEndpoint: { watchEndpoint: {
+      videoId: id, ...(type ? { watchEndpointMusicSupportedConfigs: { watchEndpointMusicConfig: { musicVideoType: `MUSIC_VIDEO_TYPE_${type}` } } } : {}),
+    } } } } } } } });
+  it("each row carries its video type", () => {
+    const page = { contents: { tabbedSearchResultsRenderer: { tabs: [{ tabRenderer: { content: { sectionListRenderer: { contents: [
+      { musicShelfRenderer: { contents: [item("v1", "OMV"), item("v2", "UGC"), item("v3")] } }] } } } }] } } };
+    expect(parseMusicVideoRows(page).map((r) => [r.id, r.videoType, r.duration])).toEqual([["v1", "OMV", 200], ["v2", "UGC", 200], ["v3", undefined, 200]]);
   });
 });

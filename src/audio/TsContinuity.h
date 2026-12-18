@@ -1,12 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
-// MPEG-TS continuity counters made consistent before tsdemux sees them. Some HLS
-// remuxers end every segment with adaptation-only packets that still set the
-// payload flag and advance the counter; tsdemux does not count a packet with no
-// payload, takes the next segment's counter as a gap, and drops a frame at every
-// segment start (22 frames in 87 s, the picture then decodes from a lost frame).
-// Rule: a payload-less packet becomes adaptation-only, and every packet that
-// carries payload gets the next counter of its PID.
 #include <cstddef>
 #include <cstdint>
 #include <algorithm>
@@ -14,23 +7,21 @@
 #include <gst/gst.h>
 
 struct TsContinuity {
-    int pos = 0;            // offset inside the current 188-byte packet
-    uint8_t hdr[3] = {};    // the packet's first bytes, when they came in an earlier buffer
-    uint8_t cc[8192];       // last counter written per PID; 0xff before the first
+    int pos = 0;
+    uint8_t hdr[3] = {};
+    uint8_t cc[8192];
     TsContinuity() { reset(); }
     void reset() { pos = 0; std::memset(cc, 0xff, sizeof cc); }
 
-    // Rewrites data in place; packets may straddle calls.
     void process(uint8_t* data, size_t n) {
         size_t i = 0;
         while (i < n) {
-            if (pos == 0 && data[i] != 0x47) { ++i; continue; }   // find sync
+            if (pos == 0 && data[i] != 0x47) { ++i; continue; }
             if (pos < 3) { hdr[pos++] = data[i++]; continue; }
             if (pos == 3) {
                 const int pid = ((hdr[1] & 0x1f) << 8) | hdr[2];
                 uint8_t& b3 = data[i];
                 const int afc = (b3 >> 4) & 3;
-                // the adaptation length is the next byte; unseen, the packet counts as payload
                 const bool empty = afc == 3 && i + 1 < n && data[i + 1] == 183;
                 if (pid != 0x1fff) {
                     if (empty) {
@@ -50,7 +41,6 @@ struct TsContinuity {
     }
 };
 
-// Every tsdemux the decodebin plugs gets the rewrite on its input.
 inline void meloFixTsContinuity(GstElement* uridecodebin) {
     auto onAdded = +[](GstBin*, GstBin*, GstElement* el, gpointer) {
         GstElementFactory* f = gst_element_get_factory(el);

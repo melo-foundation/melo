@@ -2,11 +2,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// Fixtures are guest responses from music.youtube.com with no cookies, visitor
-// ids or tracking. watch-atv: uSFXOBaqiR8 (art track), watch-omv: x84m3YyO2oU
-// (official video, no counterpart as a guest), watch-ugc: bdzAg2CXQxA (an
-// upload). watch-paired puts the OMV's real renderer and its real audio track
-// (JhulBGMA7G4) in the wrapper YouTube Music uses to pair them.
 vi.mock("./settings", async (orig) => ({
   ...(await orig<typeof import("./settings")>()),
   loadSettings: () => ({ ui: { thumbQuality: "medium" }, cookieSource: "guest", browser: "", cookieProfile: "t" }),
@@ -18,23 +13,34 @@ vi.mock("./guest-cookies", async (orig) => ({
   captureResponseCookies: () => {},
 }));
 const stored = new Map<string, any>();
+const held: any[] = [];
 const reviews = new Map<string, any>();
-vi.mock("./library", () => ({
-  updateTrackMetadata: (id: string, m: any) => { stored.set(id, m); return true; },
-  cacheAlbumArt: async () => "art.jpg",
-  localFileOf: () => undefined,
-  getTrackMetadata: () => undefined,
-  setTrackReview: (id: string, r: any) => { if (r) reviews.set(id, r); else reviews.delete(id); return true; },
-}));
+vi.mock("./library", async () => {
+  const { patchMetadata, suggestMetadata } = await import("./metadata-heuristic");
+  return {
+    updateTrackMetadata: (id: string, m: any, spare: string[] = []) => {
+      if (spare.includes(stored.get(id)?.source)) { held.push(m); return false; }
+      stored.set(id, m === null ? undefined : patchMetadata(stored.get(id), m)); return true;
+    },
+    cacheAlbumArt: async () => "art.jpg",
+    localFileOf: () => undefined,
+    getTrackMetadata: () => undefined,
+    setTrackReview: (id: string, r: any) => { if (r) reviews.set(id, r); else reviews.delete(id); return true; },
+    storeTrackNames: () => {},
+    ownWords: (t: any) => suggestMetadata(t.title, t.channel),
+    lookupNamesOf: () => [],
+    uploaderTitleOf: () => undefined,
+  };
+});
 
 import { parseMusicSearch, parseMusicNext, parseMusicWatchInfo, bylineInfo } from "./innertube";
 import { watchMetadata, lookupMetadata, lookupYoutubeMusic, __setWatchInfoForTest } from "./metadata";
-import { enrichTrack, splitMusicExtras, videoIdOf } from "./tagging";
+import { splitMusicExtras, videoIdOf } from "./tagging";
 
 const fixture = (name: string) =>
   JSON.parse(readFileSync(join(__dirname, "..", "test-fixtures", "ytm", name + ".json"), "utf-8"));
 
-const ALL_ON = { lastfmApiKey: "", tagYoutubeMusic: true, tagLastfm: true, tagMusicBrainz: true, tagDeezer: true };
+const ALL_ON = { tagYoutubeMusic: true, tagMusicBrainz: true, tagDeezer: true };
 
 describe("YouTube Music track info in results", () => {
   it("gives a Songs row its linked artists, album and square cover", () => {
@@ -68,7 +74,6 @@ describe("YouTube Music track info in results", () => {
     const ugc = fixture("watch-ugc").contents.singleColumnMusicWatchNextResultsRenderer.tabbedRenderer
       .watchNextTabbedResultsRenderer.tabs[0].tabRenderer.content.musicQueueRenderer.content.playlistPanelRenderer
       .contents[0].playlistPanelVideoRenderer.longBylineText.runs;
-    // the uploader is the channel, not an artist
     expect(bylineInfo(ugc)).toEqual({ channelId: expect.stringMatching(/^UC/) });
   });
 
@@ -90,11 +95,11 @@ describe("YouTube Music watch info", () => {
 
   it("reads an official video and its paired audio track", () => {
     const solo = parseMusicWatchInfo(fixture("watch-omv"), "x84m3YyO2oU")!;
-    expect(solo).toMatchObject({ type: "OMV", artist: "Daft Punk" });
+    expect(solo).toMatchObject({ type: "OMV", artist: "Daft Punk", duration: 207 });
     expect(solo.album).toBeUndefined();
     expect(solo.counterpart).toBeUndefined();
     const paired = parseMusicWatchInfo(fixture("watch-paired"), "x84m3YyO2oU")!;
-    expect(paired.counterpart).toMatchObject({ videoId: "JhulBGMA7G4", type: "ATV", album: "Discovery", year: 2001 });
+    expect(paired.counterpart).toMatchObject({ videoId: "JhulBGMA7G4", type: "ATV", album: "Discovery", year: 2001, duration: 227 });
   });
 
   it("is null for a video the queue does not list", () => {
@@ -108,9 +113,9 @@ describe("YouTube Music watch info", () => {
     });
   });
 
-  it("tags an official video from its audio track", () => {
+  it("tags an official video from its audio track, its length too", () => {
     expect(watchMetadata(parseMusicWatchInfo(fixture("watch-paired"), "x84m3YyO2oU"))).toMatchObject({
-      artist: "Daft Punk", cleanTitle: "Harder, Better, Faster, Stronger", album: "Discovery", year: 2001,
+      artist: "Daft Punk", cleanTitle: "Harder, Better, Faster, Stronger", album: "Discovery", year: 2001, duration: 227,
       albumArt: expect.stringMatching(/=w1000-h1000/), source: "ytmusic",
     });
   });
@@ -131,7 +136,6 @@ describe("the lookup chain with YouTube Music", () => {
   };
   beforeEach(() => {
     asked = []; webCalls = []; stored.clear();
-    // MusicBrainz finds the track; nothing else does
     globalThis.fetch = (async (url: any) => {
       const u = String(url);
       webCalls.push(u);
@@ -147,8 +151,8 @@ describe("the lookup chain with YouTube Music", () => {
 
   it("asks YouTube Music first, and stops there on a hit", async () => {
     __setWatchInfoForTest(watch("watch-paired", "x84m3YyO2oU"));
-    const r = await lookupMetadata("Daft Punk", "Harder, Better, Faster, Stronger", undefined, undefined,
-      { ytmusic: true, lastfm: true, musicbrainz: true, deezer: true }, "x84m3YyO2oU");
+    const r = await lookupMetadata("Daft Punk", "Harder, Better, Faster, Stronger", undefined,
+      { ytmusic: true, musicbrainz: true, deezer: true }, "x84m3YyO2oU");
     expect(r).toMatchObject({ source: "ytmusic", album: "Discovery" });
     expect(asked).toEqual(["x84m3YyO2oU"]);
     expect(webCalls).toEqual([]);
@@ -156,23 +160,23 @@ describe("the lookup chain with YouTube Music", () => {
 
   it("goes on to MusicBrainz for an upload", async () => {
     __setWatchInfoForTest(watch("watch-ugc", "bdzAg2CXQxA"));
-    const r = await lookupMetadata("Daft Punk", "Superheroes", undefined, undefined,
-      { ytmusic: true, lastfm: true, musicbrainz: true, deezer: true }, "bdzAg2CXQxA");
+    const r = await lookupMetadata("Daft Punk", "Superheroes", undefined,
+      { ytmusic: true, musicbrainz: true, deezer: true }, "bdzAg2CXQxA");
     expect(asked).toEqual(["bdzAg2CXQxA"]);
     expect(r).toMatchObject({ source: "musicbrainz", album: "Discovery" });
   });
 
   it("never asks YouTube Music when it is off", async () => {
     __setWatchInfoForTest(watch("watch-atv", "uSFXOBaqiR8"));
-    const r = await lookupMetadata("Daft Punk", "Superheroes", undefined, undefined,
-      { ytmusic: false, lastfm: true, musicbrainz: true, deezer: true }, "uSFXOBaqiR8");
+    const r = await lookupMetadata("Daft Punk", "Superheroes", undefined,
+      { ytmusic: false, musicbrainz: true, deezer: true }, "uSFXOBaqiR8");
     expect(asked).toEqual([]);
     expect(r?.source).toBe("musicbrainz");
   });
 
   it("answers from a track it already listed, with no request", async () => {
     __setWatchInfoForTest(watch("watch-ugc", "bdzAg2CXQxA"));
-    parseMusicSearch(fixture("search-songs"));   // lists NOMa56y_Was with its album
+    parseMusicSearch(fixture("search-songs"));
     const r = await lookupYoutubeMusic("NOMa56y_Was");
     expect(r).toMatchObject({ source: "ytmusic", album: "TRON: Legacy", artist: "Daft Punk" });
     expect(asked).toEqual([]);
@@ -199,41 +203,6 @@ describe("tagging a library track", () => {
     const { track, extras } = splitMusicExtras(sent);
     expect(track).toEqual({ id: sent.id, title: "Song", channel: sent.channel, duration: 200, thumbnail: sent.thumbnail });
     expect(extras).toEqual({ album: "The Album", albumId: "MPREb_x", year: 2019, artists: ["Artist A", "Artist B"] });
-  });
-
-  it("uses the album a track arrives with, with no lookup", async () => {
-    const { track, extras } = splitMusicExtras(sent);
-    const ok = await enrichTrack({ ...track, downloaded: false, addedAt: 0 }, "api", ALL_ON, extras);
-    expect(ok).toBe(true);
-    expect(asked).toEqual([]);
-    expect(stored.get(sent.id)).toEqual({
-      artist: "Artist A & Artist B", cleanTitle: "Song", album: "The Album", year: 2019, source: "ytmusic",
-      albumArt: "https://lh3.googleusercontent.com/abc=w1000-h1000-l90-rj", albumArtFile: "art.jpg",
-      confidence: 1, tagInput: expect.stringMatching(/^[0-9a-f]{16}$/),
-    });
-  });
-
-  it("looks the video up when YouTube Music is on and nothing came with it", async () => {
-    await enrichTrack({ id: "Qq1zzzzzzzz", title: "Song", channel: "Chan", duration: 1, thumbnail: "",
-                        downloaded: false, addedAt: 0 }, "api", ALL_ON);
-    expect(asked).toEqual(["Qq1zzzzzzzz"]);
-  });
-
-  it("never overwrites tags edited by hand", async () => {
-    const { track, extras } = splitMusicExtras(sent);
-    const ok = await enrichTrack({ ...track, downloaded: false, addedAt: 0,
-                                   metadata: { artist: "Mine", source: "manual" } }, "api", ALL_ON, extras);
-    expect(ok).toBe(false);
-    expect(stored.size).toBe(0);
-    expect(asked).toEqual([]);
-  });
-
-  it("does not use the carried album when YouTube Music is off", async () => {
-    const { track, extras } = splitMusicExtras(sent);
-    await enrichTrack({ ...track, downloaded: false, addedAt: 0 }, "api",
-                      { ...ALL_ON, tagYoutubeMusic: false, tagMusicBrainz: false, tagDeezer: false }, extras);
-    expect(stored.get(sent.id)?.source).not.toBe("ytmusic");
-    expect(asked).toEqual([]);
   });
 
   it("knows which tracks are YouTube videos", () => {

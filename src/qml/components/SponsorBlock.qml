@@ -1,16 +1,12 @@
 pragma Singleton
 import QtQuick
 import "sponsorblock.js" as SB
-import "likes.js" as L
 
-// SponsorBlock for the playing track: the ranges inside it, skipped as
-// playback runs into them.
 QtObject {
     id: sb
 
     property bool enabled: false
     property var skip: []
-    // set only on a real change: Settings changes with every pick and drag
     function readSettings() {
         const on = Settings.uiGet(SB.ENABLED_KEY, SB.DEFAULT_ON) !== false
         const list = SB.skipList(Settings.uiGet(SB.SKIP_KEY, null))
@@ -18,7 +14,6 @@ QtObject {
         if (list.join() !== skip.join()) skip = list
     }
     property string vid: ""
-    // the ranges inside the track, while on; Player moves the track's start and end past the rest
     readonly property var ranges: enabled ? Player.sponsorRanges : []
     property bool arrived: false
 
@@ -39,7 +34,6 @@ QtObject {
         selfSeek = false
     }
 
-    // ranges that first arrive mid-play skip from where playback is, unless the listener scrubbed
     onRangesChanged: {
         if (arrived || !ranges.length) return
         arrived = true
@@ -50,18 +44,15 @@ QtObject {
     }
 
     function trackMoved() {
-        const id = PlayerState.hasTrack ? L.videoIdOf(PlayerState.currentTrack) : ""
-        if (id === vid) return   // a metadata edit to the same track
+        const id = PlayerState.hasTrack ? String(PlayerState.currentTrack.id || "") : ""
+        if (id === vid) return
         vid = id
         arrived = false
         prev = SB.START
         scrubbed = false
     }
 
-    // Segments asked ahead of a play: a row or card the pointer rests on or presses,
-    // and the first rows of a list as it opens. A play then finds them in the cache.
-    property var warmed: ({})   // id -> when it was asked
-    // upcoming: queue rows asked by themselves, not by the user pointing at them
+    property var warmed: ({})
     function warm(ids, upcoming) {
         if (!enabled || typeof sidecar === "undefined" || !sidecar || !sidecar.ready) return
         const now = Date.now(), out = []
@@ -75,17 +66,15 @@ QtObject {
         if (Object.keys(warmed).length > 500) warmed = ({})
         sidecar.rpc("sponsorblock/warm", { videoIds: out, upcoming: upcoming === true }, () => {})
     }
-    // a pointer passing over a grid asks only where it rests: 120 ms
     property string hoverId: ""
     function hover(id) { hoverId = id || ""; _hover.restart() }
     function press(id) { _hover.stop(); warm([id]) }
     property Timer _hover: Timer { interval: 120; onTriggered: sb.warm([sb.hoverId]) }
-    // the next three in the queue, in order; shuffle's next is the prefetch's
     function warmUpcoming() {
         if (!enabled || PlayerState.shuffle) return
         const ids = []
         for (let i = Queue.currentIndex + 1; i < Math.min(Queue.count, Queue.currentIndex + 4); i++)
-            ids.push(Queue.data(Queue.index(i, 0), Qt.UserRole + 1))   // QueueModel's IdRole
+            ids.push(Queue.data(Queue.index(i, 0), Qt.UserRole + 1))
         warm(ids, true)
     }
     property Connections _queue: Connections {

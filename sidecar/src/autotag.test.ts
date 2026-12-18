@@ -2,27 +2,42 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// The lookup chain against stubbed services: the query each one is sent, what
-// each accepts, the confidence bar, and the batch run's skip.
 vi.mock("./settings", async (orig) => ({
   ...(await orig<typeof import("./settings")>()),
   loadSettings: () => ({ ui: { thumbQuality: "medium" }, cookieSource: "guest", browser: "", cookieProfile: "t" }),
   localePref: () => ({ hl: "en", gl: "US" }),
 }));
 const stored = new Map<string, any>();
+const writes: Array<{ id: string; patch: any; spare: string[] }> = [];
 const reviews = new Map<string, any>();
-vi.mock("./library", () => ({
-  updateTrackMetadata: (id: string, m: any) => { stored.set(id, m); return true; },
+const learnedNames = new Map<string, any>();
+const artistNames = new Map<string, any>();
+const artistLookups = new Map<string, any>();
+vi.mock("./library", async () => {
+  const { patchMetadata, suggestMetadata } = await import("./metadata-heuristic");
+  return {
+  updateTrackMetadata: (id: string, m: any, spare: string[] = []) => {
+    writes.push({ id, patch: m, spare });
+    if (spare.includes(stored.get(id)?.source)) return false;
+    stored.set(id, m === null ? undefined : patchMetadata(stored.get(id), m)); return true;
+  },
   cacheAlbumArt: async () => "art.jpg",
+  ownWords: (t: any) => suggestMetadata(t.title, t.channel),
+  lookupNamesOf: () => [],
+  uploaderTitleOf: () => undefined,
   localFileOf: () => undefined,
   getTrackMetadata: () => undefined,
   setTrackReview: (id: string, r: any) => { if (r) reviews.set(id, r); else reviews.delete(id); return true; },
-}));
+  storeTrackNames: (id: string, learned: any) => { learnedNames.set(id, learned); },
+  storeArtistNames: (owners: Array<[string, any]>) => { for (const [o, n] of owners) artistNames.set(o, n); return 0; },
+  artistCache: { get: (id: string) => artistLookups.get(id), put: (id: string, a: any) => { artistLookups.set(id, a); } },
+  };
+});
 
 import { parseMusicWatchInfo, type SearchResult } from "./innertube";
 import { lookupMetadata, lookupDeezer, lookupMusicBrainz, lookupYoutubeMusic, pickUploadSong,
-         __setWatchInfoForTest, __setSongSearchForTest } from "./metadata";
-import { enrichTrack, tagInputKey, settleReview } from "./tagging";
+         __setWatchInfoForTest, __setSongSearchForTest, __keepAnswersForTest, deezerIsrc } from "./metadata";
+import { settleReview, lookupAll, setTaggedIsrc } from "./tagging";
 
 const fixture = (name: string) =>
   JSON.parse(readFileSync(join(__dirname, "..", "test-fixtures", "ytm", name + ".json"), "utf-8"));
@@ -38,7 +53,7 @@ function serve(...routes: [string, Route][]) {
     return new Response(JSON.stringify({ recordings: [], artists: [], data: [] }), { status: 200 });
   }) as any;
 }
-const OFF = { ytmusic: false, lastfm: false, musicbrainz: false, deezer: false };
+const OFF = { ytmusic: false, musicbrainz: false, deezer: false };
 let logs: string[];
 beforeEach(() => {
   urls = []; logs = []; stored.clear();
@@ -62,6 +77,32 @@ describe("Deezer", () => {
     expect(r!.confidence).toBeGreaterThan(0.9);
   });
 
+  it("answers a search it was asked within the hour with no request: matching's ISRC ask and Look up share it", async () => {
+    __keepAnswersForTest(true);
+    try {
+      serve(["deezer.com/search", () => ({ data: [{ ...dz("Never Gonna Give You Up", "Rick Astley", 213), id: 1, isrc: "GBARL9300135" }] })]);
+      expect(await lookupDeezer("Rick Astley", "Never Gonna Give You Up", 213)).toMatchObject({ isrc: "GBARL9300135" });
+      expect(await deezerIsrc({ title: "Never Gonna Give You Up", artists: ["Rick Astley"], duration: 213 })).toBe("GBARL9300135");
+      expect(await lookupDeezer("Rick Astley", "Never Gonna Give You Up", 213)).toMatchObject({ source: "deezer" });
+      expect(urls.filter((u) => u.includes("deezer.com/search"))).toHaveLength(1);
+    } finally { __keepAnswersForTest(false); }
+  });
+
+  it("a Look up's Deezer ISRC goes to the song, so matching has none to ask Deezer for", async () => {
+    serve(["deezer.com/search", () => ({ data: [{ ...dz("Smells Like Teen Spirit", "Nirvana", 301, "Nevermind"), id: 1, isrc: "USGF19942501" }] })]);
+    const got: string[] = [];
+    setTaggedIsrc((t, isrc) => got.push(`${t.id} ${isrc}`));
+    try {
+      const track = { id: "Q6SHkQMFVlc", title: "Nirvana - Smells Like Teen Spirit", channel: "Nirvana", duration: 301, thumbnail: "",
+                      downloaded: false, addedAt: 0 };
+      const r = await lookupAll(track, { tagYoutubeMusic: false, tagMusicBrainz: false, tagDeezer: true, ui: { tagAcoustid: false } },
+                                { log: () => {}, recordings: async () => {} });
+      expect(r.hits.at(-1)).toMatchObject({ source: "deezer", album: "Nevermind" });
+      expect(r.hits.at(-1)!.isrc).toBeUndefined();
+    } finally { setTaggedIsrc(undefined); }
+    expect(got).toEqual(["Q6SHkQMFVlc USGF19942501"]);
+  });
+
   it("skips results by another artist, rendition or length for the one that matches", async () => {
     serve(["deezer.com/search", () => ({ data: [
       dz("Smells Like Teen Spirit (Slowed + Reverb)", "Alien Cake Music", 340),
@@ -80,7 +121,6 @@ const release = (title: string, type: string, date: string, over: any = {}) =>
 describe("MusicBrainz", () => {
   it("asks for the cleaned title and reads every recording for the official album", async () => {
     serve(["musicbrainz.org/ws/2/recording", () => ({ recordings: [
-      // the first recording is the DJ-mix edit; the album is on the third
       rec({ length: 91000, disambiguation: "part of “Ten Years of Pop” DJ-mix",
             releases: [release("Ten Years of Pop", "Album", "1990", { "release-group": { "primary-type": "Album", "secondary-types": ["DJ-mix"] } })] }),
       rec({ releases: [release("Hits of 87", "Album", "1987-12", { "release-group": { "primary-type": "Album", "secondary-types": ["Compilation"] } }),
@@ -92,6 +132,18 @@ describe("MusicBrainz", () => {
     expect(urls[0]).toContain("limit=25");
     expect(r).toMatchObject({ album: "Whenever You Need Somebody", year: 1987, source: "musicbrainz",
                               albumArt: "https://coverartarchive.org/release-group/rg-Whenever You Need Somebody/front-500" });
+  });
+
+  it("one hit gives the tags, the recording's MBID and ISRCs as keys, and its names, from one request", async () => {
+    const MB = "8f3471b5-7e6a-48da-86a9-c1c07a0f47ae";
+    serve(["musicbrainz.org/ws/2/recording", () => ({ recordings: [
+      rec({ id: MB, isrcs: ["GBARL9300135", "bad"], aliases: [{ name: "Never Gonna", primary: true, locale: "en" }],
+            releases: [release("Whenever You Need Somebody", "Album", "1987-11-16")] })] })]);
+    const r = await lookupMusicBrainz("Rick Astley", "Never Gonna Give You Up", 214);
+    expect(urls).toHaveLength(1);
+    expect(r).toMatchObject({ album: "Whenever You Need Somebody", source: "musicbrainz",
+                              keys: [{ kind: "mbid", value: MB }, { kind: "isrc", value: "GBARL9300135" }] });
+    expect(r?.learned).toBeDefined();
   });
 
   it("takes the single when the recording is on no studio album", async () => {
@@ -119,9 +171,8 @@ describe("MusicBrainz", () => {
 
 describe("the confidence bar", () => {
   it("leaves a track as it is under the bar, and logs the score", async () => {
-    // the right title and length, by somebody else: 0.65
     serve(["deezer.com/search", () => ({ data: [dz("Smells Like Teen Spirit", "Alien Cake Music", 301)] })]);
-    const r = await lookupMetadata("Nirvana", "Smells Like Teen Spirit", undefined, undefined,
+    const r = await lookupMetadata("Nirvana", "Smells Like Teen Spirit", undefined,
       { ...OFF, deezer: true }, undefined, { title: "Nirvana - Smells Like Teen Spirit", channel: "x", duration: 301 });
     expect(r).toBeNull();
     expect(logs.some((l) => /score 0\.65 < 0\.7, held for review/.test(l))).toBe(true);
@@ -146,7 +197,6 @@ describe("YouTube Music song search", () => {
     __setSongSearchForTest(async (q) => { searched.push(q); return [song({})]; });
     const r = await lookupYoutubeMusic("x84m3YyO2oU", omvFacts);
     expect(searched).toEqual(["Daft Punk Harder, Better, Faster, Stronger"]);
-    // the song's own /next comes after; it is not listed here, so the search row's album stands
     expect(asked).toEqual(["x84m3YyO2oU", "JhulBGMA7G4"]);
     expect(r).toMatchObject({ source: "ytmusic", album: "Discovery", artist: "Daft Punk", albumArt: expect.stringMatching(/=w1000-h1000/) });
     expect(r!.confidence).toBeGreaterThanOrEqual(0.7);
@@ -155,7 +205,7 @@ describe("YouTube Music song search", () => {
   it("refuses a song by another artist, a remix, or a song with no album", { timeout: 20000 }, async () => {
     for (const s of [song({ channel: "Some Cover Band" }), song({ title: "Harder, Better, Faster, Stronger (Remix)" }), song({ album: undefined })]) {
       __setSongSearchForTest(async () => [s]);
-      expect(await lookupMetadata("Daft Punk", "Harder, Better, Faster, Stronger", undefined, undefined,
+      expect(await lookupMetadata("Daft Punk", "Harder, Better, Faster, Stronger", undefined,
                                   { ...OFF, ytmusic: true }, "x84m3YyO2oU", omvFacts)).toBeNull();
     }
   });
@@ -175,6 +225,14 @@ describe("YouTube Music song search", () => {
     expect(pickUploadSong([{ ...s, title: "Superheroes (Live)" }], facts)).toBeNull();
   });
 
+  it("matches a music video by a song up to 60 s shorter, never a longer one", () => {
+    const facts = { title: "YOASOBI「夜に駆ける」 Official Music Video", channel: "Ayase / YOASOBI", duration: 275 };
+    const s = song({ id: "s1", title: "夜に駆ける", channel: "YOASOBI", duration: 261 });
+    expect(pickUploadSong([s], facts)?.song.id).toBe("s1");
+    expect(pickUploadSong([{ ...s, duration: 293 }], facts)).toBeNull();
+    expect(pickUploadSong([s], { ...facts, title: "YOASOBI「夜に駆ける」" })).toBeNull();
+  });
+
   it("searches an upload's de-junked title", async () => {
     __setSongSearchForTest(async (q) => { searched.push(q); return []; });
     await lookupYoutubeMusic("bdzAg2CXQxA", { title: "Daft Punk - Superheroes (DJ Revan extended mix)", channel: "DJRevan", duration: 400 });
@@ -188,71 +246,18 @@ describe("YouTube Music song search", () => {
   });
 });
 
-describe("Auto-tag library", () => {
-  const ON = { lastfmApiKey: "", tagYoutubeMusic: false, tagLastfm: false, tagMusicBrainz: false, tagDeezer: true };
-  const track = { id: "Q6SHkQMFVlc", title: "Nirvana - Smells Like Teen Spirit", channel: "My Music Harbourage",
-                  duration: 301, thumbnail: "", downloaded: false, addedAt: 0 };
-  beforeEach(() => serve(["deezer.com/search", () => ({ data: [dz("Smells Like Teen Spirit", "Nirvana", 301, "Nevermind")] })]));
-
-  it("stores what produced a tag, and a re-run with the same inputs asks nothing", async () => {
-    expect(await enrichTrack(track, "api", ON)).toBe(true);
-    const tagged = stored.get(track.id);
-    expect(tagged).toMatchObject({ album: "Nevermind", source: "deezer", tagInput: tagInputKey(track, "api", ON) });
-    const asked = urls.length;
-    expect(await enrichTrack({ ...track, metadata: tagged }, "api", ON)).toBe(false);
-    expect(urls.length).toBe(asked);
-  });
-
-  it("asks again when the inputs change", async () => {
-    await enrichTrack(track, "api", ON);
-    const tagged = stored.get(track.id);
-    const asked = urls.length;
-    expect(await enrichTrack({ ...track, title: "Nirvana - Smells Like Teen Spirit (Official)", metadata: tagged }, "api", ON)).toBe(true);
-    expect(urls.length).toBeGreaterThan(asked);
-    expect(tagInputKey(track, "api", { ...ON, tagMusicBrainz: true })).not.toBe(tagInputKey(track, "api", ON));
-  });
-
-  it("skips a track whose lookup found nothing, once the heuristic is stored", async () => {
-    serve();
-    expect(await enrichTrack(track, "api", ON)).toBe(true);
-    const tagged = stored.get(track.id);
-    expect(tagged).toMatchObject({ source: "heuristic", artist: "Nirvana", tagInput: expect.any(String) });
-    const asked = urls.length;
-    expect(await enrichTrack({ ...track, metadata: tagged }, "api", ON)).toBe(false);
-    expect(urls.length).toBe(asked);
-  });
-});
-
-describe("Auto-tag library after a failed request", () => {
-  const ON = { lastfmApiKey: "", tagYoutubeMusic: false, tagLastfm: false, tagMusicBrainz: true, tagDeezer: true };
-  const track = { id: "Q6SHkQMFVlc", title: "Nirvana - Smells Like Teen Spirit", channel: "My Music Harbourage",
-                  duration: 301, thumbnail: "", downloaded: false, addedAt: 0 };
-
-  it("asks again next run when a service refused", { timeout: 20000 }, async () => {
-    globalThis.fetch = (async (input: any) => {
-      urls.push(String(input));
-      return String(input).includes("musicbrainz")
-        ? new Response("busy", { status: 503 })
-        : new Response(JSON.stringify({ data: [] }), { status: 200 });
-    }) as any;
-    expect(await enrichTrack(track, "api", ON)).toBe(true);
-    expect(stored.get(track.id)).toMatchObject({ source: "heuristic" });
-    expect(stored.get(track.id).tagInput).toBeUndefined();
-  });
-});
-
 describe("albums for lyric videos and live clips", () => {
   const ON = { ...OFF, deezer: true };
   it("gives a lyric video the studio album", async () => {
     serve(["deezer.com/search", () => ({ data: [dz("Bohemian Rhapsody", "Queen", 355, "A Night at the Opera")] })]);
-    const r = await lookupMetadata("Queen", "Bohemian Rhapsody", undefined, undefined, ON, undefined,
+    const r = await lookupMetadata("Queen", "Bohemian Rhapsody", undefined, ON, undefined,
       { title: "Queen - Bohemian Rhapsody (Lyrics)", channel: "7clouds Rock", duration: 356 });
     expect(r).toMatchObject({ album: "A Night at the Opera" });
   });
 
   it("gives a live clip the song and no album", async () => {
     serve(["deezer.com/search", () => ({ data: [dz("In the End (Live In Texas)", "Linkin Park", 234, "Meteora 20th Anniversary Edition")] })]);
-    const r = await lookupMetadata("Linkin Park", "In the End (Live In Texas)", undefined, undefined, ON, undefined,
+    const r = await lookupMetadata("Linkin Park", "In the End (Live In Texas)", undefined, ON, undefined,
       { title: "Linkin Park - In the End (Live In Texas)", channel: "Linkin Park", duration: 234 });
     expect(r).toMatchObject({ artist: "Linkin Park", source: "deezer" });
     expect(r!.album).toBeUndefined();
@@ -261,68 +266,29 @@ describe("albums for lyric videos and live clips", () => {
 });
 
 describe("the review list", () => {
-  const ON = { lastfmApiKey: "", tagYoutubeMusic: false, tagLastfm: false, tagMusicBrainz: false, tagDeezer: true };
+  const ON = { tagYoutubeMusic: false, tagMusicBrainz: false, tagDeezer: true };
   const track = { id: "Q6SHkQMFVlc", title: "Nirvana - Smells Like Teen Spirit", channel: "My Music Harbourage",
                   duration: 301, thumbnail: "", downloaded: false, addedAt: 0 };
-  beforeEach(() => {
-    reviews.clear();
-    serve(["deezer.com/search", () => ({ data: [dz("Smells Like Teen Spirit", "Alien Cake Music", 301, "Teen Spirit Covers")] })]);
-  });
-
-  it("holds an answer under the bar for review and keeps the heuristic meanwhile", async () => {
-    await enrichTrack(track, "api", ON);
-    expect(stored.get(track.id)).toMatchObject({ source: "heuristic", artist: "Nirvana" });
-    expect(reviews.get(track.id)).toMatchObject({ artist: "Alien Cake Music", album: "Teen Spirit Covers", confidence: 0.65 });
-  });
+  beforeEach(() => { reviews.clear(); serve(); });
 
   it("applies an accepted answer and drops a rejected one", async () => {
-    await enrichTrack(track, "api", ON);
-    const metadata = stored.get(track.id);
-    const held = { result: reviews.get(track.id), at: 1 };
+    const metadata = { artist: "Nirvana", cleanTitle: "Smells Like Teen Spirit", source: "heuristic" as const, tagInput: "k" };
+    stored.set(track.id, metadata);
+    const held = { result: { artist: "Alien Cake Music", cleanTitle: "Smells Like Teen Spirit", album: "Teen Spirit Covers",
+                             source: "deezer" as const, confidence: 0.65 }, at: 1 };
+    reviews.set(track.id, held.result);
     expect(await settleReview({ ...track, metadata, review: held }, false, ON)).toBe(true);
     expect(reviews.has(track.id)).toBe(false);
     expect(stored.get(track.id)).toMatchObject({ source: "heuristic" });
     expect(await settleReview({ ...track, metadata, review: held }, true, ON)).toBe(true);
-    expect(stored.get(track.id)).toMatchObject({ artist: "Alien Cake Music", album: "Teen Spirit Covers",
-                                                 tagInput: metadata.tagInput });
-  });
-
-  it("clears the list entry once a lookup is sure", async () => {
-    reviews.set(track.id, { artist: "x" });
-    serve(["deezer.com/search", () => ({ data: [dz("Smells Like Teen Spirit", "Nirvana", 301, "Nevermind")] })]);
-    await enrichTrack(track, "api", ON);
-    expect(reviews.has(track.id)).toBe(false);
-  });
-});
-
-describe("an imported file's own tags", () => {
-  it("are left alone by auto-tag, as hand edits are", async () => {
-    const t = { id: "local-x", title: "song", channel: "Local file", duration: 100, thumbnail: "", downloaded: true, addedAt: 0,
-                metadata: { artist: "Band", cleanTitle: "Song", source: "file" as const } };
-    expect(await enrichTrack(t, "api", { lastfmApiKey: "", tagYoutubeMusic: true, tagLastfm: false, tagMusicBrainz: true, tagDeezer: true })).toBe(false);
-    expect(urls).toEqual([]);
-  });
-});
-
-describe("a track the heuristic cannot read", () => {
-  it("keeps its tags and is skipped next run", async () => {
-    serve();
-    const ON = { lastfmApiKey: "", tagYoutubeMusic: false, tagLastfm: false, tagMusicBrainz: false, tagDeezer: true };
-    const t = { id: "BgPBgTEvi08", title: "ニャニャニャチュニャ (feat. Kotoha)", channel: "TAK", duration: 157, thumbnail: "",
-                downloaded: false, addedAt: 0, metadata: { artist: "TAK", album: "Old", source: "deezer" as const } };
-    expect(await enrichTrack(t, "api", ON)).toBe(false);
-    const kept = stored.get(t.id);
-    expect(kept).toMatchObject({ artist: "TAK", album: "Old", source: "deezer", tagInput: tagInputKey(t, "api", ON) });
-    const asked = urls.length;
-    expect(await enrichTrack({ ...t, metadata: kept }, "api", ON)).toBe(false);
-    expect(urls.length).toBe(asked);
+    expect(stored.get(track.id)).toMatchObject({ artist: "Alien Cake Music", album: "Teen Spirit Covers", tagInput: "k" });
   });
 });
 
 describe("a live album's track", () => {
   it("keeps its album", async () => {
     serve(["deezer.com/search", () => ({ data: [dz("The Man Who Sold The World (Live)", "Nirvana", 261, "MTV Unplugged In New York")] })]);
-    const r = await lookupMetadata("Nirvana", "The Man Who Sold The World (Live)", undefined, undefined, { ...OFF, deezer: true }, undefined,
+    const r = await lookupMetadata("Nirvana", "The Man Who Sold The World (Live)", undefined, { ...OFF, deezer: true }, undefined,
       { title: "Nirvana - The Man Who Sold The World (MTV Unplugged)", channel: "Nirvana", duration: 262 });
     expect(r?.album).toBe("MTV Unplugged In New York");
   });

@@ -22,8 +22,6 @@ Item {
             }
         }
         function test_old_codes_data() {
-            // Saved before the extra controls existed, with nondefault old
-            // values. Reordering a table silently reinterprets these bytes.
             return [
                 { tag: "toon", kind: "toon", code: "#789ac4s1ca620000k5493e1b0066",
                   expected: { ink: 1.15, relief: 0.55, edge: 3, edgeAuto: 0, edgeScale: 175 } },

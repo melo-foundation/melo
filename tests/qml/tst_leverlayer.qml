@@ -2,8 +2,6 @@ import QtQuick
 import QtTest
 import "../../src/qml"
 
-// A lever step on a tint's layers (Theme.leverLive, from ThemeBackend.tintLevers): the layers
-// that draw them take the step's numbers, their place's colours kept; hidden fills wait.
 TestCase {
     name: "LeverLayer"
 

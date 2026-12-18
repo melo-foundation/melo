@@ -2,9 +2,6 @@ import QtQuick
 import QtTest
 import "../../src/qml/components"
 
-// A compact row's line, shared by Home and the channel page: the meta starts
-// right after the title, its bar right after the title's bar.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_compactpair.qml
 Item {
     width: 900; height: 200
     Repeater {

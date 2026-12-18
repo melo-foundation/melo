@@ -10,6 +10,11 @@
 #include <QStandardPaths>
 #include <cstdio>
 #include "../core/LogClock.h"
+#ifdef Q_OS_LINUX
+#include <csignal>
+#include <sys/prctl.h>
+#include <unistd.h>
+#endif
 
 
 SidecarProcess::SidecarProcess(QObject* parent) : QObject(parent) {
@@ -21,19 +26,18 @@ SidecarProcess::SidecarProcess(QObject* parent) : QObject(parent) {
     });
     connect(&proc_, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
             this, &SidecarProcess::onFinished);
+#ifdef Q_OS_LINUX
+    const pid_t melo = ::getpid();
+    proc_.setChildProcessModifier([melo] {
+        ::prctl(PR_SET_PDEATHSIG, SIGTERM);
+        if (::getppid() != melo) ::_exit(1);
+    });
+#endif
 }
 
 SidecarProcess::~SidecarProcess() {
-    // Without this, ~QProcess kills a live child mid-destruction and the
-    // finished() it emits runs onFinished's crash-restart against
-    // already-destroyed sibling members: exit heap corruption (intermittent
-    // SIGABRT in whatever frees next: QFontCache, thread pools, ...).
     disconnect(&proc_, nullptr, this, nullptr);
     if (proc_.state() != QProcess::NotRunning) {
-        // Closing stdin is the shutdown the sidecar honours; SIGKILL skips its exit
-        // handler and strands its plugin-host children under init (hosts have no stdin
-        // close handler, and Discord's socket keeps its loop alive). Kill only after the
-        // timeout.
         proc_.closeWriteChannel();
         if (!proc_.waitForFinished(3000)) {
             std::fprintf(stderr, "[melo] sidecar did not exit on stdin close; killing\n");
@@ -47,19 +51,14 @@ QString SidecarProcess::resolveNode() {
     const QByteArray env = qgetenv("MELO_NODE");
     if (!env.isEmpty()) return QString::fromLocal8Bit(env);
 #ifdef Q_OS_WIN
-    // packaged: node.exe in app\ beside melo.dll (scripts/deploy-win.ps1)
     const QString bundled = meloAppDir() + "/node.exe";
     if (QFileInfo::exists(bundled) && nodeVersionSupported(nodeVersion(bundled))) return bundled;
     const QString sys = QStandardPaths::findExecutable("node");
     if (!sys.isEmpty() && nodeVersionSupported(nodeVersion(sys))) return sys;
     return {};
 #else
-    // deb/rpm: node shipped beside melo
     const QString dir = meloAppDir();
     if (QFileInfo::exists(dir + "/node")) return dir + "/node";
-    // lite AppImage and Arch: system node when it's new enough, else the
-    // runtime NodeBootstrap downloaded, if it is still the pinned version.
-    // A stale download is removed so the next start fetches the pinned one.
     const QString sys = QStandardPaths::findExecutable("node");
     if (!sys.isEmpty()) {
         const QString v = nodeVersion(sys);
@@ -78,7 +77,6 @@ QString SidecarProcess::resolveNode() {
 
 QString SidecarProcess::nodeVersion(const QString& node) {
 #ifdef Q_OS_WIN
-    // Defender scans a freshly unpacked node.exe on its first run
     constexpr int kVersionWaitMs = 10000;
 #else
     constexpr int kVersionWaitMs = 3000;
@@ -86,7 +84,7 @@ QString SidecarProcess::nodeVersion(const QString& node) {
     QProcess p;
     p.start(node, {"--version"});
     if (!p.waitForFinished(kVersionWaitMs)) { p.kill(); return {}; }
-    return QString::fromLatin1(p.readAllStandardOutput()).trimmed();   // "v22.19.0"
+    return QString::fromLatin1(p.readAllStandardOutput()).trimmed();
 }
 
 bool SidecarProcess::nodeVersionSupported(const QString& v) {
@@ -94,9 +92,6 @@ bool SidecarProcess::nodeVersionSupported(const QString& v) {
     const int major = v.mid(1).section(u'.', 0, 0).toInt();
     const int minor = v.mid(1).section(u'.', 1, 1).toInt();
     const int patch = v.mid(1).section(u'.', 2, 2).toInt();
-    // 22.22.2 is jsdom 30's floor (its engines field: ^22.22.2 || ^24.15.0 ||
-    // >=26). It also covers module.registerHooks (22.15), which withholds
-    // net/tls/dgram/http from a plugin without rawNetwork.
     if (major == 22) return minor > 22 || (minor == 22 && patch >= 2);
     if (major == 24) return minor >= 15;
     return major >= 26;
@@ -106,7 +101,6 @@ QString SidecarProcess::resolveBundle() {
     const QByteArray env = qgetenv("MELO_SIDECAR");
     if (!env.isEmpty()) return QString::fromLocal8Bit(env);
 #ifdef Q_OS_WIN
-    // packaged: app\sidecar\ (scripts/deploy-win.ps1)
     const QString beside = meloAppDir() + "/sidecar/melo-sidecar.mjs";
     if (QFileInfo::exists(beside)) return beside;
 #endif
@@ -126,7 +120,7 @@ void SidecarProcess::start() {
 #ifdef Q_OS_WIN
         emit permanentlyFailed("No usable Node.js >= 22.22.2 found (set MELO_NODE)");
 #else
-        emit nodeMissing();   // main.cpp starts a NodeBootstrap download, then retries start()
+        emit nodeMissing();
 #endif
         return;
     }
@@ -134,7 +128,6 @@ void SidecarProcess::start() {
                  nodeVersion(node).toUtf8().constData());
     if (bundle.isEmpty() || !QFileInfo::exists(bundle)) {
 #ifdef Q_OS_WIN
-        // a packaged melo has no source tree for the pnpm hint to mean anything
         bool devTree = !qEnvironmentVariableIsEmpty("MELO_SIDECAR");
 #ifdef MELO_DEV_SIDECAR
         devTree = devTree || QFileInfo::exists(
@@ -152,14 +145,11 @@ void SidecarProcess::start() {
         return;
     }
     framer_.clear();
-    // Node keeps glibc's freed blocks and a 16 MB young generation: a 128 KB mmap
-    // threshold, a 4 MB semi-space and V8's optimize-for-size hold the sidecar
-    // ~30 MB lower at rest
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     if (!env.contains(QStringLiteral("GLIBC_TUNABLES")))
         env.insert(QStringLiteral("GLIBC_TUNABLES"), QStringLiteral("glibc.malloc.mmap_threshold=131072"));
+    if (envHook) envHook(env);
     proc_.setProcessEnvironment(env);
-    // node:sqlite (the library) is experimental on Node 22 and says so on every start
     proc_.start(node, {QStringLiteral("--max-semi-space-size=4"), QStringLiteral("--optimize-for-size"),
                        QStringLiteral("--disable-warning=ExperimentalWarning"), bundle});
     if (!proc_.waitForStarted(5000)) { emit permanentlyFailed("sidecar failed to start"); return; }
@@ -187,9 +177,6 @@ void SidecarProcess::onReadyRead() {
 
 void SidecarProcess::onFinished(int code, QProcess::ExitStatus status) {
     std::fprintf(stderr, "[sidecar] exited code=%d status=%d\n", code, int(status));
-    // BEFORE the restart, because a restarted sidecar has not registered its
-    // handlers yet. Without this, ready stays true across a crash and QML
-    // issues calls the new process can only answer with `unknown method`.
     emit exited();
     if (!restartWindow_.isValid() || restartWindow_.elapsed() > 60000) {
         restartWindow_.restart();

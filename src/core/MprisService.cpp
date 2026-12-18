@@ -1,4 +1,6 @@
 #include "MprisService.h"
+#include "Edition.h"
+#include "../media/PictureSigner.h"
 #include "SingleInstance.h"
 
 #include <QCoreApplication>
@@ -11,26 +13,23 @@
 #include "PlaybackCoordinator.h"
 #include "PlayerState.h"
 
-MprisService::MprisService(PlaybackCoordinator* player, PlayerState* state, QObject* parent)
-    : QObject(parent), player_(player), state_(state) {
+MprisService::MprisService(PlaybackCoordinator* player, PlayerState* state, const PictureSigner* signer,
+                           QObject* parent)
+    : QObject(parent), player_(player), state_(state), signer_(signer) {
     new MprisRootAdaptor(this);
     auto* pa = new MprisPlayerAdaptor(this);
 
     auto bus = QDBusConnection::sessionBus();
-    if (!bus.registerService(QStringLiteral("org.mpris.MediaPlayer2.melo")))
-        bus.registerService(QStringLiteral("org.mpris.MediaPlayer2.melo.instance%1")
-                                .arg(QCoreApplication::applicationPid()));
+    const QString name = QStringLiteral("org.mpris.MediaPlayer2.") + meloBusName();
+    if (!bus.registerService(name))
+        bus.registerService(name + QStringLiteral(".instance%1").arg(QCoreApplication::applicationPid()));
     bus.registerObject(QStringLiteral("/org/mpris/MediaPlayer2"), this,
                        QDBusConnection::ExportAdaptors);
 
-    // melo's own scrub, told to every remote. MPRIS requires Seeked for a
-    // position change the client did not request; without it a controller's
-    // slider stays where the last tick left it until the track changes.
     connect(player_, &PlaybackCoordinator::seeked, this, [pa](double seconds) {
         emit pa->Seeked(qlonglong(qMax(0.0, seconds) * 1000000.0));
     });
 
-    // adaptors don't auto-emit PropertiesChanged — push on state changes
     connect(state_, &PlayerState::trackChanged, this, [this] {
         propertiesChanged(QStringLiteral("org.mpris.MediaPlayer2.Player"),
                           {{QStringLiteral("Metadata"), metadata()}});
@@ -38,6 +37,12 @@ MprisService::MprisService(PlaybackCoordinator* player, PlayerState* state, QObj
     connect(state_, &PlayerState::durationChanged, this, [this] {
         propertiesChanged(QStringLiteral("org.mpris.MediaPlayer2.Player"),
                           {{QStringLiteral("Metadata"), metadata()}});
+    });
+    connect(state_, &PlayerState::liveChanged, this, [this, pa] {
+        const bool can = pa->canSeek();
+        if (can == canSeek_) return;
+        canSeek_ = can;
+        propertiesChanged(QStringLiteral("org.mpris.MediaPlayer2.Player"), {{QStringLiteral("CanSeek"), can}});
     });
     auto pushStatus = [this, pa] {
         propertiesChanged(QStringLiteral("org.mpris.MediaPlayer2.Player"),
@@ -58,8 +63,6 @@ MprisService::MprisService(PlaybackCoordinator* player, PlayerState* state, QObj
     });
 }
 
-// Shuffle and repeat over MPRIS. Plasma's media widget and KDE Connect write
-// these into the same PlayerState the skin and melo's own UI read.
 bool MprisPlayerAdaptor::shuffle() const { return s_->state()->shuffle(); }
 void MprisPlayerAdaptor::setShuffle(bool on) { s_->state()->setShuffle(on); }
 
@@ -71,9 +74,6 @@ QString MprisPlayerAdaptor::loopStatus() const {
     }
 }
 
-// An unknown LoopStatus is dropped, not coerced: the spec enumerates exactly
-// three values, and mapping anything else onto one of them would silently
-// change the user's mode on a malformed write.
 void MprisPlayerAdaptor::setLoopStatus(const QString& s) {
     if (s == QLatin1String("None")) s_->state()->setRepeat(PlayerState::RepeatOff);
     else if (s == QLatin1String("Track")) s_->state()->setRepeat(PlayerState::RepeatOne);
@@ -90,14 +90,19 @@ QVariantMap MprisService::metadata() const {
         QVariant::fromValue(QDBusObjectPath(QStringLiteral("/org/melo/track/") + safe));
     if (state_->duration() > 0)
         m[QStringLiteral("mpris:length")] = qlonglong(state_->duration() * 1000000.0);
-    if (!t.thumbnail.isEmpty()) {
-        // library thumbnails are local paths — DBus consumers need file:// URLs
-        const QString art = t.thumbnail.startsWith('/')
-            ? QUrl::fromLocalFile(t.thumbnail).toString() : t.thumbnail;
-        m[QStringLiteral("mpris:artUrl")] = art;
+    const QString art = signer_ ? signer_->shareable(t.thumbnail)
+                      : t.thumbnail.startsWith('/') ? QUrl::fromLocalFile(t.thumbnail).toString() : t.thumbnail;
+    if (!art.isEmpty()) m[QStringLiteral("mpris:artUrl")] = art;
+    const QString song = state_->live() ? state_->streamTitle() : QString();
+    const qsizetype dash = song.indexOf(QLatin1String(" - "));
+    if (!song.isEmpty()) {
+        m[QStringLiteral("xesam:title")] = dash > 0 ? song.mid(dash + 3) : song;
+        m[QStringLiteral("xesam:artist")] = QStringList{dash > 0 ? song.left(dash) : t.titleShown()};
+        m[QStringLiteral("xesam:album")] = t.titleShown();
+        return m;
     }
-    m[QStringLiteral("xesam:title")] = t.title;
-    m[QStringLiteral("xesam:artist")] = QStringList{t.channel};
+    m[QStringLiteral("xesam:title")] = t.titleShown();
+    m[QStringLiteral("xesam:artist")] = QStringList{t.artistShown()};
     return m;
 }
 
@@ -110,18 +115,13 @@ void MprisService::propertiesChanged(const QString& iface, const QVariantMap& pr
     QDBusConnection::sessionBus().send(msg);
 }
 
-// ---------------- root ----------------
-
 void MprisRootAdaptor::Raise() {
     meloRaiseWindow(s_->window());
 }
 
 void MprisRootAdaptor::Quit() { QCoreApplication::quit(); }
 
-// ---------------- player ----------------
-
 QString MprisPlayerAdaptor::playbackStatus() const {
-    // Stop() is pause and rewind, so a loaded track that is not playing is Paused
     if (!s_->state()->hasTrack()) return QStringLiteral("Stopped");
     return s_->state()->isPlaying() ? QStringLiteral("Playing") : QStringLiteral("Paused");
 }
@@ -149,6 +149,10 @@ void MprisPlayerAdaptor::Stop() { s_->player()->stop(); }
 
 void MprisPlayerAdaptor::Play() {
     if (!s_->state()->isPlaying()) s_->player()->togglePlay();
+}
+
+bool MprisPlayerAdaptor::canSeek() const {
+    return !s_->state()->live() || s_->state()->liveWindow() > 0;
 }
 
 void MprisPlayerAdaptor::Seek(qlonglong offsetUs) {

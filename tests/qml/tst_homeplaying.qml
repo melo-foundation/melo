@@ -3,10 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/views"
 
-// Home marks the playing track as Library and playlists do: a feed row or card,
-// a song row and a podcast episode row for the playing id are selected, others
-// are not, and the mark moves with the track. Collections are never marked.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_homeplaying.qml
 Item {
     id: root
     width: 900; height: 600

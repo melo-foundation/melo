@@ -2,10 +2,6 @@ import QtQuick
 import ".."
 import "../.."
 
-// A tint's own shift, added to every place that follows it: lightness,
-// chroma ×, and hue, turned by degrees (Shift) or one hue for all (Set). With
-// `all`, the theme's All colours shift over every colour, shown live while a
-// slider is dragged.
 Column {
     id: tsr
     property var tint: ({})
@@ -19,9 +15,7 @@ Column {
     width: parent ? parent.width : 300
     property real controlWidth: Theme.sp(170)
     property var menu: null
-    // the settings row's face: its margins from each row's edge, null for none
     property var card: null
-    // in a tint's picker: the shift goes to the picker's edit, written on its OK
     property var write: null
     function put(l, c, h, mode) {
         look.stop()
@@ -35,15 +29,11 @@ Column {
         if (tsr.all) ThemeBackend.setAllShift(l, c, h, m)
         else ThemeBackend.setTintShift(String(tsr.tint.id), l, c, h, m)
     }
-    // Set starts at the tint's own hue as drawn, so nothing jumps; Shift starts at no turn
     function setMode(m) {
         if (m === tsr.mode) return
         const h = m === "set" && !tsr.all && tsr.tint && tsr.tint.id ? Math.round(ThemeBackend.tintHue(String(tsr.tint.id))) : 0
         tsr.put(tsr.l, tsr.c, h, m)
     }
-    // a drag shows its steps, each after as long free as the last one took
-    // (a whole-palette write is 75-350 ms of bindings), so the knob keeps
-    // moving between them; the release writes
     property var pending: null
     property real lastCost: 0
     function preview(l, c, h) {
@@ -106,7 +96,6 @@ Column {
             }
             Item {
                 width: parent.width - modeSel.width - parent.spacing; height: parent.height
-                // Set: the hues, a strip under the track
                 Rectangle {
                     visible: tsr.mode === "set"
                     anchors.verticalCenter: parent.verticalCenter

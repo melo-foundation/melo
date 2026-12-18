@@ -1,0 +1,19 @@
+{
+  "id": "subsonic-definition",
+  "name": "Subsonic",
+  "version": "0.1.0",
+  "apiVersion": 3,
+  "minMelo": "0.6.0-preview",
+  "description": "A Subsonic server, by definition",
+  "sources": { "kind": "server", "multiInstance": true },
+  "capabilities": ["source"],
+  "source": { "download": true, "roles": ["catalogue", "stream", "matcher"] },
+  "entry": { "definition": "source.json" },
+  "settings": [
+    { "key": "server", "type": "text", "label": "Server", "placeholder": "http://192.168.1.10:4533", "connect": true, "required": true },
+    { "key": "user", "type": "text", "label": "User", "connect": true, "required": { "unless": "apiKey" } },
+    { "key": "password", "type": "secret", "label": "Password", "connect": true },
+    { "key": "apiKey", "type": "secret", "label": "API key", "connect": true }
+  ],
+  "permissions": { "server": "server" }
+}

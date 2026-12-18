@@ -3,9 +3,6 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { loadQmlJsFrom, repoRoot } from "./harness";
 
-// The Appearance page's slot rows, read out of the file the shell ships. A slot
-// is a place in melo a plugin has offered to draw; its row shows the name, what
-// draws it now, and the alternatives.
 const components = join(repoRoot, "src", "qml", "components");
 const { globals } = loadQmlJsFrom(components, "slots.js");
 const Slots = globals as {
@@ -32,9 +29,6 @@ describe("slot rows", () => {
     expect(r[0].options[1].label).toBe("Winamp");
   });
 
-  // A disabled plugin keeps its slot (SlotMap.h). The row has to be able to say
-  // so, or the select holds a value absent from its own options and reads empty
-  // — the user sees "melo" while melo is not what is bound.
   it("keeps a bind whose plugin is no longer offering, and marks it", () => {
     const r = Slots.rows([{ id: "eq", bound: "winamp", offers: [] }],
                          { winamp: "Winamp" }, HIDDEN);
@@ -51,8 +45,6 @@ describe("slot rows", () => {
     expect(r[0].options.filter((o: any) => o.value === HIDDEN)).toHaveLength(1);
   });
 
-  // An id the C++ catalog has and this file does not is visible and obviously
-  // unfinished, rather than a row that silently disappears.
   it("falls through to the id when there is no label", () => {
     expect(Slots.label("somethingNew")).toBe("somethingNew");
     expect(Slots.label("queuePanel")).toBe("Queue panel");
@@ -74,9 +66,6 @@ describe("the Appearance page", () => {
     expect(source).toMatch(/import "slots\.js"/);
   });
 
-  // UI text is not documentation: a row is a label, a value and its options.
-  // The other rows on this page carry a `desc`; a slot's options already say
-  // what the slot is, so a sentence there would only restate them.
   it("puts no prose under a slot row", () => {
     const rows = appearance.slice(appearance.indexOf("slotRows"));
     const block = rows.slice(0, rows.indexOf("}\n"));

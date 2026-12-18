@@ -1,9 +1,6 @@
 import QtQuick
 import QtTest
 
-// ScrollText colours its label with `Theme[root.ink]` inside a Binding, which
-// recolours only if the engine records a dependency on the property a name
-// lookup resolves to. Pins that Qt premise.
 Item {
     QtObject {
         id: src

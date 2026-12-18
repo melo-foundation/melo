@@ -4,10 +4,6 @@ import "../../src/qml/views"
 import "../../src/qml"
 import "../../src/qml/components/subsfeed.js" as SF
 
-// The Subscriptions page: its words and menus (subsfeed.js), and the real view
-// over a stand-in store: rows, empty states, selection, play, mark seen, and a
-// channel dragged into a group with the mouse.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_subsfeed.qml
 Item {
     id: rootItem
     width: 1000; height: 600
@@ -89,7 +85,6 @@ Item {
         function open(x, y, a) { acts = a }
     }
 
-    // the ui settings, as SettingsStore has them
     QtObject {
         id: prefs
         property var ui: ({})
@@ -128,7 +123,6 @@ Item {
         feedModel.append({ videoId: "x" })
     }
 
-    // the live one: a pooled delegate keeps its name while it waits, hidden
     function find(item, name) {
         if (item.objectName === name && (item.visible || name === "subsGhost" || name === "subsEmptyText"
                                          || name === "subsSidebar" || name === "subsPicker" || name === "subsPaneToggle")) return item
@@ -145,7 +139,6 @@ Item {
 
         function init() { fill(); reader.calls = []; store.count = 2; player.played = []; player.queued = []; prefs.ui = ({}); sv.readFold(); wait(50) }
 
-        // switching to the tab shows Videos, whatever was picked last
         function test_opens_on_videos() {
             reader.filter = "all"
             sv.visible = false
@@ -190,12 +183,10 @@ Item {
             compare(labels(yt), ["Play all", "Shuffle all", "Music", "New group…", "Hide", "Unsubscribe"])
             const hidden = SF.channelActs(row("c:" + c2, "channel", "NASA", 0, { channelId: c2, origin: "youtube", hidden: true }), ctx(true, null))
             verify(labels(hidden).indexOf("Unhide") >= 0)
-            // a group entry toggles membership
             every[3].act()
             compare(reader.calls[reader.calls.length - 1], "add g1 " + c2)
             local[4].act()
             compare(reader.calls[reader.calls.length - 1], "remove g1 " + c1)
-            // moving to every account adds there and removes here
             local[6].act()
             verify(reader.calls[reader.calls.length - 2].indexOf("subs/add") === 0)
             verify(reader.calls[reader.calls.length - 2].indexOf("\"scope\":\"every\"") > 0)
@@ -204,7 +195,6 @@ Item {
             compare(store.unsubscribed[store.unsubscribed.length - 1], c1)
         }
 
-        // Go to channel, from the row's menu and from the header of a selected channel
         function test_go_to_channel() {
             const opened = []
             const nav = { openCreator: (r) => opened.push(r) }
@@ -225,7 +215,6 @@ Item {
             sv.nav = null
         }
 
-        // a channel row's menu copies its link and opens it in the browser
         function test_channel_links_in_the_menu() {
             const copied = [], opened = []
             const c = Object.assign(ctx(false, { openCreator: () => {} }), { copy: (t) => copied.push(t), openUrl: (u) => opened.push(u) })
@@ -265,7 +254,6 @@ Item {
             reader.selection = "all"
         }
 
-        // a click anywhere on a group's row opens or closes it, as well as choosing it
         function test_a_group_row_click_toggles_it() {
             const g = find(sv, "side:g:g1")
             verify(g)
@@ -281,7 +269,6 @@ Item {
             for (const a of menu.acts) if (a.label === label) return a
             return null
         }
-        // Play All is one button with the Library's menu; New Only while something is new
         function test_play_all_menu() {
             menu.acts = []
             tryVerify(() => find(sv, "playAll") && find(sv, "playAll").visible)
@@ -322,7 +309,6 @@ Item {
             reader.filter = "all"; reader.sort = "newest"
         }
 
-        // the queue button queues; it does not play the row under it
         function test_queue_button() {
             const items = find(sv, "subsItems")
             tryCompare(items, "count", 2)
@@ -353,7 +339,6 @@ Item {
             verify(!find(sv, "subsGhost").visible)
         }
 
-        // a feed row rests on the row face, as a Library row does; nothing is built unset
         function test_rows_rest_on_the_row_face() {
             const items = find(sv, "subsItems")
             tryCompare(items, "count", 2)
@@ -371,8 +356,6 @@ Item {
             tryVerify(() => faceOf(first) === null, 1000)
         }
 
-        // a mark is a framed button face until the theme sets a mark or a badge; the new
-        // upload's dot is the accent until the theme sets newDot
         function test_marks_and_the_new_dot() {
             const items = find(sv, "subsItems")
             tryCompare(items, "count", 2)
@@ -396,7 +379,6 @@ Item {
             compare(box.role, "button")
         }
 
-        // compact rows are one line; the grid shows the same uploads as cards
         function test_layouts() {
             const items = find(sv, "subsItems")
             tryCompare(items, "count", 2)
@@ -420,7 +402,6 @@ Item {
             sv.layout = "list"
         }
 
-        // a hidden page keeps its layout: a card that moved would decode its picture again on every show
         function test_hidden_page_keeps_its_layout() {
             sv.layout = "grid"
             const cards = find(sv, "subsCards")
@@ -435,7 +416,6 @@ Item {
             } finally { sv.visible = true; sv.layout = "list" }
         }
 
-        // compact titles laid out while the page is hidden show without a binding loop, sized to their run
         function test_compact_titles_without_a_binding_loop() {
             failOnWarning(/Binding loop/)
             const items = find(sv, "subsItems")
@@ -468,23 +448,21 @@ Item {
             compare(empty.text, "No uploads")
         }
 
-        // Home's round ↻: a forced refresh, off while one runs
         function test_refresh_button() {
             const b = find(sv, "refresh")
             verify(b)
-            compare(b.label, "↻")
+            compare(b.glyph, "refresh")
             verify(b.width >= b.height)
             store.refreshes = []
             mouseClick(b)
             compare(store.refreshes, [true])
             store.refreshing = true
             verify(!b.enabled)
-            compare(b.label, "↻")
+            compare(b.glyph, "refresh")
             store.refreshing = false
             verify(b.enabled)
         }
 
-        // Play All in the header plays the selection as shown
         function test_play_all() {
             const items = find(sv, "subsItems")
             tryCompare(items, "count", 2)
@@ -496,7 +474,6 @@ Item {
             tryVerify(() => !b.visible, 1000)
         }
 
-        // a group's chevron shows its channels under it; a member row is a channel
         function test_group_members() {
             const g = find(sv, "side:g:g1")
             verify(g)
@@ -525,7 +502,6 @@ Item {
             verify(!find(sv, "subsPicker").visible)
         }
 
-        // the sidebar button folds the pane into the narrow layout at any width
         function test_fold_by_hand() {
             const head = find(sv, "pageHeader"), h = head.height
             const toggle = find(sv, "subsPaneToggle")
@@ -546,7 +522,6 @@ Item {
             compare(head.height, h)
         }
 
-        // a new page opens folded when it was left folded
         function test_fold_is_remembered() {
             prefs.uiSet("subsPaneFolded", true)
             verify(find(sv, "subsPicker").visible)
@@ -558,7 +533,6 @@ Item {
             verify(find(sv, "subsSidebar").parent.visible)
         }
 
-        // too narrow, the pane stays folded and the button goes; the choice is kept
         function test_narrow_stays_folded() {
             sv.anchors.fill = undefined
             sv.width = 500; sv.height = 600
@@ -572,8 +546,6 @@ Item {
         }
     
 
-        // every width from the window's least up: the tool rows hold inside the page, nothing
-        // over anything; what does not fit folds into ⋯, whose menu offers it
         function test_tool_rows_fit_every_width() {
             sv.anchors.fill = undefined
             sv.height = 600

@@ -1,9 +1,7 @@
 import { describe, expect, it, beforeEach, vi } from "vitest";
-import { mkdtempSync, writeFileSync } from "fs";
-import { tmpdir } from "os";
+import { writeFileSync } from "fs";
 import { join } from "path";
 
-// yt-dlp writes progress lines as its template asks, then the file -o names
 let fail = false;
 vi.mock("./ytdlp", () => ({
   updateOnEvidence: async () => "skipped",
@@ -19,9 +17,10 @@ vi.mock("./ytdlp", () => ({
 import { setEnv } from "./env";
 import {
   initLibrary, addTrack, downloadTrack, downloadVideo, onDownloadState, downloadsNow, progressOf, importLocalFiles,
-  setLocalVideo, replaceFile, getLibrary,
+  setLocalVideo, replaceFile, getLibrary, videoProbesSettled,
   type DownloadState,
 } from "./library";
+import { tempDir } from "./test-temp";
 
 const ID = "F5V5fxKVLXo";
 const once = () => [async () => [] as string[]];
@@ -31,7 +30,7 @@ describe("download progress", () => {
   beforeEach(() => {
     fail = false;
     seen = [];
-    const dir = mkdtempSync(join(tmpdir(), "melo-dlp-"));
+    const dir = tempDir("melo-dlp-");
     setEnv({ dataDir: dir, musicDir: dir, ytdlpPath: "/bin/false", osPrefersDark: false, appVersion: "t" } as any);
     initLibrary(join(dir, "dl"));
     addTrack({ id: ID, title: "t", channel: "c", duration: 200, thumbnail: "" });
@@ -63,25 +62,26 @@ describe("download progress", () => {
     expect(downloadsNow().video).toEqual([ID]);
   });
 
-  it("an imported file and a linked video are not downloads", () => {
-    const dir = mkdtempSync(join(tmpdir(), "melo-imp-"));
+  it("an imported file and a linked video are not downloads", async () => {
+    const dir = tempDir("melo-imp-");
     writeFileSync(join(dir, "song.opus"), "x");
     writeFileSync(join(dir, "clip.mkv"), "x");
     const [imp] = importLocalFiles([join(dir, "song.opus")]);
-    expect(imp.downloaded).toBe(true);   // its file is in the download folder all the same
+    expect(imp.downloaded).toBe(true);
     expect(setLocalVideo(ID, join(dir, "clip.mkv")).ok).toBe(true);
     const now = downloadsNow();
     expect(now.audio).not.toContain(imp.id);
     expect(now.video).toEqual([]);
+    await videoProbesSettled();
   });
 
   it("a track whose audio was replaced with the person's own file is theirs, not a download", async () => {
     expect(await downloadTrack(ID, once)).toBe(true);
     expect(downloadsNow().audio).toEqual([ID]);
-    const dir = mkdtempSync(join(tmpdir(), "melo-own-"));
+    const dir = tempDir("melo-own-");
     writeFileSync(join(dir, "mine.flac"), "x");
-    expect(replaceFile(ID, join(dir, "mine.flac")).ok).toBe(true);
-    expect(getLibrary().tracks[0].downloaded).toBe(true);   // it still plays from the file
+    expect((await replaceFile(ID, join(dir, "mine.flac"))).ok).toBe(true);
+    expect(getLibrary().tracks[0].downloaded).toBe(true);
     expect(downloadsNow().audio).toEqual([]);
   });
 

@@ -3,11 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// State layers as a palette recipe (docs/theme-format.md, State layers): a state face is
-// the resting face with the content's colour over it. ThemeStore resolves the `kind`
-// layers and composites a plain stack to `@flat` (tst_themetree); this drives the drawn
-// form. Unset, every state draws its fallback's face.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_statelayer.qml
 Item {
     id: root
     width: 700; height: 460
@@ -30,7 +25,6 @@ Item {
     TestCase {
         name: "StateLayer"
         when: windowShown
-        // what the faces are at rest, distinct so a wrong fallback shows
         readonly property var rest: ({ button: "#202020", buttonHover: "#808080", buttonActive: "#405060",
                                        buttonFocus: "#303030", tabFace: "#2a2a2a", card: "#181818",
                                        cardHover: "#404040", cardSelected: "#603030", hover: "#505050",
@@ -55,7 +49,6 @@ Item {
             for (const k in Theme.p) delete Theme.p[k]
             Object.assign(Theme.p, rest, extra); Theme.pChanged(); wait(20)
         }
-        // the drawn form of `{ layers: [ face, { ink, opacity } ] }`, as ThemeFormat::flatStack writes it
         function over(face, ink, a) {
             const f = Qt.color(face), i = Qt.color(ink)
             const mix = (x, y) => x * (1 - a) + y * a
@@ -65,7 +58,6 @@ Item {
         }
         function same(a, b) { return Qt.colorEqual(Qt.color(a.toString()), Qt.color(b.toString())) }
         function face(item, name) { return name ? findChild(item, name) : item }
-        // every object under an item, visual or not
         function count(item) {
             let n = 1
             const d = item.data
@@ -79,7 +71,6 @@ Item {
             return out
         }
 
-        // ---- unset: each state draws its fallback's face ----------------------
         function test_unset_active_hover_keeps_the_active_face() {
             mouseMove(on, 50, 15); wait(20)
             compare(on.role, "buttonActiveHover")
@@ -126,7 +117,6 @@ Item {
             verify(same(row.color, rest.selected), row.color)
         }
 
-        // ---- the recipe -------------------------------------------------------------------------
         function test_a_button_takes_the_layer_over_its_face() {
             palette({ buttonHover: over(rest.button, rest.textOnButton, 0.08),
                       buttonActiveHover: over(rest.buttonActive, rest.textOnButton, 0.08),
@@ -186,17 +176,14 @@ Item {
         function test_menu_entries_take_the_scoped_wash() {
             const wash = (a) => ({ colour: rest.text, opacity: a, "@kind": "Ink.Text" })
             palette({ "hover@menu": wash(0.08), "hoverPress@menu": wash(0.10), "@scoped": true })
-            // not openAt(): it reaches for WindowCtl, which lives in melo's binary
             dm.actions = [{ label: "Copy", act: () => {} }, { label: "Paste", act: () => {} }]
             dm.show()
             tryVerify(() => menuRows().length === 2)
             wait(50)
             const frame = menuRows()[0].frame
-            dm.hi = 0            // as the pointer's hover sets it
+            dm.hi = 0
             compare(frame.role, "hover")
             fuzzyCompare(frame.color.a, 0.08, 0.01)
-            // a held entry: the offscreen runner sends no press to a popup window, so
-            // the entry's press face is not checked here
             dm.hide()
         }
     }

@@ -1,9 +1,3 @@
-// Validation for the `ui` capability block and the per-plugin settings schema.
-// Two rules hold here:
-//   - every qml path is containment-checked like entry.sidecar, so a plugin
-//     cannot name a file outside its own folder.
-//   - the settings schema has no description field (a row is label, value,
-//     options); unknown fields, `desc` included, are dropped by the rebuild.
 import { existsSync } from "fs";
 import { show } from "../show";
 import { resolve, join, sep } from "path";
@@ -16,16 +10,12 @@ export interface UiWindow {
   resize?: { axes: "v" | "h" | "vh"; stepH?: number; stepW?: number;
              minHeight?: number; minWidth?: number };
 }
-// The shell's named places; twin of kSlots on the C++ side. Keep both lists
-// identical and do not DRY at runtime. A plugin does not invent a place; it
-// offers to fill one melo has, and the user binds it.
 export const SLOT_IDS = ["playerBar", "titleBar", "searchBar", "tabBar",
                          "queuePanel", "home", "library", "search",
                          "visualizer", "background", "eq"] as const;
 export type SlotId = typeof SLOT_IDS[number];
 const SLOT_SET = new Set<string>(SLOT_IDS);
 
-// Where a plugin's button can go: melo's two bars; not a place a plugin names.
 export const BUTTON_BARS = ["player", "title"] as const;
 export type ButtonBar = typeof BUTTON_BARS[number];
 const BAR_SET = new Set<string>(BUTTON_BARS);
@@ -34,9 +24,6 @@ export interface UiButton {
   id: string; bar: ButtonBar; command: string; icon: string; label: string;
 }
 
-// A fill: a fragment shader of the plugin's own, drawn through styled.frag's
-// uniform block, offered beside melo's fills in the colour picker as
-// "<pluginId>.<id>". Additive, like buttons; no cap.
 export interface UiFill {
   id: string; name: string; shader: string; colours: 0 | 1 | 2 | 3; base: boolean; palette: boolean; shaped: boolean;
 }
@@ -44,17 +31,11 @@ export interface UiFill {
 export interface UiBlock {
   snap?: { distance: number };
   windows: UiWindow[];
-  // Extra controls beside melo's own. ADDITIVE: nothing melo shows is taken
-  // away by one, so there is no cap and no opt-in. `command` is one of THIS
-  // plugin's commands, cross-checked
-  // in manifest.ts, which is the only place that has seen both blocks.
   buttons?: UiButton[];
   fills?: UiFill[];
-  // slot id -> in-window QML, relative to the plugin dir. Declaring is not
-  // being granted: nothing binds until the user picks this plugin for that slot.
   slots?: Partial<Record<SlotId, string>>;
 }
-export type SettingsFieldType = "toggle" | "select" | "slider" | "text" | "action" | "file";
+export type SettingsFieldType = "toggle" | "select" | "slider" | "text" | "secret" | "url" | "action" | "file" | "list";
 export interface SettingsField {
   key: string; type: SettingsFieldType; label: string;
   default?: unknown;
@@ -62,27 +43,28 @@ export interface SettingsField {
   from?: number; to?: number; step?: number;
   placeholder?: string;
   dir?: string; extensions?: string[];
+  perProfile?: boolean;
+  connect?: boolean;
+  required?: true | { unless: string };
+  prefill?: string;
+  pick?: "folder";
+  when?: { key: string; value: string };
+  items?: SettingsField[];
+  add?: string;
 }
 
-const FIELD_TYPES: SettingsFieldType[] = ["toggle", "select", "slider", "text", "action", "file"];
+export const hasSecret = (rows: SettingsField[]): boolean =>
+  rows.some((f) => f.type === "secret" || (f.items ?? []).some((i) => i.type === "secret"));
 
-// Every number in the ui block is a whole pixel: the shell reads them with
-// QJsonValue::toInt(), which silently returns 0 for a non-integral or
-// out-of-range double, so `"width": 275.5` would fail in the shell without
-// naming the value. Shell geometry is int too (QWindow::resize, snapTo).
-// Pinned across the seam by tests/fixtures/skin-plugin, which tst_windowsnap's
-// theShippedManifestIsTheOneTheShellReads hands to the real host.
+const FIELD_TYPES: SettingsFieldType[] = ["toggle", "select", "slider", "text", "secret", "url", "action", "file"];
+
 const INT_MAX = 2147483647;
 const isPixels = (n: unknown): boolean =>
   typeof n === "number" && Number.isInteger(n) && Math.abs(n) <= INT_MAX;
 const pos = (n: unknown): boolean => isPixels(n) && (n as number) > 0;
-// A window size, minimum or step: the shell (src/plugins/WindowDecl.h) refuses
-// anything past 16384, which a display scale of 4 keeps inside an int.
 const MAX_WINDOW_EDGE = 16384;
 const edgePx = (n: unknown): boolean => pos(n) && (n as number) <= MAX_WINDOW_EDGE;
 
-// Containment is checked BEFORE existence: a path that escapes the plugin dir
-// reports "escapes" whether or not the file it points at happens to be there.
 function within(dir: string, rel: unknown): "ok" | "escapes" | "missing" | "bad" {
   if (typeof rel !== "string" || rel.length === 0) return "bad";
   const root = resolve(dir);
@@ -101,9 +83,6 @@ export function validateUi(raw: unknown, dir: string, apiVersion: number):
   const u = raw as Record<string, any>;
   if ("kind" in u)
     return { ui: null, error: "ui.kind is not part of apiVersion 3" };
-  // Windows are optional when something else draws (a slot fill, or only a
-  // button). A `ui` block declaring nothing would load QML that can never
-  // appear, so it is an error.
   const hasWindows = Array.isArray(u.windows) && u.windows.length > 0;
   const hasSlots = typeof u.slots === "object" && u.slots !== null
                    && Object.keys(u.slots).length > 0;
@@ -138,9 +117,6 @@ export function validateUi(raw: unknown, dir: string, apiVersion: number):
         return { ui: null, error: `window ${w.id}: backing must be one of: none, menu, window` };
       if (w.backing !== "none") out.backing = w.backing;
     }
-    // A zero step in shell-side round-to-step positioning is NaN geometry.
-    // Reject bad values rather than drop the field, which would leave a
-    // declared-resizable window fixed with no reason given. Absent is fine.
     if (w.shade !== undefined) {
       if (typeof w.shade !== "object" || w.shade === null || !edgePx(w.shade.height))
         return { ui: null, error: `window ${w.id}: shade.height must be a whole pixel count from 1 to ${MAX_WINDOW_EDGE}` };
@@ -159,18 +135,12 @@ export function validateUi(raw: unknown, dir: string, apiVersion: number):
     }
     windows.push(out);
   }
-  // Exactly one primary among windows that exist. a plugin with no windows has
-  // no primary to name, and demanding one there is the same mistake as
-  // demanding a window at all.
   const primaries = windows.filter((w) => w.primary);
   if (hasWindows && primaries.length !== 1)
     return { ui: null, error: `ui.windows needs exactly one primary window (found ${primaries.length})` };
   for (const w of windows)
     if (w.snapTo !== undefined && !ids.has(w.snapTo))
       return { ui: null, error: `window ${w.id}: snapTo names an unknown window: ${w.snapTo}` };
-  // snapTo must be a forest: the shell walks the chain to position a docked
-  // group, and a cycle hangs it. Rejected here, where the windows can still be
-  // named. Any depth and forward references are fine.
   const byId = new Map(windows.map((w) => [w.id, w]));
   const acyclic = new Set<string>();
   for (const start of windows) {
@@ -185,7 +155,7 @@ export function validateUi(raw: unknown, dir: string, apiVersion: number):
         return { ui: null, error: `ui.windows: snapTo forms a cycle: ${[...path.slice(loop), next].join(" -> ")}` };
       cur = byId.get(next);
     }
-    for (const id of path) acyclic.add(id); // proven to terminate — never rewalk
+    for (const id of path) acyclic.add(id);
   }
 
   const ui: UiBlock = { windows };
@@ -204,12 +174,8 @@ export function validateUi(raw: unknown, dir: string, apiVersion: number):
       seen.add(e.id);
       if (typeof e.bar !== "string" || !BAR_SET.has(e.bar))
         return { ui: null, error: `button ${e.id}: unknown bar: ${show(e.bar)}` };
-      // Cross-checked against this plugin's `commands` in manifest.ts; here it
-      // only has to be a name.
       if (typeof e.command !== "string" || e.command.length === 0)
         return { ui: null, error: `button ${e.id}: command must be a non-empty string` };
-      // The tooltip, and what the user hides it by. A button with no name is
-      // one nobody can turn off.
       if (typeof e.label !== "string" || e.label.length === 0)
         return { ui: null, error: `button ${e.id}: label must be a non-empty string` };
       const chk = within(dir, e.icon);
@@ -236,8 +202,6 @@ export function validateUi(raw: unknown, dir: string, apiVersion: number):
       seen.add(e.id);
       if (typeof e.name !== "string" || e.name.length === 0)
         return { ui: null, error: `fill ${e.id}: name must be a non-empty string` };
-      // A .qsb, baked by the plugin author with Qt's qsb tool: melo cannot
-      // compile GLSL at run time, and a .frag here would load as nothing.
       const chk = within(dir, e.shader);
       if (chk === "bad")     return { ui: null, error: `fill ${e.id}: shader must be a non-empty string` };
       if (chk === "escapes") return { ui: null, error: `fill ${e.id}: shader escapes the plugin directory: ${String(e.shader)}` };
@@ -260,12 +224,8 @@ export function validateUi(raw: unknown, dir: string, apiVersion: number):
       return { ui: null, error: "ui.slots must be an object of slot id -> qml path" };
     const slots: Partial<Record<SlotId, string>> = {};
     for (const [id, rel] of Object.entries(u.slots as Record<string, unknown>)) {
-      // An unknown id is an error: silently ignoring it leaves a plugin that
-      // never appears in any picker and no way for its author to find out why.
       if (!SLOT_SET.has(id))
         return { ui: null, error: `ui.slots: unknown slot id: ${id}` };
-      // The same three answers, in the same order, as a window's qml: a path
-      // that escapes says so whether or not the file happens to exist.
       const chk = within(dir, rel);
       if (chk === "bad")     return { ui: null, error: `slot ${id}: qml must be a non-empty string` };
       if (chk === "escapes") return { ui: null, error: `slot ${id}: qml escapes the plugin directory: ${String(rel)}` };
@@ -275,9 +235,6 @@ export function validateUi(raw: unknown, dir: string, apiVersion: number):
     if (Object.keys(slots).length > 0) ui.slots = slots;
   }
   if (u.snap !== undefined) {
-    // Zero means "no magnetism"; a negative distance inverts the closeness
-    // test. Whole pixels because toInt() turns a fractional distance into the
-    // default 10, not the author's 0.
     if (typeof u.snap !== "object" || u.snap === null ||
         !isPixels(u.snap.distance) || u.snap.distance < 0)
       return { ui: null, error: "ui.snap.distance must be a non-negative whole pixel count" };
@@ -286,19 +243,10 @@ export function validateUi(raw: unknown, dir: string, apiVersion: number):
   return { ui, error: null };
 }
 
-// A `file` field's `dir` is a path into the plugin's own data folder. It
-// reaches pluginSettingFiles() (manager.ts), which containment-checks it, and
-// melo's Settings page, which builds a file:// URL for Qt.openUrlExternally
-// unchecked, so `"dir": "../../../../home/<user>/.ssh"` would make "Open
-// folder" open the user's ssh directory. Rejected here, where both pass.
-// Returns the tail of an error sentence, or null when the value is fine.
 function badDataDir(v: string): string | null {
   if (v === "") return null;
   if (v.startsWith("/") || v.startsWith("\\") || /^[a-zA-Z]:/.test(v))
     return "must be a relative path, not an absolute one";
-  // split on BOTH separators: manifests are written on Windows too, and Qt
-  // resolves a backslash segment on Linux as part of the file name rather than
-  // as a separator — checking only "/" would let "..\\.." through on Windows.
   if (v.split(/[\\/]/).some((seg) => seg === ".."))
     return "must not contain a .. segment";
   return null;
@@ -320,15 +268,17 @@ export function validateSettings(raw: unknown):
       return { settings: [], error: `settings ${f.key}: type must be one of ${FIELD_TYPES.join(", ")}` };
     if (typeof f.label !== "string" || f.label.length === 0)
       return { settings: [], error: `settings ${f.key}: label is required` };
-    // rebuilt field-by-field: unknown keys (notably `desc`) never survive
     const g: SettingsField = { key: f.key, type: f.type, label: f.label };
     if (f.default !== undefined) g.default = f.default;
+    if (f.perProfile === true && f.type !== "action" && f.type !== "file") g.perProfile = true;
+    if (f.connect === true && f.type !== "action" && f.type !== "file") g.connect = true;
+    if (f.type === "text" || f.type === "secret" || f.type === "url") {
+      if (f.required === true) g.required = true;
+      else if (typeof f.required?.unless === "string") g.required = { unless: f.required.unless };
+    }
     if (f.type === "select") {
       if (!Array.isArray(f.options) || f.options.length === 0)
         return { settings: [], error: `settings ${f.key}: select needs a non-empty options array` };
-      // Checked before read: initPlugins calls loadPluginDir with no catch, so
-      // a malformed option must be an error value, not a throw at startup.
-      // String() coercion would show `options: ["always"]` as "undefined" rows.
       for (const o of f.options)
         if (typeof o !== "object" || o === null ||
             typeof o.label !== "string" || typeof o.value !== "string")
@@ -336,13 +286,33 @@ export function validateSettings(raw: unknown):
       g.options = f.options.map((o: any) => ({ label: o.label, value: o.value }));
     }
     if (f.type === "slider") {
-      // Finite, not whole, unlike the ui block: slider from/to/step reach
-      // Settings as JS numbers, never through toInt(), so `from: 0, to: 1,
-      // step: 0.1` is a legitimate slider.
       for (const k of ["from", "to", "step"] as const)
         if (Number.isFinite(f[k])) g[k] = f[k];
     }
-    if (f.type === "text" && typeof f.placeholder === "string") g.placeholder = f.placeholder;
+    if ((f.type === "text" || f.type === "secret" || f.type === "url") && typeof f.placeholder === "string") g.placeholder = f.placeholder;
+    if (f.type === "url" && f.default !== undefined) {
+      if (typeof f.default !== "string" || f.default.length > 4096)
+        return { settings: [], error: `settings ${f.key}: url default must be a string` };
+      if (f.default !== "") {
+        if (/[\s\0-\x1f]/.test(f.default))
+          return { settings: [], error: `settings ${f.key}: url default must be a valid http(s) URL` };
+        let parsed: URL;
+        try { parsed = new URL(f.default); }
+        catch { return { settings: [], error: `settings ${f.key}: url default must be a valid http(s) URL` }; }
+        if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || !parsed.hostname || parsed.username || parsed.password)
+          return { settings: [], error: `settings ${f.key}: url default must be a valid http(s) URL` };
+      }
+    }
+    if (f.when !== undefined) {
+      const w = f.when;
+      if (typeof w !== "object" || w === null || typeof w.key !== "string" || typeof w.value !== "string")
+        return { settings: [], error: `settings ${f.key}: when must be { key, value }` };
+      const on = out.find((x) => x.key === w.key && x.type === "select");
+      if (!on) return { settings: [], error: `settings ${f.key}: when.key must name an earlier select row` };
+      if (!on.options!.some((o) => o.value === w.value))
+        return { settings: [], error: `settings ${f.key}: when.value must be one of ${w.key}'s options` };
+      g.when = { key: w.key, value: w.value };
+    }
     if (f.type === "file") {
       if (f.dir !== undefined && typeof f.dir !== "string")
         return { settings: [], error: `settings ${f.key}: dir must be a string` };
@@ -353,5 +323,8 @@ export function validateSettings(raw: unknown):
     }
     out.push(g);
   }
+  for (const g of out)
+    if (typeof g.required === "object" && (g.required.unless === g.key || !out.some((x) => x.key === (g.required as { unless: string }).unless)))
+      return { settings: [], error: `settings ${g.key}: required.unless must name another settings row` };
   return { settings: out, error: null };
 }

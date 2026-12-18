@@ -2,8 +2,6 @@
 #include <QSet>
 
 namespace {
-// Twin of sidecar/src/plugins/permissions.ts INTERCEPT_ACTIONS. Keep both lists
-// identical; do not DRY at runtime.
 const QSet<QString> kActions = {
     QStringLiteral("play"),
     QStringLiteral("pause"),
@@ -11,8 +9,6 @@ const QSet<QString> kActions = {
     QStringLiteral("next"),
     QStringLiteral("prev"),
     QStringLiteral("toggleCompact"),
-    // melo's own chrome. Each is a command, and each command offers before it
-    // acts — see the switch in Main.qml.
     QStringLiteral("toggleQueue"),
     QStringLiteral("toggleEq"),
     QStringLiteral("toggleVisualizer"),
@@ -25,9 +21,6 @@ const QSet<QString> kActions = {
 InterceptMap::InterceptMap(QObject* parent) : QObject(parent), occupancy_(kActions) {}
 
 void InterceptMap::setOccupant(const QString& action, const QString& pluginId) {
-    // An empty plugin id is ignored. Occupancy::set treats empty as "put this
-    // id back to builtin", which a slot picker needs; no intercept caller
-    // means that, and a blank must not become a way to un-grant.
     if (pluginId.isEmpty()) return;
     occupancy_.set(action, pluginId);
 }

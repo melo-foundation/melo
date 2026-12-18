@@ -3,9 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// toggles "bracket", pushButtons "link", selects "word" and searchFields "bare": unset, each
-// control is framed; set, it is its words.
-// Run: QML_IMPORT_PATH=tests/qml/stubs QT_QPA_PLATFORM=offscreen qmltestrunner -input tests/qml/tst_wordcontrols.qml
 // ctest: melo stubs
 Item {
     id: root
@@ -23,6 +20,7 @@ Item {
         TextKey { id: gridKey; word: "grid"; active: true; bracket: Theme.toggles === "bracket" }
         TextKey { id: listKey; word: "list"; bracket: Theme.toggles === "bracket" }
         Spinner { id: spin; width: 16; height: 16 }
+        IconButton { id: play; push: true; name: "play"; ink: "text" }
     }
 
     TestCase {
@@ -32,8 +30,10 @@ Item {
         function cleanupTestCase() { cleanup(); Theme.held = false }
         function cleanup() {
             for (const k of ["toggles", "pushButtons", "selects", "searchFields", "hoverStyle", "hoverMarker",
-                             "avatarShape", "channelEdge", "headingRule", "newMark", "spinner", "menuRules"]) delete Theme.ts[k]
-            Theme.tsChanged(); wait(20)
+                             "avatarShape", "channelEdge", "headingRule", "newMark", "spinner", "menuRules", "wordHover", "glyphs"]) delete Theme.ts[k]
+            delete Theme.p.link
+            play.hovered = false; play.enabled = true
+            Theme.tsChanged(); Theme.pChanged(); wait(20)
         }
         function set(k, v) { Theme.ts[k] = v; Theme.tsChanged(); wait(20) }
         function label(o, name) {
@@ -63,6 +63,27 @@ Item {
             compare(btn.borderWidth, 0)
             compare(btn.ink, "link")
             compare(label(del, "btnLabel").color, Theme.danger)
+        }
+        function test_link_icon_buttons_are_links() {
+            verify(play.framed)
+            verify(!label(play, "iconPlate").visible)
+            set("glyphs", { play: { text: ">" } })
+            set("pushButtons", "link")
+            Theme.p.link = { colour: "#0000ee", effect: { kind: "underline" } }; Theme.pChanged(); wait(20)
+            verify(!play.framed)
+            compare(play.drawnInk, "link")
+            verify(play.lined)
+            const glyph = label(play, "iconGlyph")
+            const text = (function find(it) { if (it.text === ">") return it; for (const c of it.children) { const r = find(c); if (r) return r } return null })(glyph)
+            verify(text !== null)
+            verify(text.font.underline, "the link ink's underline")
+            set("wordHover", "invert")
+            play.hovered = true; wait(20)
+            verify(label(play, "iconPlate").visible, "on a plate of its ink under the pointer")
+            compare(label(play, "iconPlate").color, Qt.color("#0000ee"))
+            play.enabled = false; wait(20)
+            compare(play.drawnInk, "controlOff")
+            verify(!label(play, "iconPlate").visible)
         }
         function test_word_selects_have_no_box() {
             set("selects", "word")

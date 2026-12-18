@@ -3,9 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// The main window's insets while maximised: `insets.maximized` per structure,
-// the normal inset where it names none, and other windows never take them.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_insetsmaximized.qml
 Item {
     id: root
     width: 400; height: 300
@@ -50,8 +47,6 @@ Item {
             compare(Theme.mainTitleBarH, Theme.titleBarH)
         }
 
-        // title, scrollbar and panel are drawn by other windows too: plain
-        // inset() keeps their normal values
         function test_other_windows_keep_their_insets() {
             set({ maximized: { title: { left: 1 }, scrollbar: { right: 0 }, panel: 0 } })
             Theme.maximized = true
@@ -63,8 +58,6 @@ Item {
             compare(otherBar.rightPadding, 2)
         }
 
-        // the settings window's tabs and the mini player fall back to the
-        // normal tabs and player, never the maximised ones
         function test_fallbacks_take_the_normal_values() {
             set({ maximized: { tabs: { left: 0 }, player: { top: 0 } } })
             Theme.maximized = true

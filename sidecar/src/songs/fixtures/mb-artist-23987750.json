@@ -1,0 +1,1347 @@
+{
+ "sort-name": "Kikuo",
+ "country": "JP",
+ "gender-id": "36d3d30a-839d-3eda-8cb3-29be4384e4a9",
+ "type": "Person",
+ "type-id": "b6e035f4-3ce9-331c-97df-83397230b0df",
+ "relations": [
+  {
+   "attributes": [],
+   "ended": false,
+   "type-id": "8203341a-27be-40bb-b755-08d8ca9d7a9c",
+   "type": "art gallery",
+   "source-credit": "",
+   "target-credit": "",
+   "end": null,
+   "begin": null,
+   "attribute-ids": {},
+   "attribute-values": {},
+   "direction": "forward",
+   "target-type": "url",
+   "url": {
+    "id": "b4cea89c-6448-4892-95fa-9cbcbf53110b",
+    "resource": "https://www.pixiv.net/users/9136834"
+   }
+  },
+  {
+   "attributes": [],
+   "type-id": "c550166e-0548-4a18-b1d4-e2ae423a3e88",
+   "ended": false,
+   "type": "bandcamp",
+   "source-credit": "",
+   "target-credit": "",
+   "end": null,
+   "begin": null,
+   "attribute-ids": {},
+   "attribute-values": {},
+   "direction": "forward",
+   "target-type": "url",
+   "url": {
+    "resource": "https://asianmelan.bandcamp.com/",
+    "id": "ceb4ab0d-4871-4cd0-8f39-bf6319d98c0b"
+   }
+  },
+  {
+   "source-credit": "",
+   "target-credit": "",
+   "ended": false,
+   "type-id": "c550166e-0548-4a18-b1d4-e2ae423a3e88",
+   "type": "bandcamp",
+   "attributes": [],
+   "begin": null,
+   "end": null,
+   "direction": "forward",
+   "target-type": "url",
+   "attribute-values": {},
+   "attribute-ids": {},
+   "url": {
+    "id": "a562d257-9408-4161-b527-f6495ee7f7a3",
+    "resource": "https://kikuo.bandcamp.com/"
+   }
+  },
+  {
+   "target-credit": "",
+   "source-credit": "",
+   "type": "blog",
+   "type-id": "eb535226-f8ca-499d-9b18-6a144df4ae6f",
+   "ended": false,
+   "attributes": [],
+   "begin": null,
+   "end": null,
+   "target-type": "url",
+   "direction": "forward",
+   "attribute-values": {},
+   "attribute-ids": {},
+   "url": {
+    "id": "7dd26543-e9be-4883-82ad-51e725f23aad",
+    "resource": "http://blog.livedoor.jp/kikchan/"
+   }
+  },
+  {
+   "begin": null,
+   "end": null,
+   "source-credit": "",
+   "target-credit": "",
+   "attributes": [],
+   "ended": false,
+   "type-id": "eb535226-f8ca-499d-9b18-6a144df4ae6f",
+   "type": "blog",
+   "url": {
+    "id": "31d50259-9ee4-4382-861f-efe420e3c991",
+    "resource": "http://d.hatena.ne.jp/kikuo_sound"
+   },
+   "direction": "forward",
+   "target-type": "url",
+   "attribute-ids": {},
+   "attribute-values": {}
+  },
+  {
+   "target-credit": "",
+   "source-credit": "",
+   "attributes": [],
+   "type": "blog",
+   "ended": false,
+   "type-id": "eb535226-f8ca-499d-9b18-6a144df4ae6f",
+   "begin": null,
+   "end": null,
+   "target-type": "url",
+   "direction": "forward",
+   "attribute-ids": {},
+   "attribute-values": {},
+   "url": {
+    "resource": "https://kikuosound.tumblr.com/",
+    "id": "fe209194-efe4-43c7-b58e-c86d94981bd3"
+   }
+  },
+  {
+   "attribute-ids": {},
+   "attribute-values": {},
+   "target-type": "url",
+   "direction": "forward",
+   "url": {
+    "resource": "http://www.voiceblog.jp/kikk/",
+    "id": "0aa2d95b-0a89-445a-90c1-495a60ca27eb"
+   },
+   "attributes": [],
+   "type": "blog",
+   "ended": true,
+   "type-id": "eb535226-f8ca-499d-9b18-6a144df4ae6f",
+   "target-credit": "",
+   "source-credit": "",
+   "end": null,
+   "begin": null
+  },
+  {
+   "target-type": "url",
+   "direction": "forward",
+   "attribute-ids": {},
+   "attribute-values": {},
+   "url": {
+    "id": "34b24da1-0e9d-4a1e-908a-30abc16c129f",
+    "resource": "http://kikk.uunyan.com/p2.htm"
+   },
+   "target-credit": "",
+   "source-credit": "",
+   "attributes": [],
+   "type": "discography page",
+   "ended": false,
+   "type-id": "4fb0eeec-a6eb-4ae3-ad52-b55765b94e8f",
+   "begin": null,
+   "end": null
+  },
+  {
+   "direction": "forward",
+   "target-type": "url",
+   "attribute-ids": {},
+   "attribute-values": {},
+   "url": {
+    "resource": "https://www.discogs.com/artist/828806",
+    "id": "f81ab309-0701-45d5-944f-505403122772"
+   },
+   "source-credit": "",
+   "target-credit": "",
+   "attributes": [],
+   "type-id": "04a5b104-a4c2-4bac-99a1-7b837c37d9e4",
+   "ended": false,
+   "type": "discogs",
+   "begin": null,
+   "end": null
+  },
+  {
+   "end": null,
+   "begin": null,
+   "type-id": "04a5b104-a4c2-4bac-99a1-7b837c37d9e4",
+   "ended": true,
+   "type": "discogs",
+   "attributes": [],
+   "source-credit": "",
+   "target-credit": "",
+   "url": {
+    "id": "c0a58699-cb23-44f7-ae03-da991eb867c9",
+    "resource": "https://www.discogs.com/artist/1603652"
+   },
+   "attribute-values": {},
+   "attribute-ids": {},
+   "direction": "forward",
+   "target-type": "url"
+  },
+  {
+   "begin": null,
+   "end": null,
+   "target-credit": "",
+   "source-credit": "",
+   "attributes": [],
+   "type": "fanpage",
+   "ended": false,
+   "type-id": "f484f897-81cc-406e-96f9-cd799a04ee24",
+   "url": {
+    "id": "859630b6-53f8-44e0-9592-5fd8bb13fb36",
+    "resource": "https://dic.pixiv.net/a/%E3%81%8D%E3%81%8F%E3%81%8A"
+   },
+   "target-type": "url",
+   "direction": "forward",
+   "attribute-ids": {},
+   "attribute-values": {}
+  },
+  {
+   "url": {
+    "resource": "https://open.spotify.com/artist/5FhcqamaRFfpZb4VHV47fu",
+    "id": "6e151fa6-dce4-40dd-b801-fe6d8a7042e5"
+   },
+   "target-type": "url",
+   "direction": "forward",
+   "attribute-ids": {},
+   "attribute-values": {},
+   "begin": null,
+   "end": null,
+   "target-credit": "",
+   "source-credit": "",
+   "attributes": [],
+   "type": "free streaming",
+   "type-id": "769085a1-c2f7-4c24-a532-2375a77693bd",
+   "ended": false
+  },
+  {
+   "attribute-values": {},
+   "attribute-ids": {},
+   "target-type": "url",
+   "direction": "forward",
+   "url": {
+    "id": "e3f99d05-4a53-4252-8e93-e81ac9040864",
+    "resource": "https://www.deezer.com/artist/1525544"
+   },
+   "type": "free streaming",
+   "ended": false,
+   "type-id": "769085a1-c2f7-4c24-a532-2375a77693bd",
+   "attributes": [],
+   "target-credit": "",
+   "source-credit": "",
+   "end": null,
+   "begin": null
+  },
+  {
+   "end": null,
+   "begin": null,
+   "attributes": [],
+   "type": "last.fm",
+   "type-id": "08db8098-c0df-4b78-82c3-c8697b4bba7f",
+   "ended": false,
+   "target-credit": "",
+   "source-credit": "",
+   "url": {
+    "resource": "https://www.last.fm/music/%E3%81%8D%E3%81%8F%E3%81%8A",
+    "id": "32803155-1586-4244-a6d2-7f4a8b27c191"
+   },
+   "attribute-ids": {},
+   "attribute-values": {},
+   "target-type": "url",
+   "direction": "forward"
+  },
+  {
+   "attribute-values": {},
+   "attribute-ids": {},
+   "target-type": "url",
+   "direction": "forward",
+   "url": {
+    "resource": "https://genius.com/artists/Kikuo",
+    "id": "a7af08a9-a41d-4bc8-890e-25db4147fe2e"
+   },
+   "type": "lyrics",
+   "type-id": "e4d73442-3762-45a8-905c-401da65544ed",
+   "ended": false,
+   "attributes": [],
+   "target-credit": "",
+   "source-credit": "",
+   "end": null,
+   "begin": null
+  },
+  {
+   "end": null,
+   "begin": null,
+   "type": "lyrics",
+   "type-id": "e4d73442-3762-45a8-905c-401da65544ed",
+   "ended": false,
+   "attributes": [],
+   "target-credit": "",
+   "source-credit": "",
+   "url": {
+    "id": "3df69463-117e-4fde-8889-4b8410b52d79",
+    "resource": "https://petitlyrics.com/lyrics/artist/27266"
+   },
+   "attribute-values": {},
+   "attribute-ids": {},
+   "target-type": "url",
+   "direction": "forward"
+  },
+  {
+   "url": {
+    "id": "04b4881d-bb57-4743-9a66-5bfc56a5b919",
+    "resource": "https://utaten.com/songWriter/15598"
+   },
+   "direction": "forward",
+   "target-type": "url",
+   "attribute-values": {},
+   "attribute-ids": {},
+   "begin": null,
+   "end": null,
+   "source-credit": "",
+   "target-credit": "",
+   "ended": false,
+   "type-id": "e4d73442-3762-45a8-905c-401da65544ed",
+   "type": "lyrics",
+   "attributes": []
+  },
+  {
+   "attributes": [],
+   "type-id": "e4d73442-3762-45a8-905c-401da65544ed",
+   "ended": false,
+   "type": "lyrics",
+   "source-credit": "",
+   "target-credit": "",
+   "end": null,
+   "begin": null,
+   "attribute-ids": {},
+   "attribute-values": {},
+   "direction": "forward",
+   "target-type": "url",
+   "url": {
+    "id": "19eb8de7-eb77-49a3-a078-cd8118c4d818",
+    "resource": "https://www.joysound.com/web/search/artist/214166"
+   }
+  },
+  {
+   "target-credit": "",
+   "source-credit": "",
+   "type": "official homepage",
+   "ended": true,
+   "type-id": "fe33d22f-c3b0-4d68-bd53-a856badf2b15",
+   "attributes": [],
+   "begin": "2001-07-02",
+   "end": null,
+   "target-type": "url",
+   "direction": "forward",
+   "attribute-values": {},
+   "attribute-ids": {},
+   "url": {
+    "id": "7b90cdf0-dbd3-4f67-bb36-1204b2163372",
+    "resource": "http://www006.upp.so-net.ne.jp/kikk/"
+   }
+  },
+  {
+   "url": {
+    "resource": "https://kikuo.jp/",
+    "id": "f743782f-8396-469b-b343-004c9da14c6d"
+   },
+   "attribute-values": {},
+   "attribute-ids": {},
+   "target-type": "url",
+   "direction": "forward",
+   "end": null,
+   "begin": null,
+   "type": "official homepage",
+   "ended": false,
+   "type-id": "fe33d22f-c3b0-4d68-bd53-a856badf2b15",
+   "attributes": [],
+   "target-credit": "",
+   "source-credit": ""
+  },
+  {
+   "url": {
+    "id": "92fd70f9-a1ab-4da4-ae00-69d9b9c6555f",
+    "resource": "https://kikuostore.com/"
+   },
+   "target-type": "url",
+   "direction": "forward",
+   "attribute-values": {},
+   "attribute-ids": {},
+   "begin": null,
+   "end": null,
+   "target-credit": "",
+   "source-credit": "",
+   "type": "official homepage",
+   "ended": false,
+   "type-id": "fe33d22f-c3b0-4d68-bd53-a856badf2b15",
+   "attributes": []
+  },
+  {
+   "url": {
+    "resource": "http://kikkudas.hp.infoseek.co.jp/",
+    "id": "185c7bb1-439b-47da-b59c-6af57e7c2116"
+   },
+   "attribute-ids": {},
+   "attribute-values": {},
+   "direction": "forward",
+   "target-type": "url",
+   "end": null,
+   "begin": null,
+   "attributes": [],
+   "ended": true,
+   "type-id": "fe33d22f-c3b0-4d68-bd53-a856badf2b15",
+   "type": "official homepage",
+   "source-credit": "",
+   "target-credit": ""
+  },
+  {
+   "url": {
+    "resource": "https://www.reddit.com/r/Kikuo/",
+    "id": "2cb6202f-0d15-430d-af69-a6c7fe83dcc7"
+   },
+   "attribute-values": {},
+   "attribute-ids": {},
+   "target-type": "url",
+   "direction": "forward",
+   "end": null,
+   "begin": null,
+   "type": "online community",
+   "type-id": "35b3a50f-bf0e-4309-a3b4-58eeed8cee6a",
+   "ended": false,
+   "attributes": [],
+   "target-credit": "",
+   "source-credit": ""
+  },
+  {
+   "attribute-values": {},
+   "attribute-ids": {},
+   "target-type": "url",
+   "direction": "forward",
+   "url": {
+    "id": "080042ee-3687-45de-a7f5-f29e4e7de3d1",
+    "resource": "http://anidb.net/cr36753"
+   },
+   "type": "other databases",
+   "type-id": "d94fb61c-fa20-4e3c-a19a-71a949fb2c55",
+   "ended": false,
+   "attributes": [],
+   "target-credit": "",
+   "source-credit": "",
+   "end": null,
+   "begin": null
+  },
+  {
+   "url": {
+    "resource": "http://anison.info/data/person/29985.html",
+    "id": "3f53ed6f-a4f4-44bd-b155-7b584b45c81f"
+   },
+   "direction": "forward",
+   "target-type": "url",
+   "attribute-ids": {},
+   "attribute-values": {},
+   "begin": null,
+   "end": null,
+   "source-credit": "",
+   "target-credit": "",
+   "attributes": [],
+   "type-id": "d94fb61c-fa20-4e3c-a19a-71a949fb2c55",
+   "ended": false,
+   "type": "other databases"
+  },
+  {
+   "url": {
+    "id": "b56e2841-1d5e-4e1b-b81a-43068a8df93e",
+    "resource": "https://anilist.co/staff/233755"
+   },
+   "attribute-values": {},
+   "attribute-ids": {},
+   "direction": "forward",
+   "target-type": "url",
+   "end": null,
+   "begin": null,
+   "type-id": "d94fb61c-fa20-4e3c-a19a-71a949fb2c55",
+   "ended": false,
+   "type": "other databases",
+   "attributes": [],
+   "source-credit": "",
+   "target-credit": ""
+  },
+  {
+   "end": null,
+   "begin": null,
+   "ended": false,
+   "type-id": "d94fb61c-fa20-4e3c-a19a-71a949fb2c55",
+   "type": "other databases",
+   "attributes": [],
+   "source-credit": "",
+   "target-credit": "",
+   "url": {
+    "id": "295c5453-ca43-40bb-86e7-9b5b1d074c98",
+    "resource": "https://myanimelist.net/people/42128/Kikuo"
+   },
+   "attribute-values": {},
+   "attribute-ids": {},
+   "direction": "forward",
+   "target-type": "url"
+  },
+  {
+   "url": {
+    "resource": "https://rateyourmusic.com/artist/%E3%81%8D%E3%81%8F%E3%81%8A",
+    "id": "1cf7804c-8429-4f1a-9f45-2f9e3ae0fa06"
+   },
+   "target-type": "url",
+   "direction": "forward",
+   "attribute-ids": {},
+   "attribute-values": {},
+   "begin": null,
+   "end": null,
+   "target-credit": "",
+   "source-credit": "",
+   "attributes": [],
+   "type": "other databases",
+   "ended": false,
+   "type-id": "d94fb61c-fa20-4e3c-a19a-71a949fb2c55"
+  },
+  {
+   "attributes": [],
+   "type-id": "d94fb61c-fa20-4e3c-a19a-71a949fb2c55",
+   "ended": false,
+   "type": "other databases",
+   "source-credit": "",
+   "target-credit": "",
+   "end": null,
+   "begin": null,
+   "attribute-ids": {},
+   "attribute-values": {},
+   "direction": "forward",
+   "target-type": "url",
+   "url": {
+    "resource": "https://touhoudb.com/Ar/50",
+    "id": "07d9f8b0-7c93-4bdb-8fb0-9cdc2e76ff67"
+   }
+  },
+  {
+   "url": {
+    "id": "841d3969-8427-4cde-888d-5092579b3236",
+    "resource": "https://utaitedb.net/Ar/1251"
+   },
+   "attribute-values": {},
+   "attribute-ids": {},
+   "target-type": "url",
+   "direction": "forward",
+   "end": null,
+   "begin": null,
+   "type": "other databases",
+   "ended": false,
+   "type-id": "d94fb61c-fa20-4e3c-a19a-71a949fb2c55",
+   "attributes": [],
+   "target-credit": "",
+   "source-credit": ""
+  },
+  {
+   "attribute-ids": {},
+   "attribute-values": {},
+   "direction": "forward",
+   "target-type": "url",
+   "url": {
+    "id": "568535ae-7e22-4b89-a108-eb5eab8e572e",
+    "resource": "https://vndb.org/s10321"
+   },
+   "attributes": [],
+   "ended": false,
+   "type-id": "d94fb61c-fa20-4e3c-a19a-71a949fb2c55",
+   "type": "other databases",
+   "source-credit": "",
+   "target-credit": "",
+   "end": null,
+   "begin": null
+  },
+  {
+   "attribute-ids": {},
+   "attribute-values": {},
+   "target-type": "url",
+   "direction": "forward",
+   "url": {
+    "id": "712dce14-94c6-4289-be67-783e1a33182e",
+    "resource": "https://vocadb.net/Ar/470"
+   },
+   "attributes": [],
+   "type": "other databases",
+   "ended": false,
+   "type-id": "d94fb61c-fa20-4e3c-a19a-71a949fb2c55",
+   "target-credit": "",
+   "source-credit": "",
+   "end": null,
+   "begin": null
+  },
+  {
+   "target-credit": "",
+   "source-credit": "",
+   "type": "other databases",
+   "ended": false,
+   "type-id": "d94fb61c-fa20-4e3c-a19a-71a949fb2c55",
+   "attributes": [],
+   "begin": null,
+   "end": null,
+   "target-type": "url",
+   "direction": "forward",
+   "attribute-values": {},
+   "attribute-ids": {},
+   "url": {
+    "id": "b42fd89d-12bd-40df-9a4e-8063ca599085",
+    "resource": "https://www5.atwiki.jp/hmiku/pages/12651.html"
+   }
+  },
+  {
+   "target-credit": "",
+   "source-credit": "",
+   "type": "other databases",
+   "ended": false,
+   "type-id": "d94fb61c-fa20-4e3c-a19a-71a949fb2c55",
+   "attributes": [],
+   "begin": null,
+   "end": null,
+   "target-type": "url",
+   "direction": "forward",
+   "attribute-values": {},
+   "attribute-ids": {},
+   "url": {
+    "id": "3c9a5724-a979-4c25-a5c8-fd8df1166404",
+    "resource": "https://www.mobygames.com/person/949133"
+   }
+  },
+  {
+   "attribute-ids": {},
+   "attribute-values": {},
+   "direction": "forward",
+   "target-type": "url",
+   "url": {
+    "resource": "https://www.patreon.com/kikuo_sound",
+    "id": "ac4940a6-29f2-43d8-8d4f-4fd2f73ec1b5"
+   },
+   "attributes": [],
+   "type-id": "6f77d54e-1d81-4e1a-9ea5-37947577151b",
+   "ended": false,
+   "type": "patronage",
+   "source-credit": "",
+   "target-credit": "",
+   "end": null,
+   "begin": null
+  },
+  {
+   "target-credit": "",
+   "source-credit": "",
+   "attributes": [],
+   "type": "purchase for download",
+   "type-id": "f8319a2f-f824-4617-81c8-be6560b3b203",
+   "ended": false,
+   "begin": null,
+   "end": null,
+   "target-type": "url",
+   "direction": "forward",
+   "attribute-ids": {},
+   "attribute-values": {},
+   "url": {
+    "resource": "https://itunes.apple.com/jp/artist/id329020708",
+    "id": "ff557706-da88-4ace-ac9e-c6416c27af73"
+   }
+  },
+  {
+   "type-id": "f8319a2f-f824-4617-81c8-be6560b3b203",
+   "ended": false,
+   "type": "purchase for download",
+   "attributes": [],
+   "source-credit": "",
+   "target-credit": "",
+   "end": null,
+   "begin": null,
+   "attribute-values": {},
+   "attribute-ids": {},
+   "direction": "forward",
+   "target-type": "url",
+   "url": {
+    "id": "3f87f117-e08f-4796-91a8-7f049eb61b5e",
+    "resource": "https://itunes.apple.com/jp/artist/id461189876"
+   }
+  },
+  {
+   "url": {
+    "resource": "https://mora.jp/artist/166395/",
+    "id": "c40bf10c-fa36-4070-89f6-0c003c23892a"
+   },
+   "attribute-ids": {},
+   "attribute-values": {},
+   "direction": "forward",
+   "target-type": "url",
+   "end": null,
+   "begin": null,
+   "attributes": [],
+   "type-id": "f8319a2f-f824-4617-81c8-be6560b3b203",
+   "ended": false,
+   "type": "purchase for download",
+   "source-credit": "",
+   "target-credit": ""
+  },
+  {
+   "direction": "forward",
+   "target-type": "url",
+   "attribute-values": {},
+   "attribute-ids": {},
+   "url": {
+    "resource": "https://ototoy.jp/_/default/a/64058",
+    "id": "3d46215f-322f-43a1-a816-f0e0654c246d"
+   },
+   "source-credit": "",
+   "target-credit": "",
+   "type-id": "f8319a2f-f824-4617-81c8-be6560b3b203",
+   "ended": false,
+   "type": "purchase for download",
+   "attributes": [],
+   "begin": null,
+   "end": null
+  },
+  {
+   "attribute-values": {},
+   "attribute-ids": {},
+   "target-type": "url",
+   "direction": "forward",
+   "url": {
+    "id": "3c9193a1-4a6e-48c5-8133-2037c4c226c7",
+    "resource": "https://www.cdjapan.co.jp/person/700416360"
+   },
+   "type": "purchase for mail-order",
+   "ended": false,
+   "type-id": "611b1862-67af-4253-a64f-34adba305d1d",
+   "attributes": [],
+   "target-credit": "",
+   "source-credit": "",
+   "end": null,
+   "begin": null
+  },
+  {
+   "end": null,
+   "begin": "2006-06-15",
+   "ended": false,
+   "type-id": "99429741-f3f6-484b-84f8-23af51991770",
+   "type": "social network",
+   "attributes": [],
+   "source-credit": "",
+   "target-credit": "",
+   "url": {
+    "resource": "https://www.last.fm/user/kikk",
+    "id": "2ecf81cc-2698-4337-8913-078285911641"
+   },
+   "attribute-values": {},
+   "attribute-ids": {},
+   "direction": "forward",
+   "target-type": "url"
+  },
+  {
+   "url": {
+    "resource": "https://fedibird.com/@kikuo",
+    "id": "e9b332f9-b6ba-4438-a25f-7d0f7db6c81b"
+   },
+   "attribute-values": {},
+   "attribute-ids": {},
+   "direction": "forward",
+   "target-type": "url",
+   "end": null,
+   "begin": null,
+   "type-id": "99429741-f3f6-484b-84f8-23af51991770",
+   "ended": false,
+   "type": "social network",
+   "attributes": [],
+   "source-credit": "",
+   "target-credit": ""
+  },
+  {
+   "url": {
+    "resource": "https://mixi.jp/show_friend.pl?id=2978144",
+    "id": "6465be09-b125-4c55-8dc5-24aff29df749"
+   },
+   "attribute-ids": {},
+   "attribute-values": {},
+   "target-type": "url",
+   "direction": "forward",
+   "end": null,
+   "begin": null,
+   "attributes": [],
+   "type": "social network",
+   "type-id": "99429741-f3f6-484b-84f8-23af51991770",
+   "ended": false,
+   "target-credit": "",
+   "source-credit": ""
+  },
+  {
+   "source-credit": "",
+   "target-credit": "",
+   "attributes": [],
+   "ended": false,
+   "type-id": "99429741-f3f6-484b-84f8-23af51991770",
+   "type": "social network",
+   "begin": null,
+   "end": null,
+   "direction": "forward",
+   "target-type": "url",
+   "attribute-ids": {},
+   "attribute-values": {},
+   "url": {
+    "id": "75d0f0a8-bcca-443d-b001-7f5d48b4e91d",
+    "resource": "https://open.spotify.com/user/kikuo_sound"
+   }
+  },
+  {
+   "url": {
+    "id": "18b02ee3-992f-4c80-89f7-1edab0a94705",
+    "resource": "https://twitter.com/asianmelan"
+   },
+   "target-type": "url",
+   "direction": "forward",
+   "attribute-values": {},
+   "attribute-ids": {},
+   "begin": null,
+   "end": null,
+   "target-credit": "",
+   "source-credit": "",
+   "type": "social network",
+   "ended": false,
+   "type-id": "99429741-f3f6-484b-84f8-23af51991770",
+   "attributes": []
+  },
+  {
+   "url": {
+    "id": "07d4dad0-3d28-4f66-a598-0298f050b6ec",
+    "resource": "https://twitter.com/kikuo_sound"
+   },
+   "target-type": "url",
+   "direction": "forward",
+   "attribute-values": {},
+   "attribute-ids": {},
+   "begin": null,
+   "end": null,
+   "target-credit": "",
+   "source-credit": "",
+   "type": "social network",
+   "ended": false,
+   "type-id": "99429741-f3f6-484b-84f8-23af51991770",
+   "attributes": []
+  },
+  {
+   "begin": null,
+   "end": null,
+   "source-credit": "",
+   "target-credit": "",
+   "attributes": [],
+   "ended": false,
+   "type-id": "99429741-f3f6-484b-84f8-23af51991770",
+   "type": "social network",
+   "url": {
+    "id": "54265f28-f806-419d-8d61-baef980ffd95",
+    "resource": "https://www.facebook.com/KikuoWorld"
+   },
+   "direction": "forward",
+   "target-type": "url",
+   "attribute-ids": {},
+   "attribute-values": {}
+  },
+  {
+   "attribute-ids": {},
+   "attribute-values": {},
+   "direction": "forward",
+   "target-type": "url",
+   "url": {
+    "id": "9f7be126-1aef-4fe1-bc16-f1564a50f029",
+    "resource": "https://www.instagram.com/kikuo_sound/"
+   },
+   "attributes": [],
+   "ended": false,
+   "type-id": "99429741-f3f6-484b-84f8-23af51991770",
+   "type": "social network",
+   "source-credit": "",
+   "target-credit": "",
+   "end": null,
+   "begin": null
+  },
+  {
+   "url": {
+    "id": "baa52b5e-b26a-4b96-8fa8-9f5bfe080677",
+    "resource": "https://soundcloud.com/asianmelan"
+   },
+   "target-type": "url",
+   "direction": "forward",
+   "attribute-ids": {},
+   "attribute-values": {},
+   "begin": null,
+   "end": null,
+   "target-credit": "",
+   "source-credit": "",
+   "attributes": [],
+   "type": "soundcloud",
+   "ended": false,
+   "type-id": "89e4a949-0976-440d-bda1-5f772c1e5710"
+  },
+  {
+   "url": {
+    "resource": "https://soundcloud.com/kikuosound",
+    "id": "cc306e16-30d1-476a-aa15-9eecbaefac40"
+   },
+   "target-type": "url",
+   "direction": "forward",
+   "attribute-ids": {},
+   "attribute-values": {},
+   "begin": null,
+   "end": null,
+   "target-credit": "",
+   "source-credit": "",
+   "attributes": [],
+   "type": "soundcloud",
+   "ended": false,
+   "type-id": "89e4a949-0976-440d-bda1-5f772c1e5710"
+  },
+  {
+   "type": "streaming",
+   "type-id": "63cc5d1f-f096-4c94-a43f-ecb32ea94161",
+   "ended": false,
+   "attributes": [],
+   "target-credit": "",
+   "source-credit": "",
+   "end": null,
+   "begin": null,
+   "attribute-values": {},
+   "attribute-ids": {},
+   "target-type": "url",
+   "direction": "forward",
+   "url": {
+    "resource": "https://music.amazon.co.jp/artists/B006H0XO1O",
+    "id": "f3984512-b92c-4435-82fb-289113804e28"
+   }
+  },
+  {
+   "end": null,
+   "begin": null,
+   "attributes": [],
+   "type": "streaming",
+   "ended": false,
+   "type-id": "63cc5d1f-f096-4c94-a43f-ecb32ea94161",
+   "target-credit": "",
+   "source-credit": "",
+   "url": {
+    "id": "b7d64e01-5a2f-43f5-bb1d-751cc2f40b1f",
+    "resource": "https://music.apple.com/jp/artist/1027043936"
+   },
+   "attribute-ids": {},
+   "attribute-values": {},
+   "target-type": "url",
+   "direction": "forward"
+  },
+  {
+   "url": {
+    "id": "798ee347-4fda-4781-918a-e6109ae1d313",
+    "resource": "https://music.apple.com/jp/artist/329020708"
+   },
+   "direction": "forward",
+   "target-type": "url",
+   "attribute-values": {},
+   "attribute-ids": {},
+   "begin": null,
+   "end": null,
+   "source-credit": "",
+   "target-credit": "",
+   "type-id": "63cc5d1f-f096-4c94-a43f-ecb32ea94161",
+   "ended": false,
+   "type": "streaming",
+   "attributes": []
+  },
+  {
+   "url": {
+    "resource": "https://music.apple.com/us/artist/1027043936",
+    "id": "7fe6f002-80ec-4539-8ab4-7afb278d7b7a"
+   },
+   "attribute-ids": {},
+   "attribute-values": {},
+   "direction": "forward",
+   "target-type": "url",
+   "end": null,
+   "begin": null,
+   "attributes": [],
+   "type-id": "63cc5d1f-f096-4c94-a43f-ecb32ea94161",
+   "ended": false,
+   "type": "streaming",
+   "source-credit": "",
+   "target-credit": ""
+  },
+  {
+   "end": null,
+   "begin": null,
+   "attributes": [],
+   "type": "streaming",
+   "ended": false,
+   "type-id": "63cc5d1f-f096-4c94-a43f-ecb32ea94161",
+   "target-credit": "",
+   "source-credit": "",
+   "url": {
+    "id": "72962732-cb3b-4e82-8bc9-95fdd571d6ee",
+    "resource": "https://music.apple.com/us/artist/329020708"
+   },
+   "attribute-ids": {},
+   "attribute-values": {},
+   "target-type": "url",
+   "direction": "forward"
+  },
+  {
+   "attributes": [],
+   "type": "streaming",
+   "ended": false,
+   "type-id": "63cc5d1f-f096-4c94-a43f-ecb32ea94161",
+   "target-credit": "",
+   "source-credit": "",
+   "end": null,
+   "begin": null,
+   "attribute-ids": {},
+   "attribute-values": {},
+   "target-type": "url",
+   "direction": "forward",
+   "url": {
+    "id": "de8a39a6-7d8c-498f-9484-45c2ad7e0f4d",
+    "resource": "https://music.line.me/webapp/artist/mi0000000028681c4c"
+   }
+  },
+  {
+   "attribute-values": {},
+   "attribute-ids": {},
+   "direction": "forward",
+   "target-type": "url",
+   "url": {
+    "id": "40697e3b-01f1-455f-af4d-28b1b28c0833",
+    "resource": "https://tidal.com/artist/4328872"
+   },
+   "ended": false,
+   "type-id": "63cc5d1f-f096-4c94-a43f-ecb32ea94161",
+   "type": "streaming",
+   "attributes": [],
+   "source-credit": "",
+   "target-credit": "",
+   "end": null,
+   "begin": null
+  },
+  {
+   "url": {
+    "id": "cf76570a-3b1d-47de-99dc-bfd61e94796a",
+    "resource": "https://www.kkbox.com/jp/artist/WqC6836bMxpS34FKdD"
+   },
+   "direction": "forward",
+   "target-type": "url",
+   "attribute-ids": {},
+   "attribute-values": {},
+   "begin": null,
+   "end": null,
+   "source-credit": "",
+   "target-credit": "",
+   "attributes": [],
+   "type-id": "63cc5d1f-f096-4c94-a43f-ecb32ea94161",
+   "ended": false,
+   "type": "streaming"
+  },
+  {
+   "begin": null,
+   "end": null,
+   "source-credit": "",
+   "target-credit": "",
+   "ended": false,
+   "type-id": "0af15ab3-c615-46d6-b95b-a5fcd2a92ed9",
+   "type": "vgmdb",
+   "attributes": [],
+   "url": {
+    "resource": "https://vgmdb.net/artist/2358",
+    "id": "a2b92d9f-1dfd-4337-9f78-f385e5b7f36e"
+   },
+   "direction": "forward",
+   "target-type": "url",
+   "attribute-values": {},
+   "attribute-ids": {}
+  },
+  {
+   "type": "video channel",
+   "type-id": "d86c9450-b6d0-4760-a275-e7547495b48b",
+   "ended": false,
+   "attributes": [],
+   "target-credit": "",
+   "source-credit": "",
+   "end": null,
+   "begin": null,
+   "attribute-values": {},
+   "attribute-ids": {},
+   "target-type": "url",
+   "direction": "forward",
+   "url": {
+    "id": "3d73d103-d533-4896-bbac-2ead16b136f7",
+    "resource": "http://dic.nicovideo.jp/a/%E3%81%8D%E3%81%8F%E3%81%8A"
+   }
+  },
+  {
+   "begin": null,
+   "end": null,
+   "source-credit": "",
+   "target-credit": "",
+   "attributes": [],
+   "type-id": "d86c9450-b6d0-4760-a275-e7547495b48b",
+   "ended": false,
+   "type": "video channel",
+   "url": {
+    "id": "2b822e43-bcc6-4936-8f82-62d35b64a6c6",
+    "resource": "https://space.bilibili.com/423855718"
+   },
+   "direction": "forward",
+   "target-type": "url",
+   "attribute-ids": {},
+   "attribute-values": {}
+  },
+  {
+   "url": {
+    "resource": "https://www.nicovideo.jp/user/432349",
+    "id": "34bf4f8a-141f-442a-9352-5aa428623ed3"
+   },
+   "direction": "forward",
+   "target-type": "url",
+   "attribute-values": {},
+   "attribute-ids": {},
+   "begin": null,
+   "end": null,
+   "source-credit": "",
+   "target-credit": "",
+   "type-id": "d86c9450-b6d0-4760-a275-e7547495b48b",
+   "ended": false,
+   "type": "video channel",
+   "attributes": []
+  },
+  {
+   "begin": null,
+   "end": null,
+   "source-credit": "",
+   "target-credit": "",
+   "attributes": [],
+   "type-id": "d86c9450-b6d0-4760-a275-e7547495b48b",
+   "ended": false,
+   "type": "video channel",
+   "url": {
+    "resource": "http://www.nicovideo.jp/mylist/19082290",
+    "id": "f70631df-f04e-49c7-96f2-4701d51f9b98"
+   },
+   "direction": "forward",
+   "target-type": "url",
+   "attribute-ids": {},
+   "attribute-values": {}
+  },
+  {
+   "end": null,
+   "begin": null,
+   "attributes": [],
+   "ended": false,
+   "type-id": "689870a4-a1e4-4912-b17f-7b2664215698",
+   "type": "wikidata",
+   "source-credit": "",
+   "target-credit": "",
+   "url": {
+    "id": "9195b015-55c5-42f4-8c1e-090a88d4ba2f",
+    "resource": "https://www.wikidata.org/wiki/Q11264741"
+   },
+   "attribute-ids": {},
+   "attribute-values": {},
+   "direction": "forward",
+   "target-type": "url"
+  },
+  {
+   "begin": null,
+   "end": null,
+   "source-credit": "",
+   "target-credit": "",
+   "ended": false,
+   "type-id": "6a540e5b-58c6-4192-b6ba-dbc71ec8fcf0",
+   "type": "youtube",
+   "attributes": [],
+   "url": {
+    "resource": "https://www.youtube.com/channel/UCq3vSkJtBZdBjC8yrG-1xmA",
+    "id": "c378460d-8c5a-4912-9b23-bd29d9d659d5"
+   },
+   "direction": "forward",
+   "target-type": "url",
+   "attribute-values": {},
+   "attribute-ids": {}
+  },
+  {
+   "begin": null,
+   "end": null,
+   "source-credit": "",
+   "target-credit": "",
+   "type-id": "631712a0-7525-42ba-b7a3-605aa7a238c4",
+   "ended": false,
+   "type": "youtube music",
+   "attributes": [],
+   "url": {
+    "resource": "https://music.youtube.com/channel/UCsrf178D7cjgbhrxfcIWcXg",
+    "id": "31156156-e6d5-4649-9f18-59eef6cad004"
+   },
+   "direction": "forward",
+   "target-type": "url",
+   "attribute-values": {},
+   "attribute-ids": {}
+  }
+ ],
+ "disambiguation": "Vocaloid producer",
+ "life-span": {
+  "begin": "1988-09-21",
+  "ended": false,
+  "end": null
+ },
+ "gender": "Male",
+ "aliases": [
+  {
+   "end": null,
+   "begin": null,
+   "ended": false,
+   "type-id": "1937e404-b981-3cb7-8151-4c86ebfc8d8e",
+   "type": "Search hint",
+   "sort-name": "Kikou",
+   "name": "Kikou",
+   "locale": null,
+   "primary": null
+  },
+  {
+   "end": null,
+   "begin": null,
+   "sort-name": "Kikuchi Keisuke",
+   "type": "Legal name",
+   "type-id": "d4dcd0c0-b341-3612-a332-c0ce797b25cf",
+   "ended": false,
+   "primary": false,
+   "locale": "en",
+   "name": "Kikuchi Keisuke"
+  },
+  {
+   "end": null,
+   "begin": null,
+   "ended": false,
+   "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc",
+   "type": "Artist name",
+   "sort-name": "Kikuo",
+   "name": "Kikuo",
+   "locale": "en",
+   "primary": true
+  },
+  {
+   "begin": "2003",
+   "end": null,
+   "locale": null,
+   "primary": null,
+   "name": "kikk",
+   "sort-name": "kikk",
+   "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc",
+   "ended": true,
+   "type": "Artist name"
+  },
+  {
+   "begin": null,
+   "end": null,
+   "primary": true,
+   "locale": "ja",
+   "name": "\u304d\u304f\u304a",
+   "sort-name": "\u304d\u304f\u304a",
+   "type": "Artist name",
+   "ended": false,
+   "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc"
+  },
+  {
+   "sort-name": "\u304d\u304f\u304a\u3068\u30fc\u3093",
+   "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc",
+   "ended": false,
+   "type": "Artist name",
+   "locale": null,
+   "primary": null,
+   "name": "\u304d\u304f\u304a\u3068\u30fc\u3093",
+   "end": null,
+   "begin": null
+  },
+  {
+   "begin": null,
+   "end": null,
+   "name": "\u304d\u3063\u304f",
+   "locale": null,
+   "primary": null,
+   "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc",
+   "ended": false,
+   "type": "Artist name",
+   "sort-name": "\u304d\u3063\u304f"
+  },
+  {
+   "begin": "2001",
+   "end": "2004-04-29",
+   "primary": null,
+   "locale": null,
+   "name": "\u304d\u3063\u304f\u306e\u30b7\u30e7\u30a6\u30fb\u30bf\u30a4\u30e0\uff01",
+   "sort-name": "\u304d\u3063\u304f\u306e\u30b7\u30e7\u30a6\u30fb\u30bf\u30a4\u30e0\uff01",
+   "type": "Artist name",
+   "ended": true,
+   "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc"
+  },
+  {
+   "begin": null,
+   "end": "2014-01-03",
+   "name": "\u5730\u7344\u5e95\u8fba",
+   "locale": null,
+   "primary": null,
+   "ended": true,
+   "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc",
+   "type": "Artist name",
+   "sort-name": "\u5730\u7344\u5e95\u8fba"
+  },
+  {
+   "begin": null,
+   "end": null,
+   "locale": null,
+   "primary": null,
+   "name": "\u83ca\u5730\u6075\u4ecb",
+   "sort-name": "\u83ca\u5730\u6075\u4ecb",
+   "ended": false,
+   "type-id": "d4dcd0c0-b341-3612-a332-c0ce797b25cf",
+   "type": "Legal name"
+  }
+ ],
+ "begin-area": {
+  "disambiguation": "",
+  "name": "Kanagawa",
+  "iso-3166-2-codes": [
+   "JP-14"
+  ],
+  "id": "1f43adbe-9020-40bd-9fb9-82b2905acfb5",
+  "sort-name": "Kanagawa",
+  "type": null,
+  "type-id": null
+ },
+ "ipis": [
+  "00639789282"
+ ],
+ "area": {
+  "sort-name": "Japan",
+  "iso-3166-1-codes": [
+   "JP"
+  ],
+  "type": null,
+  "type-id": null,
+  "disambiguation": "",
+  "name": "Japan",
+  "id": "2db42837-c832-3c27-b4a3-08198f75693c"
+ },
+ "name": "\u304d\u304f\u304a",
+ "end-area": null,
+ "isnis": [
+  "0000000373008006"
+ ],
+ "id": "23987750-a64d-4241-a147-2213890464a2"
+}

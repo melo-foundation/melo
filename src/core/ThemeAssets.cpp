@@ -29,7 +29,6 @@ bool isSoundName(const QString& name) {
 
 namespace {
 
-// `src` and `image`, and a JSON Pointer ending in one (an advanced entry's `set` and `add`)
 bool pictureKey(const QString& key) {
     if (key == QLatin1String("src") || key == QLatin1String("image")) return true;
     return key.startsWith(QLatin1Char('/'))
@@ -61,12 +60,10 @@ QJsonValue mapValue(const QJsonValue& v, const std::function<QString(const QStri
 
 bool pictureSuffix(const QString& name) { return !pictureFormat(name).isEmpty(); }
 
-// what to save a picture as, for an error
 QString formatLabel(const QByteArray& format) {
     return format == "webp" ? QStringLiteral("WebP") : QString::fromLatin1(format.toUpper());
 }
 
-// An SVG names nothing outside itself: no entities, no href or url() but a #fragment.
 bool svgSelfContained(const QByteArray& bytes) {
     static const QRegularExpression url(QStringLiteral("url\\(\\s*['\"]?\\s*([^'\"\\s)])"),
                                         QRegularExpression::CaseInsensitiveOption);
@@ -98,10 +95,8 @@ bool svgSelfContained(const QByteArray& bytes) {
     return !r.hasError();
 }
 
-// a file a theme carries: a picture, or a sound (the startup sound)
 bool assetSuffix(const QString& name) { return pictureSuffix(name) || isSoundName(name); }
 
-// the archive's shared leading folder, when theme.json is not at its root
 QString sharedPrefix(const QStringList& names) {
     if (names.contains(themeEntry())) return {};
     QString prefix;
@@ -115,7 +110,7 @@ QString sharedPrefix(const QStringList& names) {
     return prefix;
 }
 
-}   // namespace
+}
 
 QJsonObject mapPictures(const QJsonObject& theme, const std::function<QString(const QString&)>& fn) {
     return mapObject(theme, fn);
@@ -163,7 +158,6 @@ bool localScheme(const QString& ref) {
     const QRegularExpressionMatch m = scheme.match(ref);
     if (!m.hasMatch()) return true;
     const QString s = m.captured(1).toLower();
-    // one letter is a Windows drive
     return s.size() == 1 || s == QLatin1String("file") || s == QLatin1String("qrc") || s == QLatin1String("image");
 }
 
@@ -173,7 +167,6 @@ QString checkDataUrl(const QString& ref) {
     if (!ref.startsWith(QLatin1String("data:image/"), Qt::CaseInsensitive) || comma < 0) return bad;
     const QString head = ref.mid(11, comma - 11);
     if (!head.endsWith(QLatin1String(";base64"), Qt::CaseInsensitive)) return bad;
-    // base64 is 4 characters per 3 bytes
     if (qint64(ref.size() - comma - 1) / 4 * 3 > kMaxPictureBytes)
         return QStringLiteral("A data: picture is over %1 MB. Save it as a file beside the theme.").arg(kMaxPictureBytes >> 20);
     const QString type = head.section(QLatin1Char(';'), 0, 0).section(QLatin1Char('+'), 0, 0).toLower();
@@ -216,7 +209,6 @@ QString checkSound(const QString& name, const QByteArray& bytes) {
     if (!isSoundName(name)) return QStringLiteral("%1 is not a sound.").arg(name);
     if (bytes.size() > kMaxPictureBytes)
         return QStringLiteral("%1 is over %2 MB.").arg(name).arg(kMaxPictureBytes >> 20);
-    // by content: Ogg, FLAC, WAVE, MP3 with an ID3 tag or a frame sync
     const bool ogg = bytes.startsWith("OggS"), flac = bytes.startsWith("fLaC");
     const bool wav = bytes.startsWith("RIFF") && bytes.mid(8, 4) == "WAVE";
     const bool mp3 = bytes.startsWith("ID3")
@@ -232,10 +224,7 @@ QString checkAsset(const QString& name, const QByteArray& bytes) {
 }
 
 namespace {
-// The format check both callers share: `dev` holds the picture `name`, `svg` its
-// bytes when it is an SVG. Leaves `dev` at its start.
 QString checkFormat(const QString& name, const QByteArray& want, QIODevice* dev, const QByteArray& svg) {
-    // the content names the format, and the name has to agree with it
     QImageReader sniff(dev);
     sniff.setDecideFormatFromContent(true);
     const QByteArray got = sniff.format();
@@ -252,7 +241,7 @@ QString overSide(const QString& name, const QSize& size) {
         return QStringLiteral("%1 is over %2 pixels a side.").arg(name).arg(kMaxPictureSide);
     return {};
 }
-}   // namespace
+}
 
 QString checkPicture(const QString& name, const QByteArray& bytes) {
     const QByteArray want = pictureFormat(name);
@@ -273,7 +262,6 @@ QString checkPicture(const QString& name, const QByteArray& bytes) {
 }
 
 namespace {
-// an APNG's frame count, from its acTL chunk; 1 for any other PNG
 int apngFrames(const QByteArray& b) {
     qsizetype at = 8;
     while (at + 12 <= b.size()) {
@@ -288,7 +276,7 @@ int apngFrames(const QByteArray& b) {
     }
     return 1;
 }
-}   // namespace
+}
 
 qint64 decodedBytes(const QString& name, const QByteArray& bytes, int* frames) {
     QBuffer buf;
@@ -356,8 +344,6 @@ bool looksLikeArchive(const QByteArray& bytes) {
     return bytes.startsWith(QByteArrayLiteral("PK\x03\x04")) || bytes.startsWith(QByteArrayLiteral("PK\x05\x06"));
 }
 
-// What the kept pictures, and the data: ones, take decoded: within one budget for
-// still pictures and one for moving ones.
 static void budget(Bundle& b) {
     qint64 still = 0, animated = 0;
     int data = 0;
@@ -385,8 +371,6 @@ static void budget(Bundle& b) {
         b.error = QStringLiteral("The moving pictures are over %1 MB decoded. Use fewer or shorter ones.").arg(kMaxAnimatedDecoded >> 20);
 }
 
-// Every relative picture the theme names, or its @2x, must be in `have`;
-// only those are kept. A package names nothing outside itself but qrc: and data:.
 static void keepNamed(Bundle& b) {
     QMap<QString, QByteArray> kept;
     for (const QString& ref : pictures(b.theme)) {
@@ -415,12 +399,11 @@ Bundle readArchive(const QByteArray& bytes, const Step& step) {
         return b;
     }
     const QString prefix = sharedPrefix(names);
-    // every name and size first, so nothing is inflated from an archive that is refused
     QSet<QString> seen;
     QStringList files;
     qint64 total = 0;
     for (const QString& entry : names) {
-        if (entry.endsWith(QLatin1Char('/'))) continue;   // a folder
+        if (entry.endsWith(QLatin1Char('/'))) continue;
         const QString name = entry.mid(prefix.size());
         if (cleanName(name) != name) { b.error = QStringLiteral("Unsafe path %1 in the archive.").arg(entry); return b; }
         if (zip.isLink(entry)) { b.error = QStringLiteral("%1 in the archive is a link.").arg(entry); return b; }
@@ -555,7 +538,7 @@ bool install(const Bundle& bundle, const QString& dir, QString* error) {
 
 QByteArray pack(const QJsonObject& theme, const QString& ownDir, int* count, const QString& tileKey, const QByteArray& tile) {
     const QString root = ownDir.isEmpty() ? QString() : ownDir + QLatin1Char('/');
-    QHash<QString, QString> named;      // local path -> name in the archive
+    QHash<QString, QString> named;
     QSet<QString> taken;
     QMap<QString, QByteArray> files;
     const auto readPicture = [](const QString& path, QByteArray* out) {
@@ -574,9 +557,9 @@ QByteArray pack(const QJsonObject& theme, const QString& ownDir, int* count, con
         QByteArray data, data2;
         const bool has1 = readPicture(path, &data);
         const bool has2 = readPicture(variant2x(path), &data2);
-        if (!has1 && !has2) return QString();   // a package names nothing outside itself
+        if (!has1 && !has2) return QString();
         QString name = !root.isEmpty() && path.startsWith(root) ? cleanName(path.mid(root.size())) : QString();
-        if (name.startsWith(tileFolder(), Qt::CaseInsensitive)) name.clear();   // the tile's folder
+        if (name.startsWith(tileFolder(), Qt::CaseInsensitive)) name.clear();
         if (name.isEmpty()) {
             const QFileInfo fi(path);
             const QString stem = (isSoundName(path) ? QStringLiteral("sounds/") : QStringLiteral("pictures/"))
@@ -601,4 +584,4 @@ QByteArray pack(const QJsonObject& theme, const QString& ownDir, int* count, con
     return zip.finish();
 }
 
-}   // namespace ThemeAssets
+}

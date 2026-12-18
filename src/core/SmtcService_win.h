@@ -7,14 +7,11 @@ class PlaybackCoordinator;
 class PlayerState;
 class QWindow;
 
-// Windows' System Media Transport Controls: media keys with melo unfocused, and
-// the track, art, position and transport in the volume flyout and lock screen.
 class SmtcService : public QObject {
     Q_OBJECT
 public:
     SmtcService(PlaybackCoordinator* player, PlayerState* state, QObject* parent = nullptr);
     ~SmtcService() override;
-    // The session belongs to one window; melo's main window, which outlives the mini player's swaps.
     void setWindow(QWindow* w);
 
 private:

@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { mkdtempSync, rmSync, existsSync, readFileSync } from "fs";
-import { tmpdir } from "os";
+import { rmSync, existsSync, readFileSync } from "fs";
 import { join } from "path";
 import { setEnv } from "./env";
 import * as gc from "./guest-cookies";
@@ -9,6 +8,7 @@ import {
   SeedQueue, seedTracks, freeName, createSeedProfile, ACTIVE_PROFILE, CONCURRENCY, WATCH_S, UNKNOWN_LENGTH_S,
   type SeedDeps, type SeedProgress,
 } from "./profile-seed";
+import { tempDir } from "./test-temp";
 
 const ids = (n: number) => Array.from({ length: n }, (_, i) => `vid${String(i).padStart(8, "0")}`);
 
@@ -133,7 +133,7 @@ describe("SeedQueue", () => {
 });
 
 describe("making the profile", () => {
-  const dir = mkdtempSync(join(tmpdir(), "melo-seed-"));
+  const dir = tempDir("melo-seed-");
   const realFetch = globalThis.fetch;
   const sent: string[] = [];
   beforeAll(() => {

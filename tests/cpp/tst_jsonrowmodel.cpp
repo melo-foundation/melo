@@ -3,9 +3,6 @@
 
 #include "JsonRowModel.h"
 
-// Scroll-position regression guard: JsonRowModel.reset must NOT hard-reset
-// (which drops every view's scroll position) for the common library
-// mutations — field flips, one insertion, one removal. Only reorders may.
 class TstJsonRowModel : public QObject {
     Q_OBJECT
 
@@ -40,8 +37,8 @@ private slots:
 
         QCOMPARE(resets.count(), 0);
         QCOMPARE(inserted.count(), 1);
-        QCOMPARE(inserted.first().at(1).toInt(), 1);   // first
-        QCOMPARE(inserted.first().at(2).toInt(), 1);   // last
+        QCOMPARE(inserted.first().at(1).toInt(), 1);
+        QCOMPARE(inserted.first().at(2).toInt(), 1);
         QCOMPARE(m.count(), 3);
         QCOMPARE(m.get(1)["trackId"].toString(), "b");
     }
@@ -80,17 +77,15 @@ private slots:
         QSignalSpy resets(&m, &QAbstractItemModel::modelAboutToBeReset);
         m.reset({row("c", "C"), row("b", "B"), row("a", "A")});
 
-        QCOMPARE(resets.count(), 1);   // sort change: jump to top is expected
+        QCOMPARE(resets.count(), 1);
         QCOMPARE(m.get(0)["trackId"].toString(), "c");
     }
 
-    // Opted in (the album cards): a pure reorder is a layout change, so views
-    // keep their delegates and their scroll position.
     void reorderKeepsRowsWhenAsked() {
         JsonRowModel m({"trackId", "title"});
         m.setKeepRowsOnReorder(true);
         m.reset({row("a", "A"), row("b", "B"), row("c", "C")});
-        const QPersistentModelIndex held = m.index(0);   // "a"
+        const QPersistentModelIndex held = m.index(0);
 
         QSignalSpy resets(&m, &QAbstractItemModel::modelAboutToBeReset);
         QSignalSpy layouts(&m, &QAbstractItemModel::layoutChanged);
@@ -103,7 +98,6 @@ private slots:
         QCOMPARE(held.row(), 2);
     }
 
-    // A different set of keys is not a reorder, opted in or not.
     void keepRowsStillResetsOnNewKeys() {
         JsonRowModel m({"trackId", "title"});
         m.setKeepRowsOnReorder(true);

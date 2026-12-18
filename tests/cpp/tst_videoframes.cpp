@@ -8,12 +8,9 @@
 #include <set>
 #include <string>
 
-// The surface asks for "the newest frame at or under the audio position"; this
-// is everything that rule must do, without a decoder.
 class TstVideoFrames : public QObject {
     Q_OBJECT
     static VideoFrame f(double pts, uint64_t gen = 0) { return VideoFrame{pts, gen, nullptr}; }
-    // Compares a row-major matrix with a published YUV→RGB table, entry by entry, within tol.
     static void rows(const std::array<float, 16>& got, std::initializer_list<float> want, double tol) {
         QCOMPARE(want.size(), size_t(16));
         int i = 0;
@@ -44,7 +41,7 @@ private slots:
         VideoFrameRing r;
         r.push(f(0.00)); r.push(f(0.04)); r.push(f(0.08)); r.push(f(0.12));
         r.take(0.09);
-        QVERIFY(!r.take(0.09));                        // 0.08 is gone
+        QVERIFY(!r.take(0.09));
         QCOMPARE(r.take(0.20)->pts, 0.12);
     }
     void nothingQualifiesMeansNoFrameAndNothingLost() {
@@ -59,15 +56,15 @@ private slots:
         r.push(f(0.00, 0)); r.push(f(0.04, 0));
         r.bumpGeneration();
         QCOMPARE(r.generation(), uint64_t(1));
-        r.push(f(0.02, 0));                            // decoded before the flush, pushed after
+        r.push(f(0.02, 0));
         r.push(f(30.00, 1));
-        QVERIFY(!r.take(0.10));                        // the stale ones never show
+        QVERIFY(!r.take(0.10));
         QCOMPARE(r.take(30.0)->pts, 30.0);
     }
     void aFullRingDropsItsOldest() {
         VideoFrameRing r(3);
         r.push(f(0.0)); r.push(f(0.1)); r.push(f(0.2)); r.push(f(0.3));
-        QVERIFY(!r.take(0.05));                        // 0.0 is gone; 0.1 is past 0.05+lead
+        QVERIFY(!r.take(0.05));
         QCOMPARE(r.take(0.10)->pts, 0.1);
     }
     void newestPtsIsTheLastPushed() {
@@ -77,7 +74,6 @@ private slots:
         QCOMPARE(*r.newestPts(), 0.04);
     }
 
-    // rgbaOf: an RGBA frame is its own RGBA; a planar frame's twin is made once and kept.
     void rgbaOfAnRgbaFrameIsTheFrame() {
         std::shared_ptr<const VideoPixels> p = std::make_shared<VideoPixels>();
         QVERIFY(rgbaOf(p) == p);
@@ -106,7 +102,6 @@ private slots:
         QVERIFY(!rgbaOf(p));
         QVERIFY(!rgbaOf(nullptr));
     }
-    // Decoder probe: hardware first, then AV1, VP9, H.264; names only what decodes.
     void codecPreferenceFollowsTheInstalledDecoders() {
         const std::set<std::string> fedora = {"vp9dec", "dav1ddec", "av1dec"};
         const auto has = [&](const char* n) { return fedora.count(n) > 0; };
@@ -128,7 +123,6 @@ private slots:
               1.f, 1.855600f, 0.f, -0.931439f,  0.f, 0.f, 0.f, 1.f}, 0.002);
     }
     void bt601LimitedMatchesStandard() {
-        // The standard table; Qt's 601 offsets assume a 128/256 chroma centre
         rows(videoColorMatrix({VideoMatrix::BT601, false}),
              {1.1644f, 0.f, 1.5960f, -0.8742f,  1.1644f, -0.3918f, -0.8130f, 0.5317f,
               1.1644f, 2.0172f, 0.f, -1.0856f,  0.f, 0.f, 0.f, 1.f}, 0.002);

@@ -1,7 +1,8 @@
 # Third-party components
 
 melo is © 2026 melo-foundation, GPL-3.0-or-later (see `LICENSE`). The components
-below carry their own terms. The LGPL texts are in `LICENSES/`.
+below carry their own terms. The LGPL and Apache-2.0 texts, AutoEq's MIT text,
+MeCab's BSD text, the IPADIC notice and libsmb2's notice are in `LICENSES/`.
 
 ## In this repository
 
@@ -15,6 +16,7 @@ below carry their own terms. The LGPL texts are in `LICENSES/`.
 | `ext-background-effect-v1` Wayland protocol, from wayland-protocols 1.49 | MIT, notice in the file | `protocols/ext-background-effect-v1.xml` |
 | `xdg-shell` Wayland protocol, from wayland-protocols as vendored in qtwayland 6.11.2 | MIT, notice in the file | `protocols/xdg-shell.xml` |
 | Feather icons `search`, `x`, `shuffle`, `sliders` and `rotate-ccw` (path data) | MIT, notice below | `src/qml/style/Theme.qml`: glyphs `search`, `close`, `shuffle`, `eq`, `revert` |
+| AutoEq ParametricEQ results, github.com/jaakkopasanen/AutoEq commit 7ae0f56d53074872b028649617a22bbb4232feb7 | MIT, text in `LICENSES/AutoEq-MIT.txt` | `resources/autoeq/autoeq.tsv`, built into melo |
 
 ## In the Linux packages (AppImage, rpm, deb, Arch)
 
@@ -36,7 +38,7 @@ The full AppImage also ships:
 
 | Component | Licence |
 |---|---|
-| GStreamer 1.0 core and the base, good and bad plugins it uses | LGPL-2.1-or-later |
+| GStreamer 1.0 core and the base, good, bad and ugly (`asf`) plugins it uses | LGPL-2.1-or-later |
 | GStreamer `faad` plugin and libfaad2 | GPL-2.0-or-later |
 | glib, glib-networking | LGPL-2.1-or-later |
 | libsoup 2.4 | LGPL-2.0-or-later |
@@ -68,7 +70,7 @@ files and the SPDX texts in `share/melo/arch-licenses/`. Among them:
 | Mesa 26.2.3 (Arch) | MIT AND BSD-3-Clause AND SGI-B-2.0 |
 | LLVM 22.1.8 libraries, X86 and AMDGPU targets only, from github.com/pkgforge-dev/archlinux-pkgs-debloated | Apache-2.0 WITH LLVM-exception |
 | libglvnd | BSD-like, text in `share/melo/arch-licenses/libglvnd/` |
-| GStreamer 1.0 core and the base and good plugins it uses | LGPL-2.1-or-later |
+| GStreamer 1.0 core and the base, good and ugly (`asf`) plugins it uses | LGPL-2.1-or-later |
 | GStreamer bad plugins, modified (`av1parse`) | LGPL-2.1-or-later |
 | GStreamer `faad` plugin and libfaad2 | GPL-2.0-or-later |
 | glib, glib-networking, libsoup 3, GnuTLS | LGPL-2.1-or-later (libsoup: LGPL-2.0-or-later) |
@@ -109,12 +111,42 @@ Bundled into `melo-sidecar.mjs`:
 | Component | Licence |
 |---|---|
 | youtubei.js | MIT |
-| @bufbuild/protobuf | Apache-2.0 AND BSD-3-Clause |
+| @bufbuild/protobuf | Apache-2.0 (text in `LICENSES/Apache-2.0.txt`) AND BSD-3-Clause |
 | fflate | MIT |
 | meriyah | ISC |
 | bgutils-js | MIT |
 | openpgp 6.3.2 | LGPL-3.0-or-later |
 | tldts 7.4.10, with the Public Suffix List | MIT; the list MPL-2.0 |
+| wanakana 5.3.1 | MIT |
+
+Bundled into `melo-readings.cjs`:
+
+| Component | Licence |
+|---|---|
+| pinyin-pro 3.29.5 | MIT |
+| any-ascii 0.3.3 | ISC |
+| @romanize/korean 0.1.3 | MIT |
+
+Bundled into `melo-plugin-markup.mjs`:
+
+| Component | Licence |
+|---|---|
+| htmlparser2 12.0.0 | MIT |
+| css-select 7.0.0, css-what 8.1.0, nth-check 3.0.1 | BSD-2-Clause |
+| domhandler 6.0.1, domutils 4.1.2, domelementtype 3.0.0, entities 8.0.0 | BSD-2-Clause |
+| dom-serializer 3.2.0 | MIT |
+| boolbase 2.0.0 | ISC |
+
+`melo-mecab`, beside melo: MeCab 0.996, under its BSD licence (MeCab is also offered under the GPL and the LGPL), text
+in `LICENSES/mecab-BSD.txt`. Modified by melo-foundation for melo on 2026-12-11:
+`patches/mecab-0.996-msvc-static.patch`.
+
+`melo-smb`, beside melo on Linux: libsmb2 7.0.0, LGPL-2.1-or-later, linked statically; its notice is in
+`LICENSES/libsmb2-COPYING.txt`, the LGPL-2.1 text in `LICENSES/LGPL-2.1.txt`. Its source is the release tarball
+`cmake/Smb2.cmake` pins, and melo-smb rebuilds against a changed copy with `cmake --build <build> --target melo-smb`.
+
+Shipped as `readings/ja/` beside the sidecar: mecab-ipadic 2.7.0-20070801, compiled by MeCab to UTF-8; the NAIST and
+ICOT notice is in `LICENSES/mecab-ipadic.txt`.
 
 Shipped as `share/melo/node_modules/`, each package with its own licence file:
 jsdom and its dependencies.
@@ -125,6 +157,14 @@ The packages include up to 800 MilkDrop presets from
 github.com/projectM-visualizer/presets-cream-of-the-crop, each by its own
 author. They were released without a licence; the projectM team treats them as
 public domain and removes any preset on its author's request.
+
+## AutoEq presets
+
+The AutoEq presets are computed from measurements by Auriculares Argentina,
+Bakkwatan, crinacle, DHRME, Fahryst, Filk, freeryder05, Harpo, Headphone.com
+Legacy, Hi End Portable, HypetheSonics, Innerfidelity, Jaytiss, Kazi, kr0mka,
+Kuulokenurkka, oratory1990, Regan Cipher, RikudouGoku, Rtings, Super Review,
+Ted's Squig Hoard and ToneDeafMonk.
 
 ## Downloaded at runtime
 
@@ -169,6 +209,7 @@ lite AppImage's runtime links libfuse 3.15.0 statically, with the runtime's own
   GStreamer, in the Windows build and the anylinux AppImage: the `wasapi2`
   (Windows only) and `videoparsers` plugins of gst-plugins-bad 1.28.7 (Windows)
   or the Arch version (anylinux) with `patches/gst-plugins-bad-1.28.7-wasapi2-buffer-time.patch`,
+  `patches/gst-plugins-bad-1.28.7-wasapi2-exclusive-active.patch` (2026-12-03),
   `patches/gst-plugins-bad-1.28.7-av1parse-broken-tu.patch`,
   `patches/gst-plugins-bad-1.28.9-av1parse-broken-tu.patch` and
   `patches/gst-plugins-bad-1.28.10-av1parse-broken-tu.patch`, written by

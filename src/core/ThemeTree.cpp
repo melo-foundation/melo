@@ -1,5 +1,3 @@
-// The kind tree, greys and tints, and the resolver that turns a raw tree into
-// the palette QML reads. docs/theme-format.md has the format.
 #include <QRegularExpression>
 #include "ThemeFormat.h"
 #include <algorithm>
@@ -9,7 +7,6 @@
 
 namespace ThemeFormat {
 
-// ---- the role tree (src/qml/style/roles.js) ----------------------------------------
 struct RoleRow { const char *id, *parent, *type, *state, *label, *def, *follows; bool floating, group; };
 static const RoleRow kRoles[] = {
 #include "ThemeRoles.inc"
@@ -17,9 +14,9 @@ static const RoleRow kRoles[] = {
 
 struct Tables {
     QHash<QString, const RoleRow*> row;
-    QHash<QString, QString> nodeOf, idOf;          // id -> dotted name and back
+    QHash<QString, QString> nodeOf, idOf;
     QHash<QString, QStringList> chain;
-    QHash<QString, QString> stateNode;             // "<part>:<state>" -> id
+    QHash<QString, QString> stateNode;
     QStringList roles, groups;
 };
 static QString nameOf(const QHash<QString, const RoleRow*>& row, const QString& id) {
@@ -29,9 +26,6 @@ static QString nameOf(const QHash<QString, const RoleRow*>& row, const QString& 
     const QString up = nameOf(row, QLatin1String(r->parent));
     return *r->state ? up + QLatin1Char(':') + QLatin1String(r->state) : up + QLatin1Char('.') + QLatin1String(r->label);
 }
-// An unset node draws from its chain: a state from its part at rest, then the same state of
-// the part's parent, then that parent at rest, and so on up; press tries hover first. A node
-// that follows another draws that node's chain.
 static QStringList chainOf(const Tables& t, const QString& id) {
     QStringList out, carried;
     const auto add = [&out](const QString& n) { if (!n.isEmpty() && !out.contains(n)) out << n; };
@@ -94,7 +88,6 @@ QString canonicalKey(const QString& x) {
     if (t.row.contains(x)) return x;
     const auto it = t.idOf.constFind(x);
     if (it != t.idOf.constEnd()) return *it;
-    // "Accent" is the group now; every other name of formats 11 to 13 is its role
     return legacyNodeIds().value(x, x);
 }
 QStringList legacyRoles() { return tables().roles; }
@@ -111,8 +104,6 @@ QJsonObject nodeParents() {
     return out;
 }
 QStringList kindChain(const QString& x) { return tables().chain.value(canonicalKey(x)); }
-// A part's chain. A toggle's and a slider's ::edge is the part's own: it stops there, so
-// button's or Knob's edge never rings them.
 static QStringList stopEdge(QStringList c, const QString& part) {
     static const QSet<QString> stops{QStringLiteral("toggleOff"), QStringLiteral("toggleOn"),
                                      QStringLiteral("sliderTrack"), QStringLiteral("sliderKnob")};
@@ -121,7 +112,6 @@ static QStringList stopEdge(QStringList c, const QString& part) {
         if (stops.contains(c[i])) return c.mid(0, i + 1);
     return c;
 }
-// the header rule is drawn only where the palette names it: no group or parent fills it in
 static bool ownOnly(const QString& r) { return r == QLatin1String("headerRule"); }
 static QStringList partChain(const QString& x, const QString& part) {
     const QStringList c = kindChain(x);
@@ -178,7 +168,6 @@ QString roleClass(const QString& role) {
     return QStringLiteral("Surfaces");
 }
 
-// ---- colour --------------------------------------------------------------------
 Rgb parseHex(const QString& in) {
     Rgb c;
     const QString s = in.trimmed();
@@ -245,7 +234,6 @@ double deltaE(const Rgb& x, const Rgb& y) {
     return std::sqrt((a.L - b.L) * (a.L - b.L) + (a.a - b.a) * (a.a - b.a) + (a.b - b.b) * (a.b - b.b));
 }
 
-// ---- tints -------------------------------------------------------------------------
 static constexpr double kPi = 3.14159265358979323846;
 Lch lchOf(const Rgb& c) {
     const Lab l = labOf(c);
@@ -254,7 +242,6 @@ Lch lchOf(const Rgb& c) {
     if (h < 0) h += 360;
     return {l.L, C, h};
 }
-// keeps L and hue; a chroma past sRGB comes down to the edge
 Rgb fromLch(const Lch& c, double alpha) {
     const double L = std::clamp(c.L, 0.0, 1.0);
     const double hr = c.h * kPi / 180, da = std::cos(hr), db = std::sin(hr);
@@ -279,8 +266,6 @@ Lch shifted(const TintDef& t) {
     c.h = t.hueSet ? std::fmod(t.shiftH + 360, 360) : std::fmod(c.h + t.shiftH + 360, 360);
     return c;
 }
-// Set is a hue laid over the places, not a new tint: refs are kept against the
-// tint as Shift with no hue turn, so going back to Shift restores every place
 static TintDef unset(const TintDef& t) {
     if (!t.hueSet) return t;
     TintDef u = t;
@@ -296,24 +281,17 @@ QJsonObject placeRef(const Rgb& place, const TintDef& tint, const QString& id) {
         r["c"] = p.C / tc.C;
         r["h"] = p.C < 1e-4 ? 0.0 : wrap180(p.h - tc.h);
     } else {
-        // a grey tint has no hue to be relative to: chroma as an offset from the
-        // unshifted tint, hue as it is; both before the tint's shift, which
-        // placeColour applies to the place itself
         const double base = lchOf(t.colour).C;
         r["dc"] = (std::abs(t.shiftC) < 1e-6 ? p.C : p.C / t.shiftC) - base;
         r["hue"] = std::fmod(p.h - t.shiftH + 720, 360);
     }
-    // alpha as colour: the place's own over the tint's, so it looks the same; at most 1 (it then
-    // draws at the tint's), and against a tint at 0 its own alpha (it draws nothing until the tint rises)
     if (t.colour.ok && t.colour.a < 1) r["a"] = t.colour.a <= 0 ? place.a : std::min(1.0, place.a / t.colour.a);
     return r;
 }
 Rgb placeColour(const QJsonObject& ref, const TintDef& tint, double alpha) {
-    // a ref's own `a` is the slot's alpha, over the colour's; the tint's alpha scales it
     if (ref.value("a").isDouble()) alpha = std::clamp(ref.value("a").toDouble(), 0.0, 1.0);
     alpha *= tint.colour.ok ? tint.colour.a : 1;
     if (tint.hueSet) {
-        // the place as Shift draws it, at the set hue; a grey stays grey
         Lch p = lchOf(placeColour(ref, unset(tint), alpha));
         if (p.C >= kGreyPlace) p.h = std::fmod(tint.shiftH + 360, 360);
         return fromLch(p, alpha);
@@ -325,11 +303,9 @@ Rgb placeColour(const QJsonObject& ref, const TintDef& tint, double alpha) {
         p.C = tc.C * ref.value("c").toDouble();
         p.h = std::fmod(tc.h + ref.value("h").toDouble() + 360, 360);
     } else if (tc.C >= kGreyTint) {
-        // the tint has taken a hue since: the place takes it
         p.C = std::max(0.0, tc.C + ref.value("dc").toDouble());
         p.h = tc.h;
     } else {
-        // still grey: the tint's chroma and hue shift move the place itself
         p.C = std::max(0.0, (lchOf(t.colour).C + ref.value("dc").toDouble()) * t.shiftC);
         p.h = std::fmod(ref.value("hue").toDouble() + t.shiftH + 720, 360);
     }
@@ -406,7 +382,6 @@ Shift allShift(const QJsonArray& tints) {
     }
     return s;
 }
-// none is the colour exactly; a grey has no chroma for × or ° to move
 Rgb shiftColour(const Rgb& c, const Shift& s) {
     if (!c.ok || s.none()) return c;
     Lch p = lchOf(c);
@@ -417,9 +392,7 @@ Rgb shiftColour(const Rgb& c, const Shift& s) {
     return fromLch(p, c.a);
 }
 
-// ---- pictures following a colour ----------------------------------------------------
 bool PictureMove::none() const {
-    // a step of one in a channel is the picker's round trip, not a move
     return !from.ok || !to.ok || range <= 0
         || (std::abs(byte(from.r) - byte(to.r)) <= 1 && std::abs(byte(from.g) - byte(to.g)) <= 1
             && std::abs(byte(from.b) - byte(to.b)) <= 1);
@@ -438,15 +411,10 @@ PictureMove pictureMove(const QJsonObject& layer) {
     if (p.contains(QStringLiteral("range"))) m.range = std::clamp(p.value(QStringLiteral("range")).toDouble(kPictureRange), 0.0, 1.0);
     return m;
 }
-// below this chroma `from` has no hue to turn: the move is a step in OKLab
 static constexpr double kPictureGrey = 0.04;
-// A pixel keeps its offset from `from`, as a place keeps its offset from its
-// tint: lightness +, chroma ×, hue °. Part-way out it moves part-way, in OKLCH
-// so a glow keeps its chroma.
 Rgb moveColour(const Rgb& c, const PictureMove& m) {
     if (!c.ok || m.none()) return c;
     const Lab p = labOf(c), f = labOf(m.from), t = labOf(m.to);
-    // lightness at half weight: a glow fades in lightness and stays one colour
     const double d = std::sqrt(0.25 * (p.L - f.L) * (p.L - f.L) + (p.a - f.a) * (p.a - f.a) + (p.b - f.b) * (p.b - f.b));
     if (d >= m.range) return c;
     const double half = m.range / 2, s = d <= half ? 1.0 : (m.range - d) / half, w = s * s * (3 - 2 * s);
@@ -461,12 +429,6 @@ Rgb moveColour(const Rgb& c, const PictureMove& m) {
                     std::fmod(a.h + wrap180(tl.h - fl.h) * w + 720, 360)}, c.a);
 }
 
-// ---- places ----------------------------------------------------------------------
-// A colour slot in an entry: a flat entry, an object's or a layer's colour, a
-// stop, an effect's colour. A slot following a tint holds {colour, tint: {id,
-// l, c|dc, h|hue}}; the literal beside it is the colour as last resolved. The
-// callback sees the literal and the ref there (or nothing) and returns a
-// replacement: a string literal, an object of keys to set, or undefined.
 using Slot = std::function<QJsonValue(const QJsonValue& colour, const QJsonValue& ref)>;
 static QJsonValue refOf(const QJsonObject& o) {
     const QJsonValue t = o.value(QStringLiteral("tint"));
@@ -490,7 +452,6 @@ static QJsonValue visitLayer(const QJsonValue& e, const Slot& f) {
     if (!r.isUndefined()) {
         const bool wasRef = refOf(o).isObject();
         setSlot(o, r);
-        // a ref that was a bare colour reads as one again
         if (wasRef && r.isString() && o.size() == 1) return o.value(QStringLiteral("colour"));
     }
     if (o.value("params").isObject()) {
@@ -522,7 +483,6 @@ static QJsonValue visitLayer(const QJsonValue& e, const Slot& f) {
     }
     return o;
 }
-// an effect with a colour slot of its own: an underline draws in the words' colour
 static bool haloed(const QJsonValue& ef) {
     return ef.isObject() && ef.toObject().value(QStringLiteral("kind")).toString() != QLatin1String("underline");
 }
@@ -545,7 +505,6 @@ static QJsonValue visitEntry(const QJsonValue& e, const Slot& f) {
     }
     return o;
 }
-// an image or a plugin's fill (<pluginId>.<fillId>) draws its own pixels
 static bool ownPixels(const QJsonValue& layer) {
     const QString src = layer.toObject().value(QStringLiteral("source")).toString();
     return src == QLatin1String("image") || src.contains(QLatin1Char('.'));
@@ -574,9 +533,6 @@ QJsonValue shiftEntry(const QJsonValue& e, const Shift& s) {
     }
     return o;
 }
-// The background draws over the ground. A theme that put the ground on top
-// showed the background only through the ground's transparency, so that much
-// of it is what stays.
 void migrateGroundOrder(QJsonObject& s, const QJsonObject& palette) {
     if (!s.contains(QLatin1String("windowOverBackground"))) return;
     const bool over = s.take(QLatin1String("windowOverBackground")).toBool();
@@ -597,7 +553,6 @@ QJsonValue shiftAll(const QJsonValue& v, const Shift& s) {
         const QString str = v.toString();
         const Rgb col = parseHex(str);
         if (col.ok) return QJsonValue(toHex(shiftColour(col, s)));
-        // a list or a CSS gradient: each colour in it
         if (!str.contains(QLatin1Char('#'))) return v;
         static const QRegularExpression rx(QStringLiteral("#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3})(?![0-9a-fA-F])"));
         QString out; qsizetype at = 0;
@@ -644,7 +599,6 @@ int slotCount(const QJsonValue& entry) {
     });
     return n;
 }
-// the ref of slot `index` (in visit order), or empty
 QJsonObject slotRef(const QJsonValue& entry, int index) {
     QJsonObject out;
     int n = 0;
@@ -657,9 +611,6 @@ QJsonObject slotRef(const QJsonValue& entry, int index) {
     });
     return out;
 }
-// Slot `index` follows tint `id` from its colour as it is now: the colour
-// does not move. For -1, every slot with a colour of its own (chroma past
-// kGreyPlace): a part's greys are picked one by one or not at all.
 QJsonValue assignTint(const QJsonValue& entry, int index, const QString& id, const TintDef& t) {
     int n = 0;
     return visitEntry(entry, [&](const QJsonValue& c, const QJsonValue& g) -> QJsonValue {
@@ -672,16 +623,7 @@ QJsonValue assignTint(const QJsonValue& entry, int index, const QString& id, con
         return QJsonObject{{"colour", c}, {"tint", placeRef(col, t, id)}};
     });
 }
-// ---- suggested tints ---------------------------------------------------------------
-// Up to five tints from a theme: Ground, Chrome,
-// Surface, Accent, Ink, each its group's dominant hue (a vote per coloured
-// role) at the median chroma and lightness of the group's own colours. A slot
-// joins when it is that colour's hue (within 45°, and no more than 0.05 OKLab
-// off it); a grey joins only a grey tint. Lines, knobs and edges have no group
-// of their own: each slot joins the nearest tint that passes the same test.
-// Every slot keeps its colour exactly.
 static QString suggestGroup(const QString& key) {
-    // a scoped or part key is its base role's; an edge is a line
     if (key.contains(QLatin1String("::"))) return {};
     const int at = key.indexOf(QLatin1Char('@'));
     const QString role = at >= 0 ? key.left(at) : key;
@@ -698,10 +640,9 @@ static QString suggestGroup(const QString& key) {
 static bool suggestable(const QString& key) {
     const int at = key.indexOf(QLatin1Char('@')), cut = key.indexOf(QLatin1String("::"));
     const int end = cut >= 0 ? cut : at;
-    if (at == 0) return false;   // a scope's tint overrides
+    if (at == 0) return false;
     return tables().nodeOf.contains(end >= 0 ? key.left(end) : key);
 }
-// how far a slot is from a tint, or < 0 when it may not join it
 static double joinDistance(const Lch& place, const Lch& tint) {
     if (tint.C < kGreyTint) return place.C > 0.05 ? -1 : std::abs(place.L - tint.L);
     if (place.C < kGreyPlace) return -1;
@@ -712,13 +653,11 @@ static double joinDistance(const Lch& place, const Lch& tint) {
 QJsonObject suggestTints(const QJsonObject& palette, const QStringList& takenIds, QJsonArray* tintsOut) {
     const QStringList groups{"Ground", "Chrome", "Surface", "Accent", "Ink"};
     struct S { QString key; int slot; Lch c; };
-    QHash<QString, QList<S>> by;   // "" holds the lines, knobs and edges
-    // one sample a role: its most coloured colour (a bevelled accent's brass
-    // sits above slate layers), else its first
+    QHash<QString, QList<S>> by;
     QHash<QString, QList<Lch>> firsts;
     for (auto it = palette.constBegin(); it != palette.constEnd(); ++it) {
         if (!suggestable(it.key())) continue;
-        if (!tintsOf(it.value()).isEmpty()) continue;   // already following a tint
+        if (!tintsOf(it.value()).isEmpty()) continue;
         const QString g = suggestGroup(it.key());
         const QStringList lits = literalsOf(it.value());
         Lch first{0, 0, 0}, most{0, -1, 0};
@@ -731,7 +670,6 @@ QJsonObject suggestTints(const QJsonObject& palette, const QStringList& takenIds
             if (!any) { first = l; any = true; }
             if (l.C > most.C) most = l;
         }
-        // scoped copies vote once, through their base role
         if (any && !g.isEmpty() && !it.key().contains(QLatin1Char('@'))) firsts[g].append(most.C >= kGreyPlace ? most : first);
     }
     QJsonObject out = palette;
@@ -741,9 +679,6 @@ QJsonObject suggestTints(const QJsonObject& palette, const QStringList& takenIds
     for (const QString& g : groups) {
         const QList<Lch> fs = firsts.value(g);
         if (fs.isEmpty()) continue;
-        // the dominant hue: the 30° that most coloured roles fall within, then the
-        // mean hue and the median chroma and lightness of those roles alone. An
-        // average over every hue would land between them on a hue none has.
         QList<Lch> col;
         for (const Lch& f : fs) if (f.C >= kGreyPlace) col << f;
         QList<Lch> pick = fs;
@@ -761,7 +696,7 @@ QJsonObject suggestTints(const QJsonObject& palette, const QStringList& takenIds
             for (const Lch& f : col)
                 if (std::abs(wrap180(f.h - best)) <= 15) { pick << f; sa += std::cos(f.h * kPi / 180); sb += std::sin(f.h * kPi / 180); }
             rep.h = std::fmod(std::atan2(sb, sa) * 180 / kPi + 360, 360);
-        } else pick = fs;   // a mostly grey group: a grey tint
+        } else pick = fs;
         QList<double> cs, ls;
         for (const Lch& f : pick) { cs << f.C; ls << f.L; }
         std::sort(cs.begin(), cs.end());
@@ -771,7 +706,7 @@ QJsonObject suggestTints(const QJsonObject& palette, const QStringList& takenIds
         if (rep.C < kGreyTint) rep.C = 0;
         Made m;
         m.name = g;
-        m.t.colour = parseHex(toHex(fromLch(rep, 1)));   // as the file will hold it
+        m.t.colour = parseHex(toHex(fromLch(rep, 1)));
         m.c = lchOf(m.t.colour);
         while (takenIds.contains(QStringLiteral("t%1").arg(nextId))) ++nextId;
         m.id = QStringLiteral("t%1").arg(nextId++);
@@ -782,18 +717,15 @@ QJsonObject suggestTints(const QJsonObject& palette, const QStringList& takenIds
         }
         made << m;
     }
-    // what no group took: the lines, knobs and edges, and a group's coloured
-    // slots off its own hue, each to the nearest coloured tint that passes; a
-    // line's grey to the nearest grey tint
     for (const QString& g : QStringList{QString()} + groups) {
         for (const S& s : by.value(g)) {
             if (!slotRef(out.value(s.key), s.slot).isEmpty()) continue;
-            if (!g.isEmpty() && s.c.C < kGreyPlace) continue;   // a group's greys stay with its own tint
+            if (!g.isEmpty() && s.c.C < kGreyPlace) continue;
             int best = -1;
             double bestD = 1e9;
             for (int i = 0; i < made.size(); ++i) {
                 if (!made[i].places) continue;
-                if (g == QLatin1String("Chrome") && made[i].name == QLatin1String("Ground")) continue;   // chrome is never ground
+                if (g == QLatin1String("Chrome") && made[i].name == QLatin1String("Ground")) continue;
                 const double d = joinDistance(s.c, made[i].c);
                 if (d >= 0 && d < bestD && (made[i].c.C >= kGreyTint || d <= 0.25)) { bestD = d; best = i; }
             }
@@ -809,7 +741,6 @@ QJsonObject suggestTints(const QJsonObject& palette, const QStringList& takenIds
     return out;
 }
 
-// what each slot is, in slotCount's order: "Colour", "Layer 2", "Layer 2 · stop 1", "Halo"
 QStringList slotNames(const QJsonValue& entry) {
     QStringList out;
     auto has = [](const QJsonValue& c, const QJsonValue& g) { return g.isObject() || (c.isString() && parseHex(c.toString()).ok); };
@@ -835,7 +766,6 @@ QStringList slotNames(const QJsonValue& entry) {
     }
     return out;
 }
-// slots following `id` (every tint for "") become their colour as resolved
 QJsonValue untint(const QJsonValue& entry, int index, const QString& id) {
     int n = 0;
     return visitEntry(entry, [&](const QJsonValue& c, const QJsonValue& g) -> QJsonValue {
@@ -846,8 +776,6 @@ QJsonValue untint(const QJsonValue& entry, int index, const QString& id) {
         return c;
     });
 }
-// a slot's offsets set anew; a key missing is left
-// slot `index` takes a literal colour; a ref there is dropped
 QJsonValue setSlotColour(const QJsonValue& entry, int index, const QString& hex) {
     int n = 0;
     return visitEntry(entry, [&](const QJsonValue& c, const QJsonValue& g) -> QJsonValue {
@@ -882,13 +810,11 @@ QJsonValue resolveRefs(const QJsonValue& e, const TintMap& tints) {
         if (!g.isObject()) return QJsonValue(QJsonValue::Undefined);
         const QJsonObject r = g.toObject();
         const auto it = tints.constFind(r.value("id").toString());
-        if (it == tints.constEnd()) return c;   // a tint that is gone: the colour as it was
+        if (it == tints.constEnd()) return c;
         const Rgb lit = parseHex(c.toString());
         return QJsonValue(toHex(placeColour(r, *it, lit.ok ? lit.a : 1)));
     });
 }
-// ---- tint layers ------------------------------------------------------------------
-// A place on a tint with layers draws the tint's stack in its own colour.
 static bool layerKey(const QString& k) {
     static const QSet<QString> keys{"colour", "tint", "source", "blend", "opacity", "mask", "maskDist",
                                     "phase", "space", "amounts", "params"};
@@ -898,8 +824,6 @@ static bool plainPlace(const QJsonObject& l) {
     const QString src = l.value(QStringLiteral("source")).toString();
     return (src.isEmpty() || src == QLatin1String("colour")) && !l.contains(QStringLiteral("amounts"));
 }
-// the place's colour moved by an offset without a tint id: lightness +, chroma ×, hue °;
-// against a grey tint, chroma + (dc) and the hue itself (hue)
 static QString offsetFrom(const Rgb& p, const QJsonObject& off) {
     Lch c = lchOf(p);
     c.L += off.value("l").toDouble(0);
@@ -924,7 +848,6 @@ static QJsonObject tintLayer(const QJsonValue& v, const Rgb& p, double placeOpac
         o["@place"] = true;
     }
     if (o.value("natural").toBool() && o.value("params").isObject()) {
-        // Natural: the fill's own palette at every place, whatever list rode along
         QJsonObject pr = o.value("params").toObject();
         pr.remove("colours"); pr.remove("tints");
         o["params"] = pr;
@@ -932,7 +855,7 @@ static QJsonObject tintLayer(const QJsonValue& v, const Rgb& p, double placeOpac
         QJsonObject pr = o.value("params").toObject();
         QJsonArray cols = pr.value("colours").toArray(), refs = pr.value("tints").toArray();
         bool anyRef = false;
-        int placeStops = 0;   // bit j: stop j is the place's colour
+        int placeStops = 0;
         for (int j = 0; j < cols.size(); ++j) {
             const QJsonObject r = j < refs.size() ? refs[j].toObject() : QJsonObject{};
             if (!r.isEmpty() && r.value("id").toString().isEmpty()) { cols[j] = offsetFrom(p, r); refs[j] = QJsonValue::Null; }
@@ -951,10 +874,9 @@ static QJsonObject tintLayer(const QJsonValue& v, const Rgb& p, double placeOpac
     const double a = placeOpacity * o.value("opacity").toDouble(1);
     if (a < 1 || o.contains("opacity")) o["opacity"] = a;
     o["@tint"] = id;
-    o["@at"] = at;   // which of the tint's layers: a lever step finds it by this
+    o["@at"] = at;
     return o;
 }
-// one layer of a place's entry as the layers it draws: itself, or with the tint's
 static QJsonArray expandPlace(const QJsonValue& v, const TintMap& tints) {
     if (!v.isObject()) return {v};
     const QJsonObject pl = v.toObject();
@@ -978,7 +900,6 @@ static QJsonArray expandPlace(const QJsonValue& v, const TintMap& tints) {
         stack[0] = b;
         return stack;
     }
-    // the place's own layer, in its own colour: a text block's pass reads it from the words
     QJsonObject own = pl;
     own["@place"] = true;
     own["@tint"] = ref.value("id").toString();
@@ -1012,11 +933,9 @@ QJsonValue expandTintLayers(const QJsonValue& entry, const TintMap& tints) {
     o["layers"] = out;
     return o;
 }
-// a face or an edge as drawn: tint layers, then every ref a colour
 static QJsonValue resolveFace(const QJsonValue& e, const TintMap& tints) {
     return resolveRefs(expandTintLayers(e, tints), tints);
 }
-// every ref's literal brought up to date, the refs kept: what a file holds
 QJsonObject withLiterals(const QJsonObject& palette, const TintMap& tints) {
     QJsonObject out = palette;
     for (auto it = out.begin(); it != out.end(); ++it) {
@@ -1027,7 +946,6 @@ QJsonObject withLiterals(const QJsonObject& palette, const TintMap& tints) {
             if (t == tints.constEnd()) return QJsonValue(QJsonValue::Undefined);
             const Rgb lit = parseHex(c.toString());
             QJsonObject ref = g.toObject();
-            // the literal is drawn at the tint's alpha: the slot's own goes in the ref
             if (t->colour.ok && t->colour.a < 1 && !ref.value("a").isDouble()) ref["a"] = lit.ok ? lit.a : 1.0;
             return QJsonObject{{"colour", toHex(placeColour(ref, *t, lit.ok ? lit.a : 1))}, {"tint", ref}};
         });
@@ -1047,7 +965,6 @@ QJsonValue followDesktop(const QJsonValue& entry, const QHash<QString, QString>&
         const QString id = idByKind.value(desktopKind(c.toString()));
         const auto t = tints.constFind(id);
         if (id.isEmpty() || t == tints.constEnd()) return QJsonValue(QJsonValue::Undefined);
-        // no offset: the tint as it draws, its shift included
         const QJsonObject ref = shifted(*t).C >= kGreyTint
             ? QJsonObject{{"id", id}, {"l", 0}, {"c", 1}, {"h", 0}}
             : QJsonObject{{"id", id}, {"l", 0}, {"dc", 0}, {"hue", lchOf(t->colour).h}};
@@ -1077,12 +994,10 @@ QString firstColour(const QJsonValue& e) {
     return out;
 }
 
-// ---- resolution ------------------------------------------------------------------
 static bool isSet(const QJsonObject& raw, const QString& k) {
     const auto it = raw.constFind(k);
     return it != raw.constEnd() && !it->isNull() && !it->isUndefined();
 }
-// node-named keys under their legacy names, so a lookup needs one spelling
 QJsonObject canonicalTree(const QJsonObject& raw) {
     bool any = false;
     for (auto it = raw.constBegin(); it != raw.constEnd() && !any; ++it)
@@ -1097,9 +1012,6 @@ QJsonObject canonicalTree(const QJsonObject& raw) {
     }
     return tree;
 }
-// The innermost scope that sets a node of the chain wins, and in it the nearest
-// node; with no such scope, the nearest node set unscoped.
-// `raw` already canonicalTree's: its keys are not rewritten per lookup
 static Hit scopedIn(const QJsonObject& raw, const QString& nodeOrRole, const QStringList& scopes,
                     const QString& part);
 Hit resolveScoped(const QJsonObject& rawIn, const QString& nodeOrRole, const QStringList& scopes,
@@ -1120,7 +1032,6 @@ static Hit scopedIn(const QJsonObject& raw, const QString& nodeOrRole, const QSt
     }
     return {};
 }
-// a scope's tints over the theme's
 static TintMap scopeTints(const QJsonObject& raw, const QString& scope, const TintMap& base) {
     TintMap m = base;
     const QJsonObject o = raw.value(QLatin1Char('@') + scope).toObject();
@@ -1139,17 +1050,12 @@ QString ownKind(const QJsonValue& entry) {
     return tables().row.contains(k) ? k : QString();
 }
 
-// ---- references and flat stacks ------------------------------------------------------
 static QJsonValue withKinds(const QJsonValue& e, const QJsonObject& tree, const QString& scope,
                             const TintMap& tints, QStringList& seen);
-// what `seen` holds for a hit: the role, and its scope when the hit is scoped
 static QString seenId(const QString& key) {
     const Selector s = parseSelector(key);
     return s.scope.isEmpty() ? s.key : s.key + QLatin1Char('@') + s.scope;
 }
-// A layer `{ "kind": <role or node>, "opacity": a }` is that role's entry as the scope
-// draws it, every layer at a times its own; empty for a role that leads back to itself,
-// unless the scope's entry leads back: then the role as it is drawn outside the scope.
 static QJsonArray drawnKind(const QJsonObject& layer, const QJsonObject& tree, QString scope,
                             const TintMap& tints, QStringList& seen) {
     const QString k = canonicalKey(layer.value(QStringLiteral("kind")).toString());
@@ -1176,7 +1082,6 @@ static QJsonArray drawnKind(const QJsonObject& layer, const QJsonObject& tree, Q
         o.remove(QStringLiteral("effect"));
         o.remove(QStringLiteral("@flat"));
         o[QStringLiteral("opacity")] = o.value(QStringLiteral("opacity")).toDouble(1) * a;
-        // drawn, not a reference: written back, it keeps its colour
         o.remove(QStringLiteral("kind"));
         o[QStringLiteral("@kind")] = layer.value(QStringLiteral("kind"));
         out.append(o);
@@ -1207,7 +1112,6 @@ static QJsonValue withKinds(const QJsonValue& e, const QJsonObject& tree, const 
     const QJsonArray ls = drawnKind(o, tree, scope, tints, seen);
     QJsonObject r = ls.size() == 1 ? ls.first().toObject() : QJsonObject{{"layers", ls}};
     if (ls.isEmpty()) r = QJsonObject{{"colour", QStringLiteral("#00000000")}};
-    // the reference's own effect rides on what it draws: { "kind": "textOnTitle", "effect": underline }
     if (o.value(QStringLiteral("effect")).isObject()) r[QStringLiteral("effect")] = o.value(QStringLiteral("effect"));
     else if (ls.isEmpty()) return QJsonValue(QStringLiteral("#00000000"));
     return r;
@@ -1310,9 +1214,8 @@ static QJsonObject resolveTreeOnly(const QJsonObject& raw, const TintMap& tints)
     QJsonObject out;
     QSet<QString> scopes;
     bool anyTree = false, anyParts = false;
-    // an own key naming a kind: its chain is itself, then the kind's
     QHash<QString, QStringList> ownChains;
-    QSet<QString> bareOwn;   // holding only its kind
+    QSet<QString> bareOwn;
     for (auto it = raw.constBegin(); it != raw.constEnd(); ++it) {
         const QString& k = it.key();
         if (k.startsWith('@')) { scopes.insert(k.mid(1)); anyTree = true; continue; }
@@ -1329,19 +1232,16 @@ static QJsonObject resolveTreeOnly(const QJsonObject& raw, const TintMap& tints)
             continue;
         }
         if (s.scope.isEmpty() && s.part.isEmpty() && !isGroup(s.key))
-            out[s.key] = resolveFace(it.value(), tints);   // a legacy role, by any of its names
+            out[s.key] = resolveFace(it.value(), tints);
         else anyTree = true;
     }
     if (!anyTree && !anyParts) return out;
-    // the raw tree with its node-named keys under their legacy names
     QJsonObject tree;
     for (auto it = raw.constBegin(); it != raw.constEnd(); ++it) {
         if (it.key().startsWith('@')) { tree[it.key()] = it.value(); continue; }
         const Selector s = parseSelector(it.key());
         tree[selectorKey(s.key, s.part, s.scope)] = it.value();
     }
-    // The tree by scope, each entry under its key and part: a lookup is one hash probe, and a
-    // scope that sets nothing is not walked (an edit resolves the tree on every step).
     QHash<QString, QHash<QString, QJsonValue>> byScope;
     for (auto it = tree.constBegin(); it != tree.constEnd(); ++it) {
         const QString& k = it.key();
@@ -1355,7 +1255,6 @@ static QJsonObject resolveTreeOnly(const QJsonObject& raw, const TintMap& tints)
         const auto it = byScope.constFind(s);
         return it == byScope.constEnd() ? none : *it;
     };
-    // the first of `keys` set in the bucket
     const auto firstSet = [](const Bucket& b, const QStringList& keys) -> QJsonValue {
         for (const QString& k : keys) {
             const auto it = b.constFind(k);
@@ -1366,20 +1265,17 @@ static QJsonObject resolveTreeOnly(const QJsonObject& raw, const TintMap& tints)
     const Bucket& top = bucketOf({});
     const auto topSet = [&](const QString& k) { return !firstSet(top, {k}).isUndefined(); };
     const QStringList roles = legacyRoles();
-    // with no role of its chain set, the topmost role takes the nearest set group's entry
     for (const QString& r : roles) {
         if (topSet(r) || !isGroup(roleParent(r)) || ownOnly(r)) continue;
         for (const QString& c : kindChain(r).mid(1))
             if (topSet(c)) { out[r] = resolveFace(top.value(c), tints); break; }
     }
-    // an own key holding only its kind draws the nearest entry set on the kind's chain
     for (auto it = ownChains.constBegin(); it != ownChains.constEnd(); ++it) {
         if (out.contains(it.key())) continue;
         for (const QString& k : it.value().mid(1))
             if (topSet(k)) { out[it.key()] = resolveFace(top.value(k), tints); break; }
     }
     const QString edge = QStringLiteral("edge");
-    // each role's chains once, as the keys a bucket holds
     struct RoleKeys { QStringList plain, edges, shadows; bool surface = false; };
     QList<RoleKeys> keysOf;
     keysOf.reserve(roles.size());
@@ -1394,7 +1290,6 @@ static QJsonObject resolveTreeOnly(const QJsonObject& raw, const TintMap& tints)
         }
         keysOf << rk;
     }
-    // a role's unscoped entry and the tints it follows, found when a scope's tints ask
     QList<QJsonValue> baseEntry(roles.size());
     QList<QStringList> baseTints(roles.size());
     QList<bool> baseKnown(roles.size(), false);
@@ -1432,7 +1327,6 @@ static QJsonObject resolveTreeOnly(const QJsonObject& raw, const TintMap& tints)
             const QJsonValue e = firstSet(top, keysOf[i].edges);
             if (!e.isUndefined()) out[roles[i] + QLatin1String("::edge")] = edgeEntry(resolveFace(e, tints));
         }
-    // ::shadow on surfaces: a null ends the chain and is written as no layers
     bool anyShadow = false;
     if (anyParts) {
         const auto hit = [&](const Bucket& b, const QStringList& keys) -> QJsonValue {
@@ -1501,11 +1395,6 @@ QJsonObject splitScopes(const QJsonObject& flat, QJsonObject* scopesOut) {
 }
 
 
-// ---- format 13 and older: the chain those files were drawn by ---------------------------
-// Frozen. A state followed the generic state (buttonHover -> hover), a scoped role did not
-// reach a role set unscoped, and two inks had a second parent. pinRoleTree writes what that
-// drew into a file, so it draws the same by the tree above.
-// the dotted name a role had in formats 11 to 13: read as its id
 static const char* kLegacyNodeNames[][2] = {
     {"window", "Surface.Window"}, {"page", "Surface.Page"}, {"chrome", "Surface.Chrome"},
     {"player", "Surface.Player"}, {"panel", "Surface.Panel"}, {"dialog", "Surface.Dialog"},
@@ -1574,7 +1463,6 @@ static const char* kLegacyParents[][2] = {
     {"windowBorderInner", "windowBorder"}, {"windowBorderOuter", "windowBorder"}, {"windowBorderLight", "windowBorder"},
     {"panelHeader", "panel"},
     {"scrubber", "accent"}, {"graph", "accent"}, {"tabLine", "accent"},
-    // stays here: Hi-Fi's shipped tile key holds it
     {"segmentActive", "accent"},
     {"highlight", "accent"},
     {"input", "button"}, {"buttonHover", "hover"}, {"buttonPress", "hover"}, {"closeFace", "button"},
@@ -1604,7 +1492,6 @@ static const char* kLegacyParents[][2] = {
     {"close", "textDim"}, {"closeHover", "text"}, {"titleGlyph", "textDim"}, {"titleGlyphHover", "text"},
     {"titleGlyphActive", "textOnActive"}, {"checkMark", "toggleOn"}, {"textOnTitle", "textDim"},
 };
-// newer than format 13: each draws what it stood for then
 static const char* kNewerParents[][2] = {
     {"buttonActiveHover", "buttonActive"}, {"tabFaceActiveHover", "tabFaceActive"}, {"tabFaceActivePress", "tabFacePress"},
     {"tabFaceFocus", "buttonFocus"},
@@ -1615,9 +1502,9 @@ static const char* kNewerParents[][2] = {
     {"inputFocusLine", "accent"}, {"inputLine", "Line"}, {"focusRing", "Line"}, {"selection", "Accent"},
     {"textOnSelection", "Ink"},
     {"toggleKnobOn", "toggleKnob"}, {"toggleKnobOff", "toggleKnob"}, {"divider", "border"},
-    {"scrim", "Surface"}, {"headerRule", "Line"}, {"settingsRow", "Surface"},
+    {"scrim", "Surface"}, {"headerRule", "Line"}, {"settingsRow", "Surface"}, {"menuSkeleton", "skeleton"},
+    {"inputDisabled", "input"}, {"checkBoxDisabled", "checkBox"},
 };
-// the class a legacy root sits under: the only links the tree adds
 static const char* kLegacyRootClass[][2] = {
     {"window", "Surface"}, {"page", "Surface"}, {"chrome", "Surface"}, {"player", "Surface"},
     {"panel", "Surface"}, {"dialog", "Surface"}, {"menu", "Surface"}, {"toast", "Surface"},
@@ -1668,13 +1555,11 @@ static bool legacyGroup(const QString& k) {
     return k == QLatin1String("Surface") || k == QLatin1String("Surface.Control") || k == QLatin1String("Ink")
         || k == QLatin1String("Line") || k == QLatin1String("Knob");
 }
-// an unset root's colour: a surface's first default up its chain, an ink's own or the text's
 static QString legacyDefault(const QString& role) {
     static const QHash<QString, QString> ink{{"text", "#e0e0e0"}, {"textSoft", "#aaaaaa"}, {"textDim", "#888888"},
                                              {"textFaint", "#666666"}, {"textOnAccent", "#ffffff"}, {"badgeInk", "#ffffff"}};
     const RoleRow* row = tables().row.value(role);
     if (row && QLatin1String(row->type) == QLatin1String("ink")) {
-        // the five that took their parent's whole ink fell back as it did
         static const QHash<QString, QString> whole{{"textOnPrimary", "textOnAccent"}, {"link", "highlight"}, {"markInk", "badgeInk"},
                                                    {"lyricCurrent", "text"}, {"lyricRest", "textDim"}, {"textOnTitle", "textDim"},
                                                    {"textDimOnSelected", "textDim"}, {"textDimOnButton", "textDim"}};
@@ -1686,7 +1571,6 @@ static QString legacyDefault(const QString& role) {
 }
 namespace {
 struct Won { QString key; QJsonValue entry; bool set = false; };
-// the raw key a role's face or edge drew from, unscoped
 Won legacyWon(const QJsonObject& raw, const QString& role, const QString& part) {
     if (part.isEmpty()) {
         static const QHash<QString, QString> dimOn{{"textDimOnSelected", "textOnSelected"}, {"textDimOnButton", "textOnButton"}};
@@ -1718,7 +1602,6 @@ Won nowWon(const QJsonObject& raw, const QString& role, const QString& part, con
     }
     return {};
 }
-// what a role's opacity was: its own, else its parents' while the palette left it unset
 double legacyOpacity(const QJsonObject& raw, const QJsonObject& op, const QString& role) {
     static const QSet<QString> whole{"textOnPrimary", "link", "markInk", "lyricCurrent", "lyricRest", "textOnTitle",
                                      "textDimOnSelected", "textDimOnButton"};
@@ -1737,7 +1620,7 @@ double legacyOpacity(const QJsonObject& raw, const QJsonObject& op, const QStrin
     }
     return 1;
 }
-}   // namespace
+}
 QJsonValue drawnEntry(const QJsonObject& palette, const QString& role, bool legacy) {
     const Won w = legacy ? legacyWon(palette, role, {}) : nowWon(palette, role, {}, {});
     if (w.set) return w.entry;
@@ -1758,8 +1641,6 @@ double roleOpacity(const QJsonObject& raw, const QJsonObject& op, const QString&
 
 double legacyRoleOpacity(const QJsonObject& raw, const QJsonObject& op, const QString& role) { return legacyOpacity(raw, op, role); }
 
-// Frozen: the keys format 14's generators wrote into the built-ins of format 13, each
-// saying what it followed there.
 QStringList builtInPins(const QString& id) {
     if (id == QLatin1String("modern"))
         return {"cardSelected", "cardHover", "buttonHover", "buttonActive", "controlHover", "controlOff", "closeHover",
@@ -1770,7 +1651,6 @@ QStringList builtInPins(const QString& id) {
 RoleTreeEdits editsForRoleTree(const QJsonObject& themeFlat, const QStringList& pinned, const QJsonObject& over,
                                const QJsonObject& themeOpacity, const QJsonObject& uiOpacity) {
     RoleTreeEdits out;
-    // the theme as the old chain read it: without the keys that say again what they followed
     QJsonObject was = themeFlat, now = themeFlat;
     for (const QString& k : pinned) was.remove(k);
     const QJsonObject wasTheme = was;
@@ -1788,7 +1668,6 @@ RoleTreeEdits editsForRoleTree(const QJsonObject& themeFlat, const QStringList& 
             out.palette[r] = want;
         }
     if (uiOpacity.isEmpty() && out.palette.isEmpty()) return out;
-    // and its map without the numbers written for them
     QJsonObject wasMap = themeOpacity, nowMap = themeOpacity;
     for (const QString& k : pinned)
         if (wasMap.contains(k) && std::abs(legacyOpacity(wasTheme, [&] { QJsonObject m = wasMap; m.remove(k); return m; }(), k)
@@ -1809,7 +1688,6 @@ static QString pointerOf(const QString& flatKey) {
     const QString k = selectorKey(s.key, s.part, {});
     return s.scope.isEmpty() ? QStringLiteral("/palette/") + k : QStringLiteral("/scopes/") + s.scope + QLatin1Char('/') + k;
 }
-// every pointer at or under `from` again at `to`, where the map has none there
 static QJsonObject alsoAt(QJsonObject map, const QString& from, const QString& to) {
     QJsonObject add;
     for (auto it = map.constBegin(); it != map.constEnd(); ++it) {
@@ -1825,7 +1703,6 @@ QJsonObject pinRoleTree(QJsonObject theme, QStringList* pinned, bool reach) {
     const QJsonObject was = canonicalTree(flattenScopes(theme.value("palette").toObject(), theme.value("scopes").toObject()));
     QJsonObject raw = was;
     QStringList roles = legacyRoles();
-    // a role newer than the file draws the role it follows, which is pinned already
     roles.removeIf([](const QString& r) { return isNewerRole(r); });
     std::stable_sort(roles.begin(), roles.end(), [](const QString& a, const QString& b) { return kindChain(a).size() < kindChain(b).size(); });
     QSet<QString> scopes;
@@ -1836,7 +1713,7 @@ QJsonObject pinRoleTree(QJsonObject theme, QStringList* pinned, bool reach) {
         if (!s.scope.isEmpty()) scopes.insert(s.scope);
         parts = parts || !s.part.isEmpty();
     }
-    QList<QPair<QString, QString>> copies;   // a pinned key and the key it copies
+    QList<QPair<QString, QString>> copies;
     const auto pin = [&](const QString& key, const Won& from, const QJsonValue& literal) {
         raw[key] = from.set ? from.entry : literal;
         if (from.set) copies.append({key, from.key});
@@ -1845,7 +1722,6 @@ QJsonObject pinRoleTree(QJsonObject theme, QStringList* pinned, bool reach) {
     const QString edge = QStringLiteral("edge");
     for (const QString& r : std::as_const(roles)) {
         const Won o = legacyWon(was, r, {}), n = nowWon(raw, r, {}, {});
-        // with nothing set: the first default up the chain, else the text's for an ink and black
         QString now = roleDefault(r);
         if (now.isEmpty()) now = roleType(r) == QLatin1String("ink") ? QStringLiteral("#e0e0e0") : QStringLiteral("#000000");
         const QJsonValue ov = o.set ? o.entry : QJsonValue(legacyDefault(r)), nv = n.set ? n.entry : QJsonValue(now);
@@ -1862,7 +1738,6 @@ QJsonObject pinRoleTree(QJsonObject theme, QStringList* pinned, bool reach) {
                 const Won o = legacyWonIn(was, r, part, s), n = nowWon(raw, r, part, s);
                 if (o.set && (!n.set || n.entry != o.entry)) pin(selectorKey(r, part, s), o, {});
                 else if (reach && !o.set && n.set) {
-                    // a scope that did not reach the role: its unscoped look, said in the scope
                     const Won u = legacyWon(was, r, part);
                     if (u.set) pin(selectorKey(r, part, s), u, {});
                     else if (part.isEmpty()) pin(selectorKey(r, part, s), {}, legacyDefault(r));
@@ -1870,13 +1745,11 @@ QJsonObject pinRoleTree(QJsonObject theme, QStringList* pinned, bool reach) {
             }
         }
     QJsonObject scopesOut, palette = splitScopes(raw, &scopesOut);
-    // a null stays: it says the role is nothing, and stops what follows it
     const QJsonObject given = theme.value("palette").toObject();
     for (auto it = given.constBegin(); it != given.constEnd(); ++it)
         if (it->isNull() && !palette.contains(it.key())) palette[it.key()] = QJsonValue(QJsonValue::Null);
     theme["palette"] = palette;
     if (!scopesOut.isEmpty()) theme["scopes"] = scopesOut;
-    // opacity: what each role drew at, named where the tree now gives another number
     const auto pinOpacity = [&](QJsonObject op) {
         for (const QString& r : std::as_const(roles)) {
             const double o = legacyOpacity(was, op, r), n = roleOpacity(raw, op, r, false);
@@ -1897,7 +1770,6 @@ QJsonObject pinRoleTree(QJsonObject theme, QStringList* pinned, bool reach) {
             if (g.value("opacity").isObject()) { g["opacity"] = pinOpacity(g.value("opacity").toObject()); glass[i] = g; }
         }
         if (!glass.isEmpty()) presets["transparency"] = glass;
-        // a preset that moves a colour moves its copies
         QJsonArray colours = presets.value("colours").toArray();
         for (int i = 0; i < colours.size(); ++i) {
             QJsonObject c = colours[i].toObject();

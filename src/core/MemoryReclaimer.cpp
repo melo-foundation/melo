@@ -1,6 +1,7 @@
 #include "MemoryReclaimer.h"
 #include "CgroupReclaim.h"
 #include "LogClock.h"
+#include "MemoryLevers.h"
 #include "PlayerState.h"
 #include "SettingsStore.h"
 #include "WindowController.h"
@@ -26,7 +27,6 @@ namespace {
 constexpr qint64 kFloor = 220ll << 20;
 constexpr qint64 kAfterMs = 5 * 60 * 1000;
 
-// a(sv) and a(sa(sv)) for StartTransientUnit
 struct UnitProp { QString name; QDBusVariant value; };
 struct UnitAux { QString name; QList<UnitProp> props; };
 
@@ -43,7 +43,7 @@ const QDBusArgument& operator>>(const QDBusArgument& a, UnitAux& x) {
     a.beginStructure(); a >> x.name >> x.props; a.endStructure(); return a;
 }
 
-}  // namespace
+}
 
 Q_DECLARE_METATYPE(UnitProp)
 Q_DECLARE_METATYPE(UnitAux)
@@ -66,10 +66,8 @@ qint64 readBytes(const std::string& path) {
     return n > 0 ? std::strtoll(buf, nullptr, 10) : -1;
 }
 
-}  // namespace
+}
 
-// A new transient scope for melo and its children, checked by re-reading
-// /proc/self/cgroup once the job has run. `attempt` > 0 names it -<attempt>.
 QString MemoryReclaimer::moveToOwnScope(int attempt) {
     const qint64 self = QCoreApplication::applicationPid();
     const QString before = CgroupReclaim::pathFrom(readSelfCgroup());
@@ -105,7 +103,6 @@ QString MemoryReclaimer::moveToOwnScope(int attempt) {
                      qPrintable(unit), qPrintable(r.errorMessage()));
         return {};
     }
-    // the reply comes when the job is queued; the move lands when it runs
     const QString want = QLatin1Char('/') + unit;
     QString now = before;
     while (t.elapsed() < 2000) {
@@ -138,8 +135,6 @@ QString MemoryReclaimer::ensureOwnGroup() {
     return moveToOwnScope(0);
 }
 
-// Konsole writes a command's pid into its tab's group the first time it looks at
-// it, which can come after melo has moved out; melo moves out again, at most 3 times.
 bool MemoryReclaimer::keepOwnGroup() {
     const QString path = CgroupReclaim::pathFrom(readSelfCgroup());
     if (!dir_.isEmpty() && QDir::cleanPath(kRoot + path) == dir_
@@ -171,8 +166,7 @@ MemoryReclaimer::MemoryReclaimer(QString groupDir, SettingsStore& settings, Play
 }
 
 void MemoryReclaimer::applyLevel() {
-    const bool low = !dir_.isEmpty()
-        && settings_.uiGet(QStringLiteral("memory"), QStringLiteral("smooth")).toString() == QLatin1String("low");
+    const bool low = !dir_.isEmpty() && memoryLeverOn(settings_, QStringLiteral("memoryReclaim"));
     if (low == timer_.isActive()) return;
     hiddenFor_.invalidate();
     doneThisSpell_ = false;
@@ -193,11 +187,8 @@ void MemoryReclaimer::tick() {
 }
 
 void MemoryReclaimer::reclaim() {
-    // checked again: a child may have handed the group a stranger since
     if (!keepOwnGroup()) return;
     running_->store(true);
-    // the write blocks for up to seconds while the kernel swaps; plain POSIX on a detached
-    // thread, sharing nothing with melo but the flag
     std::thread([dir = dir_.toStdString(), running = running_] {
         const auto t0 = std::chrono::steady_clock::now();
         const std::string cur = dir + "/memory.current", rec = dir + "/memory.reclaim";

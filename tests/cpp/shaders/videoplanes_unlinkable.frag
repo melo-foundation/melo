@@ -1,6 +1,5 @@
 #version 440
 #extension GL_GOOGLE_include_directive : enable
-// Takes vTex as a vec3 where the vertex stage writes a vec2: no driver links it.
 layout(location = 0) in vec3 vTex;
 layout(location = 0) out vec4 fragColor;
 #include "../../../src/vis/shaders/videoplanes_buf.glsl"

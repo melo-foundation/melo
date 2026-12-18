@@ -2,7 +2,6 @@ import QtQuick
 import QtTest
 import "../../src/qml/components/videoentries.js" as VideoEntries
 
-// A library track's video entries in its menus.
 TestCase {
     name: "VideoEntries"
 
@@ -23,6 +22,12 @@ TestCase {
 
     function test_an_import_has_no_download() {
         compare(labels("local-1", { downloaded: false, downloading: false, linked: true }), ["Remove video"])
+    }
+
+    function test_audio_only_plugin_hides_download_video_but_keeps_local_video_link() {
+        const out = VideoEntries.entries("sc:1", { downloaded: false, downloading: false, linked: false },
+                                         lib, (x) => calls.push("pick " + x), false).map(e => e.label)
+        compare(out, ["Add video…"])
     }
 
     function test_each_entry_calls_the_library() {

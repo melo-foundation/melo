@@ -3,8 +3,6 @@ import Melo 1.0
 import "../../../src/qml/components/bgcontrols.js" as Bg
 import "../../../src/qml/components/appearance/pick.js" as Pick
 
-// Main.qml's planes at their places, with one stand-in for each sibling they
-// sit between, and a background moved into the plane its depth picks.
 Item {
     id: root
     width: 400; height: 300
@@ -73,7 +71,6 @@ Item {
         color: "#40ff0000"
     }
 
-    // what is under a point, topmost first
     function stackAt(x, y) {
         return Pick.itemsAt(root, x, y, []).map(i => i.objectName).filter(n => n.length > 0)
     }

@@ -1,7 +1,6 @@
 #include <QtTest>
 #include "OpenSslEnv.h"
 
-// The OpenSSL paths melo sets on Windows: every one inside melo's own folder.
 class TestOpenSslEnv : public QObject {
     Q_OBJECT
 

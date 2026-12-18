@@ -16,19 +16,6 @@
 #include "ThemeStore.h"
 #include "themefuzz.h"
 
-// Save, reload, undo, preview and export round trips of theme edits, fuzzed.
-// Every sequence is a seed: a list of edits through the calls the editor makes,
-// each followed by the invariants. A failure shrinks to the fewest edits that
-// still break the same invariant on the same call.
-//
-//   MELO_FUZZ_SEEDS=N    seeds per level (ctest: a small fixed budget)
-//   MELO_FUZZ_FIRST=N    first seed
-//   MELO_FUZZ_SECONDS=N  stop a level after N seconds
-//   MELO_FUZZ_LEVEL=store|editor|both
-//   MELO_FUZZ_OUT=dir    every shrunk failure as a case file there
-//   MELO_FUZZ_STRICT=1   known signatures fail too
-// Cases: tests/cpp/data/themefuzz/cases/*.json, replayed by `regressions`.
-
 using Fuzz::Failure;
 using Fuzz::Rng;
 
@@ -59,10 +46,9 @@ QString hex(Rng& r, bool alpha = false) {
     return QString::asprintf("#%06x", v & 0xffffff);
 }
 
-// a list of colours in one of the shapes a palette takes
 QJsonValue colourList(Rng& r, bool place) {
     switch (r.below(6)) {
-    case 0: return QJsonValue(QJsonValue::Undefined);   // absent
+    case 0: return QJsonValue(QJsonValue::Undefined);
     case 1: return QJsonArray{};
     case 2: return QJsonArray{place && r.chance(0.6) ? QStringLiteral("place") : hex(r)};
     case 3: { QJsonArray a; for (int i = 0; i < 6; ++i) a << (place && r.chance(0.3) ? QStringLiteral("place") : hex(r)); return a; }
@@ -108,7 +94,6 @@ struct Gen {
     explicit Gen(quint64 seed) : r(seed) {}
 
     QJsonObject ref(int t) {
-        // an index into the tints, resolved to an id when the edit runs
         QJsonObject o{{"@t", t}, {"l", r.num(-0.2, 0.2, 3)}, {"c", r.num(0.5, 1.5, 3)}, {"h", r.num(-40, 40, 1)}};
         if (r.chance(0.2)) o["a"] = r.num(0.2, 1);
         return o;
@@ -311,24 +296,19 @@ struct Gen {
     }
 };
 
-// A picture's baked copy for a shift is made off the thread; until then the last one draws
-// (docs/theme-format.md, Pictures under shift). A picture compares by its file name.
 QJsonValue pictureNames(const QJsonValue& v) {
     if (v.isArray()) { QJsonArray a; for (const QJsonValue& x : v.toArray()) a << pictureNames(x); return a; }
     if (v.isObject()) { QJsonObject o = v.toObject(); for (auto it = o.begin(); it != o.end(); ++it) it.value() = pictureNames(it.value()); return o; }
-    // an imported picture whose name was taken gets "-2" before its extension
     if (v.isString() && v.toString().startsWith(QLatin1String("file://")))
         return QStringLiteral("picture:") + v.toString().section('/', -1).replace(QRegularExpression(QStringLiteral("-\\d+(\\.[a-z0-9]+)$")), QStringLiteral("\\1"));
     return v;
 }
-// without a key, at every depth
 QJsonValue without(const QJsonValue& v, const QString& key) {
     if (v.isArray()) { QJsonArray a; for (const QJsonValue& x : v.toArray()) a << without(x, key); return a; }
     if (v.isObject()) { QJsonObject o = v.toObject(); o.remove(key); for (auto it = o.begin(); it != o.end(); ++it) it.value() = without(it.value(), key); return o; }
     return v;
 }
 
-// A snapshot as the store hands it out; compared as variants, turned into JSON only to show a difference
 struct Snap {
     QVariantMap m;
     bool operator==(const Snap& o) const { return m == o.m; }
@@ -337,7 +317,6 @@ struct Snap {
     Snap part(const char* k) const { return Snap{m.value(QLatin1String(k)).toMap()}; }
 };
 
-// ---- the stores over a scratch config --------------------------------------
 struct Env {
     QTemporaryDir dir;
     SidecarService* sidecar = nullptr;
@@ -350,7 +329,6 @@ struct Env {
     Env() {
         qputenv("MELO_CONFIG_DIR", dir.path().toLocal8Bit());
         QDir().mkpath(dir.path() + "/themes");
-        // one for the process: a settings write's RPC timer outlives the stores
         static SidecarService* one = new SidecarService();
         sidecar = one;
         make({});
@@ -361,8 +339,6 @@ struct Env {
         pendingReplies.clear();
         sidecarDoc = blob;
         settings = new SettingsStore(sidecar);
-        // Mirror sidecar/src/settings.ts:saveSettings so every fuzzer seed exercises
-        // SettingsStore's real per-key delta + pendingUi_ + async reply path.
         settings->setPatchTransport([this](const QJsonObject& patch, const QStringList& removeUi,
                                            std::function<void(const QJsonObject&)> reply, std::function<void()>) {
             for (auto it = patch.begin(); it != patch.end(); ++it) {
@@ -395,7 +371,6 @@ struct Env {
         }
         QCoreApplication::processEvents();
     }
-    // the app quit and started again: what was saved, read back
     void reload() {
         flushReplies();
         const QByteArray text = QJsonDocument(QJsonObject{{"ui", QJsonObject::fromVariantMap(settings->uiAll())}}).toJson();
@@ -409,13 +384,11 @@ struct Env {
         if (!f.open(QIODevice::ReadOnly)) return {};
         return QJsonDocument::fromJson(f.readAll()).object();
     }
-    // what a save or a reload keeps: the ui keys and the worn theme's file
     Snap stored() const {
         QVariantMap o{{"ui", settings->uiAll()}};
         if (!store->activeBuiltIn()) o["file"] = themeFile(store->activeId()).toVariantMap();
         return Snap{o};
     }
-    // what draws
     Snap resolved() const { return Snap{{{"palette", store->palette()}, {"settings", store->settings()}}}; }
     Snap palette() const { return Snap{store->palette()}; }
     QString tintId(int i) const {
@@ -423,7 +396,6 @@ struct Env {
         if (ts.isEmpty()) return {};
         return ts.at(i % ts.size()).toMap().value("id").toString();
     }
-    // "@t" indexes in a value, as tint ids
     QJsonValue bind(const QJsonValue& v) const {
         if (v.isArray()) { QJsonArray a; for (const QJsonValue& x : v.toArray()) a << bind(x); return a; }
         if (!v.isObject()) return v;
@@ -439,8 +411,6 @@ struct Env {
 
 QString opName(const QJsonObject& op) { return op.value("op").toString(); }
 
-// the signatures known to fail, one per line: "<inv> <op>"; a known one only warns.
-// MELO_FUZZ_SKIP names another such file, for a hunt past what is already found.
 QSet<QString> knownFrom(const QString& path);
 QSet<QString> knownSignatures() {
     QSet<QString> out = knownFrom(QStringLiteral(MELO_SOURCE_DIR "/tests/cpp/data/themefuzz/known.txt"));
@@ -459,13 +429,12 @@ QSet<QString> knownFrom(const QString& path) {
 }
 QString signature(const Failure& f) { return f.inv + " " + f.op; }
 
-// ---- running a sequence with its invariants ---------------------------------
 struct Runner {
     Env* env = nullptr;
-    QSet<QString> skip;     // signatures not to stop on (known ones, while hunting new)
-    QString only;           // a case's replay: stop on its own signature alone
+    QSet<QString> skip;
+    QString only;
     std::optional<Failure> fail;
-    QStringList seen;       // every signature hit, the skipped included
+    QStringList seen;
     int at = 0;
     QJsonObject cur;
 
@@ -479,13 +448,11 @@ struct Runner {
         fail = f;
         return ok;
     }
-    // where a difference is, coarse enough that one bug is one signature: $.ui.<key>, $.file.<key>, $.palette
     static QString area(const QString& diff) {
         QStringList segs = diff.section(':', 0, 0).split('.');
         for (QString& g : segs) g = g.section('[', 0, 0);
         if (segs.size() < 2) return {};
         if (segs[1] == "ui" || segs[1] == "file") return segs.mid(0, 3).join('.');
-        // and what differs: a derived field (@flat), a value missing on one side, or the last field's name
         const QString rest = diff.section(':', 1);
         QString what = segs.last().startsWith('@') ? segs.last()
                      : rest.contains(QLatin1String("vs  absent")) ? QStringLiteral("gone")
@@ -493,7 +460,7 @@ struct Runner {
                      : segs.size() > ((segs[1] == "palette" || segs[1] == "settings") ? 3 : 2) ? segs.last() : QStringLiteral("value");
         for (const QString& g : segs) if (g.startsWith('@')) { what = g; break; }
         if (segs[1] == "palette" || segs[1] == "settings") return segs.mid(0, 2).join('.') + "/" + what;
-        return QStringLiteral("$.palette/") + what;   // a palette compared on its own
+        return QStringLiteral("$.palette/") + what;
     }
     bool same(const Snap& a, const Snap& b, const QString& inv, const QString& what) {
         if (a == b) return true;
@@ -506,7 +473,6 @@ struct Runner {
         return check(false, w.isEmpty() ? inv : inv + "@" + w, what + ": " + d);
     }
 
-    // the edit's preview, where it has one: what draws while the picker shows it
     std::optional<Snap> preview(const QJsonObject& op) {
         ThemeStore* s = env->store;
         const QString name = opName(op);
@@ -523,7 +489,6 @@ struct Runner {
         return env->palette();
     }
 
-    // an edit; false when it does not apply (no tint to name)
     bool apply(const QJsonObject& op) {
         ThemeStore* s = env->store;
         const QString name = opName(op);
@@ -574,7 +539,6 @@ struct Runner {
         return !QStringList{"wear", "undo", "redo", "reload", "save", "export"}.contains(n);
     }
 
-    // Opening what the edit wrote and pressing OK writes nothing and adds no step.
     void reopen(const QJsonObject& op) {
         ThemeStore* s = env->store;
         const QString name = opName(op);
@@ -584,9 +548,7 @@ struct Runner {
             const QString sel = op["sel"].toString(), scope = op["scope"].toString(), part = op["part"].toString();
             if (!s->nodeSetHere(sel, scope, part)) return;
             const QVariantMap v = s->nodeValue(sel, scope, part);
-            // LookPanel.editColour: the picker opens on refs, OK writes what it holds
             const QVariant start = v.value("refs").isValid() && !v.value("refs").isNull() ? v.value("refs") : v.value("entry");
-            // a generated literal beside a ref is not what draws; the first OK writes what draws
             if (name == "setNode") {
                 s->setNode(sel, scope, part, start);
                 QCoreApplication::processEvents();
@@ -605,7 +567,6 @@ struct Runner {
             QVariantMap t;
             for (const QVariant& x : s->tints()) if (x.toMap().value("id").toString() == id) t = x.toMap();
             if (t.isEmpty()) return;
-            // the tint picker's OK with both views visited and nothing moved
             QVariantMap e{{"colour", t.value("entry")}, {"layers", t.value("layers", QVariantList{})},
                           {"apply", t.value("apply", "follow")}, {"position", t.value("position", "replace")}};
             const QVariantMap sh = t.value("shift").toMap();
@@ -645,8 +606,6 @@ struct Runner {
         if (!same(s0, env->stored(), "round-trip", "stored before reload vs after")) return;
         same(r0, env->resolved(), "round-trip", "drawn before reload vs after");
     }
-    // Save as keeps every colour scheme the worn theme lists, adds at most the colours on
-    // screen, and draws what was on screen
     void saveAsCheck(const QJsonObject& op) {
         ThemeStore* s = env->store;
         const auto names = [s] {
@@ -677,7 +636,6 @@ struct Runner {
         s->setActive(id);
         QCoreApplication::processEvents();
         if (!same(r0.part("palette"), env->palette(), "export", "drawn palette before export vs the import worn")) return;
-        // a second export of the import is the same theme
         QFile f(path); f.open(QIODevice::ReadOnly);
         const QByteArray one = f.readAll(); f.close();
         const QString path2 = env->dir.path() + "/export2.melotheme";
@@ -690,7 +648,6 @@ struct Runner {
         same(a, b, "export", "export vs export of its import");
     }
 
-    // authored fields of each tint, keyed by id, for cross-edit preservation checks
     static QMap<QString, QVariantMap> tintSpecs(const QVariantList& list) {
         QMap<QString, QVariantMap> out;
         for (const QVariant& x : list) {
@@ -706,7 +663,6 @@ struct Runner {
         }
         return out;
     }
-    // Editing target B never resets or drops an edited colour A elsewhere.
     void checkPreserved(const QString& inv, const QVariantMap& over0, const QVariantMap& over1,
                         const QString& allowedOverrideKey, bool allowAnyOverride,
                         const QMap<QString, QVariantMap>& tints0, const QMap<QString, QVariantMap>& tints1,
@@ -771,7 +727,6 @@ struct Runner {
         const Snap s1 = env->stored(), r1 = env->resolved();
         env->flushReplies();
         if (!same(s1, env->stored(), "rpc-roundtrip", "stored after edit vs after sidecar replies")) return;
-        // Cross-edit preservation: single-target colour/tint edits must not reset unrelated overrides or tints
         {
             const QString sel = op["sel"].toString(), scope = op["scope"].toString(), part = op["part"].toString();
             const QVariantMap over1 = s1.m.value("ui").toMap().value("paletteOverrides").toMap();
@@ -791,7 +746,6 @@ struct Runner {
                 checkPreserved("colour-reset", over0, over1, {}, false, tints0, tints1, {}, true);
             }
         }
-        // a stack of plain colours flattened (@flat) is its own signature, so it does not hide the rest
         if (shown && *shown != r1.part("palette")) {
             const QJsonObject a = shown->json(), b = r1.part("palette").json();
             if (same(without(a, "@flat").toObject(), without(b, "@flat").toObject(), "preview", "drawn while previewed vs after OK") && a != b)
@@ -815,7 +769,6 @@ struct Runner {
         env->flushReplies();
     }
 
-    // every invariant after every edit, then the round trips a session ends with
     std::optional<Failure> run(const QJsonArray& ops) {
         Env e;
         env = &e;
@@ -829,7 +782,6 @@ struct Runner {
     }
 };
 
-// ---- the editor level: the real colour picker over the real store ------------------
 QJsonObject editorAct(Rng& r) {
     static const QStringList acts{"selectLayer", "addLayer", "removeLayer", "moveLayer", "source", "source", "source",
                                   "option", "option", "editColour", "addStop", "removeStop", "removeStop", "wheel", "wheel",
@@ -844,7 +796,6 @@ QJsonArray editorSequence(quint64 seed) {
     Rng& r = g.r;
     QJsonArray ops;
     ops << QJsonObject{{"op", "wear"}, {"id", r.pick(kBuiltIns)}, {"own", r.chance(0.5)}};
-    // a state to open: what the store fuzzer writes, without its checks
     const int setup = r.below(5);
     for (int i = 0; i < setup; ++i) {
         const int k = r.below(6);
@@ -868,7 +819,6 @@ QJsonArray editorSequence(quint64 seed) {
         ops << open;
         const int n = r.chance(0.15) ? 0 : 1 + r.below(8);
         for (int i = 0; i < n; ++i) ops << editorAct(r);
-        // Occasionally switch straight to the next target without closing first (overlapping open / peer switch)
         if (s + 1 < sessions && r.chance(0.2)) continue;
         ops << QJsonObject{{"op", r.chance(0.75) ? "ok" : "cancel"}};
     }
@@ -917,8 +867,6 @@ struct EditorRunner : Runner {
             } else ok = call("openMedia").toBool();
             env->flushReplies();
             if (overlapping && ok) {
-                // Switching targets while a picker is open must drop the uncommitted preview
-                // without changing stored state or leaking the previous preview.
                 if (!same(prevStored, env->stored(), "switch-open", "stored before overlapping open vs after")) return;
                 if (nextWhat != "tint" || !op["layers"].toBool())
                     if (!same(prevPal, env->palette(), "switch-open", "drawn before overlapping open vs after")) return;
@@ -950,7 +898,6 @@ struct EditorRunner : Runner {
             same(pOpen, env->palette(), "cancel", "drawn before open vs after Cancel");
             return;
         }
-        // OK
         const bool openedSet = call("openedSet").toBool();
         call("flush");
         QCoreApplication::processEvents();
@@ -966,7 +913,6 @@ struct EditorRunner : Runner {
         const QString w = what;
         const QString key = openKey, tid = openTintId;
         what.clear();
-        // Cross-edit preservation across editor sessions
         if (w == "node") {
             checkPreserved("editor-colour-reset", sOpen.m.value("ui").toMap().value("paletteOverrides").toMap(),
                            s1.m.value("ui").toMap().value("paletteOverrides").toMap(), key, false,
@@ -980,7 +926,6 @@ struct EditorRunner : Runner {
         if (still && !same(sOpen, s1, openedSet ? "editor-idempotent" : "editor-idempotent-unset", "open and OK with nothing moved")) return;
         if (still && !check(steps.isEmpty(), "editor-noop-step", QStringLiteral("open and OK with nothing moved pushed %1 undo step(s)").arg(steps.size()))) return;
         if (w != "media" && !same(previewed, env->palette(), "editor-preview", "drawn in the last preview vs after OK")) return;
-        // reopened, the picker shows what it held at OK
         call("reopen");
         QCoreApplication::processEvents();
         const QString after = shown();
@@ -1021,13 +966,12 @@ struct EditorRunner : Runner {
 QString outDir() { return qEnvironmentVariable("MELO_FUZZ_OUT"); }
 int envInt(const char* k, int d) { bool ok = false; const int v = qEnvironmentVariableIntValue(k, &ok); return ok ? v : d; }
 
-} // namespace
+}
 
 class TestThemeFuzz : public QObject {
     Q_OBJECT
     QTemporaryDir home_;
 
-    // a failure shrunk to the fewest ops that still break the same invariant on the same call
     QJsonObject shrunk(const QJsonArray& ops, const Failure& f, const QSet<QString>& skip,
                        const std::function<std::optional<Failure>(const QJsonArray&, const QSet<QString>&, const QString&)>& run) {
         const QString sig = signature(f);
@@ -1052,7 +996,6 @@ class TestThemeFuzz : public QObject {
         }
     }
 
-    // seeds of one level: new signatures fail, known ones only count
     void hunt(const QString& level, int defSeeds,
               const std::function<QJsonArray(quint64)>& gen,
               const std::function<std::optional<Failure>(const QJsonArray&, const QSet<QString>&, const QString&)>& run) {
@@ -1071,7 +1014,6 @@ class TestThemeFuzz : public QObject {
             if (secs > 0 && clock.elapsed() > qint64(secs) * 1000) break;
             ++ran;
             const QJsonArray ops = gen(seed);
-            // hunting: a signature found once is skipped after, so each seed can find another
             const auto f = run(ops, skip, {});
             if (!f) continue;
             const QString sig = signature(*f);
@@ -1105,7 +1047,6 @@ class TestThemeFuzz : public QObject {
 
 private slots:
     void initTestCase() {
-        // nothing outside the scratch folder: the shifted-picture cache and any config
         QVERIFY(home_.isValid());
         qputenv("XDG_CACHE_HOME", (home_.path() + "/cache").toLocal8Bit());
         qputenv("XDG_CONFIG_HOME", (home_.path() + "/config").toLocal8Bit());
@@ -1113,7 +1054,6 @@ private slots:
         QStandardPaths::setTestModeEnabled(true);
         qputenv("MELO_CONFIG_DIR", (home_.path() + "/melo").toLocal8Bit());
         QVERIFY(qEnvironmentVariable("MELO_CONFIG_DIR").startsWith(home_.path()));
-        // the stores' own warnings are not failures
         qInstallMessageHandler([](QtMsgType t, const QMessageLogContext&, const QString& m) {
             if (t == QtFatalMsg) { std::fprintf(stderr, "%s\n", qPrintable(m)); abort(); }
             if (qEnvironmentVariableIntValue("MELO_FUZZ_VERBOSE")) std::fprintf(stderr, "%s\n", qPrintable(m));
@@ -1130,7 +1070,6 @@ private slots:
              [this](const QJsonArray& ops, const QSet<QString>& skip, const QString& only) { return runEditor(ops, skip, only); });
     }
 
-    // every saved case: an open one still fails (expected), a fixed one passes
     void regressions_data() {
         QTest::addColumn<QString>("path");
         QDirIterator it(QStringLiteral(MELO_SOURCE_DIR "/tests/cpp/data/themefuzz/cases"), {"*.json"});
@@ -1146,11 +1085,9 @@ private slots:
         QFile f(path);
         QVERIFY(f.open(QIODevice::ReadOnly));
         const QJsonObject c = QJsonDocument::fromJson(f.readAll()).object();
-        // a case that wears a theme not in this tree
         for (const QJsonValue& op : c["ops"].toArray())
             if (op["op"].toString() == "wear" && !shippedTheme(op["id"].toString())) QSKIP("wears a theme not in this tree");
         const QString level = c.value("level").toString("store");
-        // "inv": "any" replays with every check: a probe
         const QString sig = c["inv"].toString() == "any" ? QString() : c["inv"].toString() + " " + c["op"].toString();
         QSet<QString> skip;
         for (const QJsonValue& v : c["skip"].toArray()) skip << v.toString();
@@ -1159,8 +1096,6 @@ private slots:
         QVERIFY2(!g, g ? qPrintable(g->inv + " " + g->op + ": " + g->detail) : "passes");
     }
 
-    // Changing colour B never resets a committed colour A: desktop colours, Own after a tint,
-    // overlapping and peer picker opens, nested editTint, dangling previews, async RPCs.
     void multiEditPreservesUnrelatedColours() {
         if (!engine_) engine_ = std::make_unique<QQmlEngine>();
         Env en;
@@ -1168,12 +1103,11 @@ private slots:
         en.store->discard();
         en.flushReplies();
 
-        // 1. Dangling preview cleared on early-return no-op / invalid commits
         en.store->setNode(QStringLiteral("button"), {}, {}, QStringLiteral("#224466"));
         en.flushReplies();
         const QVariant buttonBefore = en.store->palette().value(QStringLiteral("button"));
         en.store->previewNode(QStringLiteral("button"), {}, {}, -1, QStringLiteral("#ff0000"));
-        en.store->setNode(QStringLiteral("button"), {}, {}, QStringLiteral("#224466"));   // no-op commit
+        en.store->setNode(QStringLiteral("button"), {}, {}, QStringLiteral("#224466"));
         QVERIFY(!en.store->endPreview());
         QCOMPARE(en.store->palette().value(QStringLiteral("button")), buttonBefore);
 
@@ -1181,7 +1115,6 @@ private slots:
         en.store->setNodeColour(QStringLiteral("card"), {}, {}, QStringLiteral("not-a-colour"));
         QVERIFY(!en.store->endPreview());
 
-        // 2. Desktop colour on role A survives subsequent preview/commit on role B
         en.store->setNode(QStringLiteral("card"), {}, {}, QStringLiteral("system:window"));
         en.flushReplies();
         const QVariant cardDesktop = en.store->palette().value(QStringLiteral("card"));
@@ -1191,7 +1124,6 @@ private slots:
         QCOMPARE(en.settings->uiGet("paletteOverrides").toMap().value("card").toString(), QStringLiteral("system:window"));
         QCOMPARE(en.store->palette().value(QStringLiteral("card")), cardDesktop);
 
-        // 3. Editor-level multi-step scenarios via real ColorPicker + EditorDriver
         engine_->rootContext()->setContextProperty("ThemeBackend", en.store);
         QFile f(QStringLiteral(MELO_SOURCE_DIR "/tests/cpp/data/themefuzz/EditorDriver.qml"));
         QVERIFY(f.open(QIODevice::ReadOnly));
@@ -1213,20 +1145,18 @@ private slots:
             return r;
         };
 
-        // 3a. Assign tint T to role A, detach A to Own ("#cc2244"), then edit tint T: A must stay #cc2244
         const QString tid = en.store->addTint(QStringLiteral("#2244cc"), QStringLiteral("TestTint"));
         QVERIFY(!tid.isEmpty());
         en.store->setNode(QStringLiteral("panel"), {}, {}, QStringLiteral("#335577"));
         en.store->assignNodeTint(QStringLiteral("panel"), {}, {}, tid);
         en.flushReplies();
         QVERIFY(invoke("openNode", {QStringLiteral("panel"), QString(), QString()}).toBool());
-        QVERIFY(invoke("act", {QVariantMap{{"n", "followTint"}, {"i", 99}}}).toBool());   // "" -> Own
+        QVERIFY(invoke("act", {QVariantMap{{"n", "followTint"}, {"i", 99}}}).toBool());
         QVERIFY(invoke("act", {QVariantMap{{"n", "wheel"}, {"hex", "#cc2244"}}}).toBool());
         invoke("ok");
         en.flushReplies();
         QCOMPARE(en.settings->uiGet("paletteOverrides").toMap().value("panel").toString(), QStringLiteral("#cc2244"));
 
-        // Now edit tint T via tintPicker: panel (detached Own) must remain #cc2244
         QVERIFY(invoke("openTint", {tid, false}).toBool());
         QVERIFY(invoke("act", {QVariantMap{{"n", "wheel"}, {"hex", "#11dd88"}}}).toBool());
         invoke("ok");
@@ -1234,18 +1164,16 @@ private slots:
         QCOMPARE(en.settings->uiGet("paletteOverrides").toMap().value("panel").toString(), QStringLiteral("#cc2244"));
         QCOMPARE(en.store->palette().value(QStringLiteral("panel")).toString(), QStringLiteral("#cc2244"));
 
-        // 3b. Overlapping sibling picker open: edit role B (uncommitted preview), then open tintPicker without closing picker
         QVERIFY(invoke("openNode", {QStringLiteral("hover"), QString(), QString()}).toBool());
         QVERIFY(invoke("act", {QVariantMap{{"n", "wheel"}, {"hex", "#ff00ff"}}}).toBool());
         invoke("flush");
         QVERIFY(invoke("openTint", {tid, false}).toBool());
-        QVERIFY(!invoke("pickerOpen").toBool());   // sibling picker was rejected cleanly
+        QVERIFY(!invoke("pickerOpen").toBool());
         QCOMPARE(en.settings->uiGet("paletteOverrides").toMap().value("panel").toString(), QStringLiteral("#cc2244"));
         invoke("cancel");
         en.flushReplies();
         QVERIFY(!en.store->endPreview());
 
-        // 3c. Nested editTint inside a role picker refreshes the parent picker's wheel colour
         en.store->setNode(QStringLiteral("selected"), {}, {}, QStringLiteral("#2255aa"));
         en.store->assignNodeTint(QStringLiteral("selected"), {}, {}, tid);
         en.flushReplies();

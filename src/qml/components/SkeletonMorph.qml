@@ -1,8 +1,6 @@
 import QtQuick
 import ".."
 
-// SkeletonText's way out of loading, built on its first use: the bar stretches to the
-// words' width, then the two crossfade (`morph`), or they only crossfade.
 SequentialAnimation {
     id: a
     property Item bar: null

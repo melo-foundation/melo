@@ -12,8 +12,6 @@
 class QOffscreenSurface;
 class VisWorker;
 
-// Whether the visualizer can run this session, for QML: false without OpenGL 3.3, after a
-// crash the marker caught (VisualizerSafe.h), or once it failed while running.
 class VisualizerStatus : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool available READ available NOTIFY availableChanged)
@@ -34,10 +32,6 @@ private:
     QString reason_;
 };
 
-// The visualizer on a scene graph that is not OpenGL (Direct3D 11 on Windows): projectM draws in
-// an OpenGL context of its own on a thread of its own, and each frame is read back and uploaded
-// into the item's texture. A driver that fails takes only the visualizer with it. The same
-// properties and calls as VisualizerItem, so QML is one either way.
 class OffscreenVisualizer : public QQuickRhiItem {
     Q_OBJECT
     Q_PROPERTY(QStringList presetNames READ presetNames NOTIFY presetNamesChanged)
@@ -50,7 +44,6 @@ public:
         QQuickRhiItem::componentComplete();
         meloEngineOwns(this, "VisualizerItem");
     }
-    // where the crash marker lives; set once at startup
     static void setConfigDir(const QString& dir);
 
     Q_INVOKABLE void nextPreset();
@@ -67,15 +60,10 @@ public:
     QString filter() const { return filter_; }
     void setFilter(const QString& code);
 
-    // the latest frame for the renderer (GUI thread under the basic loop); empty if none new
     QImage takeFrame();
-    // the most recent rendered frame, kept so a new/resized renderer never flashes black
     QImage lastFrame() const;
-    // the next frame at the renderer's texture size, when visible and needed
     void askFrame(QSize size);
-    // invalidate cached paused state (after reparenting or texture recreation)
     void resetAsked();
-    // from the visualizer's thread, delivered on the GUI thread
     void frameArrived(const QImage& img);
     void presetNamesArrived(const QStringList& names);
     void presetSwitched(int index);

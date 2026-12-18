@@ -2,9 +2,6 @@ import QtQuick
 import QtTest
 import "../../src/qml/components/appearance/pick.js" as Pick
 
-// The pick under the pointer: the topmost item that names an element wins,
-// the window is only the fallback, a Flickable's content is reached when
-// its header puts it above the origin, and skipped items are not picked.
 Item {
     id: scene
     width: 400; height: 300
@@ -30,12 +27,12 @@ Item {
             }
         }
         Rectangle {
-            id: cover   // a later sibling over part of the card, naming nothing
+            id: cover
             x: 90; y: 20; width: 20; height: 20
         }
     }
     Rectangle {
-        id: panel   // left out of the pick, as the inspector is
+        id: panel
         x: 0; y: 250; width: 400; height: 50
         readonly property string themeElement: "card"
     }
@@ -48,11 +45,9 @@ Item {
             const h = Pick.pickAt(scene, 60, 60, [])
             compare(h.id, "card")
             verify(h.item === card)
-            // through its title text too
             compare(Pick.pickAt(scene, 30, 75, []).id, "card")
         }
         function test_an_item_naming_nothing_climbs_or_falls_through() {
-            // the cover names nothing and climbs to the window, so the card under it wins
             compare(Pick.pickAt(scene, 100, 30, []).id, "card")
             compare(Pick.pickAt(scene, 150, 200, []).id, "window")
         }

@@ -3,8 +3,6 @@ import QtTest
 import "../../src/qml/views"
 import "../../src/qml/components/searchmerge.js" as Merge
 
-// A pasted playlist link: the sidecar's answer leads with the playlist, and
-// clicking that row opens the playlist view; an album's row opens its album.
 Item {
     id: rootItem
     width: 600; height: 400
@@ -13,7 +11,6 @@ Item {
     SearchView { id: sv; anchors.fill: parent; model: m; layout: "list" }
     SignalSpy { id: opened; target: sv; signalName: "openPlaylist" }
 
-    // yt/search for https://www.youtube.com/watch?v=JN8_4D-faLU&list=PLFHtY7cljv5DXfsogCl1g_hSVfdWQjo9K&pp=0gcJCWYDOCosWNin
     readonly property var answer: ({
         results: [{ id: "JN8_4D-faLU", title: "a video", channel: "Geekity", duration: 120, thumbnail: "" }],
         playlists: [{ playlistId: "PLFHtY7cljv5DXfsogCl1g_hSVfdWQjo9K", title: "meowsic", channel: "Geekity",

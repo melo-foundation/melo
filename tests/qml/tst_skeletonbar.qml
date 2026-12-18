@@ -2,9 +2,6 @@ import QtQuick
 import QtTest
 import "../../src/qml/components"
 
-// A loading bar stays inside its box when the box changes under it (a shelf
-// going to two columns, a window resized while a page loads).
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_skeletonbar.qml
 Item {
     width: 600; height: 100
     SkeletonText { id: text; width: 400; loading: true; placeholderWidth: 300 }

@@ -1,26 +1,32 @@
 #include "SourceDeck.h"
+#include "Leveling.h"
+#include "PullRace.h"
+#include "PcmHead.h"
 #include "TsContinuity.h"
+#include <gst/audio/audio.h>
+#include <gst/base/gstbasetransform.h>
+#include <gst/controller/controller.h>
+#include <algorithm>
 #include <chrono>
+#include <climits>
+#include <cmath>
 #include <condition_variable>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
 #include <thread>
 #include <utility>
+#include <vector>
 #include "../core/LogClock.h"
+#include "StreamDemux.h"
+#include "UriLog.h"
 
 namespace {
-/** One-shot: log the instant the first decoded buffer leaves the deck. The
- *  deferLink path reports this from readyProbe; this covers the direct-link
- *  path, which otherwise produced no FIRST AUDIO marker at all. */
 GstPadProbeReturn meloFirstAudioProbe(GstPad*, GstPadProbeInfo*, gpointer) {
     std::fprintf(stderr, "[%9.1f] [timing] FIRST AUDIO\n", meloLogMs());
     return GST_PAD_PROBE_REMOVE;
 }
 
-// A ring buffer puts qtdemux in pull mode; in push mode it refuses seeks in
-// fragmented MP4 (YouTube itag 140). Enabled only when typefind sees ISO BMFF,
-// so WebM stays in push mode and live MP3 streams do not fail in id3demux.
 void onHttpTypeFound(GstElement* typefind, guint, GstCaps* caps, gpointer) {
     if (!caps || gst_caps_get_size(caps) == 0) return;
     const gchar* name = gst_structure_get_name(gst_caps_get_structure(caps, 0));
@@ -28,7 +34,8 @@ void onHttpTypeFound(GstElement* typefind, guint, GstCaps* caps, gpointer) {
     if (std::strcmp(name, "video/quicktime") != 0
         && std::strcmp(name, "audio/x-m4a") != 0
         && std::strcmp(name, "video/mj2") != 0
-        && std::strcmp(name, "application/x-3gp") != 0)
+        && std::strcmp(name, "application/x-3gp") != 0
+        && std::strcmp(name, "audio/x-musepack") != 0)
         return;
     if (GstObject* parent = gst_element_get_parent(typefind)) {
         g_object_set(parent,
@@ -39,12 +46,34 @@ void onHttpTypeFound(GstElement* typefind, guint, GstCaps* caps, gpointer) {
     }
 }
 
+constexpr gsize kBpf = 8;
+
+bool resyncs(int64_t padNext, guint64& jumpedAt, int64_t padAt, guint64 at, bool flagged,
+             guint64 rate, guint64 alignNs, guint64 waitNs) {
+    if (padNext < 0 || flagged) return true;
+    const auto apart = [](guint64 x, guint64 y) { return x > y ? x - y : y - x; };
+    if (guint64(std::llabs(padNext - padAt)) < gst_util_uint64_scale(alignNs, rate, GST_SECOND)) {
+        jumpedAt = GST_CLOCK_TIME_NONE;
+        return false;
+    }
+    if (waitNs == 0) return true;
+    if (jumpedAt == GST_CLOCK_TIME_NONE) {
+        const guint64 expected = gst_util_uint64_scale(guint64(padNext), GST_SECOND, rate);
+        if (apart(expected, at) >= waitNs) return true;
+        jumpedAt = expected;
+        return false;
+    }
+    if (apart(at, jumpedAt) < waitNs) return false;
+    jumpedAt = GST_CLOCK_TIME_NONE;
+    return true;
+}
+
 void onDecodeElementAdded(GstBin*, GstElement* el, gpointer) {
     GstElementFactory* f = gst_element_get_factory(el);
     if (!f || std::strcmp(GST_OBJECT_NAME(f), "typefind") != 0) return;
     g_signal_connect(el, "have-type", G_CALLBACK(onHttpTypeFound), nullptr);
 }
-}  // namespace
+}
 
 struct SourceDeck::DetachWait {
     std::mutex m;
@@ -56,88 +85,112 @@ struct SourceDeck::DetachWait {
     }
 };
 
-// In-flight detached teardown workers. They race process exit: gst object
-// frees concurrent with ~QGuiApplication's shutdown corrupt the heap (exit
-// SIGABRT in malloc). joinAllTeardowns() waits (bounded) before Qt teardown
-// begins.
 static std::mutex s_teardownMutex;
 static std::condition_variable s_teardownsCv;
 static int s_teardownsActive = 0;
 
-SourceDeck::SourceDeck(GstElement* pipeline, GstElement* mixer, const std::string& uri,
+SourceDeck::SourceDeck(GstElement* pipeline, GstElement* mixer, const std::string& uri, int rate,
                        bool deferLink)
     : uri_(uri), pipeline_(pipeline), mixer_(mixer) {
+    rate_ = rate;
+    out_->rate = rate;
+    if (mixer_ && g_object_class_find_property(G_OBJECT_GET_CLASS(mixer_), "discont-wait"))
+        g_object_get(mixer_, "alignment-threshold", &out_->alignNs, "discont-wait", &out_->waitNs, nullptr);
+    clip_->rate = rate;
+    clip_->alignNs = out_->alignNs;
+    clip_->waitNs = out_->waitNs;
     static int n = 0;
     const int id = n++;
     auto nm = [&](const char* base) { return std::string(base) + std::to_string(id); };
 
     name_ = nm("deck");
+    serial_ = id;
     bin_ = gst_bin_new(name_.c_str());
 
     GstElement* decode  = gst_element_factory_make("uridecodebin", nm("dec").c_str());
     convert_            = gst_element_factory_make("audioconvert", nm("conv").c_str());
-    GstElement* resample= gst_element_factory_make("audioresample", nm("resamp").c_str());
+    resample_           = gst_element_factory_make("audioresample", nm("resamp").c_str());
     GstElement* capsf   = gst_element_factory_make("capsfilter", nm("caps").c_str());
+    gain_               = gst_element_factory_make("volume", nm("gain").c_str());
+    capsf_ = capsf;
     volume_             = gst_element_factory_make("volume", nm("vol").c_str());
+    g_object_set(resample_, "quality", kResampleQuality, nullptr);
 
     g_object_set(decode, "uri", uri.c_str(), nullptr);
+    meloAvoidPullRace(decode);
+    meloGuardStreamDemuxers(decode, uri);
     decode_ = decode;
     if (uri.rfind("http", 0) == 0) {
-        meloFixTsContinuity(decode);   // HLS segments; see TsContinuity.h
+        meloFixTsContinuity(decode);
         g_signal_connect(decode, "element-added", G_CALLBACK(onDecodeElementAdded), nullptr);
     }
 
-    GstCaps* caps = gst_caps_from_string(
-        "audio/x-raw,format=F32LE,rate=48000,channels=2,layout=interleaved");
+    GstCaps* caps = gst_caps_new_simple("audio/x-raw", "format", G_TYPE_STRING, "F32LE", "rate", G_TYPE_INT, rate,
+                                        "channels", G_TYPE_INT, 2, "layout", G_TYPE_STRING, "interleaved", nullptr);
     g_object_set(capsf, "caps", caps, nullptr);
     gst_caps_unref(caps);
 
-    gst_bin_add_many(GST_BIN(bin_), decode, convert_, resample, capsf, volume_, nullptr);
-    gst_element_link_many(convert_, resample, capsf, volume_, nullptr);
+    gst_bin_add_many(GST_BIN(bin_), decode, convert_, resample_, capsf, gain_, volume_, nullptr);
+    gst_element_link_many(convert_, resample_, capsf, gain_, volume_, nullptr);
     g_signal_connect_data(decode, "pad-added", G_CALLBACK(onPadAdded), newLiveRef(),
                           [](gpointer d, GClosure*) { releaseLiveRef(d); }, GConnectFlags(0));
+    GstPad* convertSink = gst_element_get_static_pad(convert_, "sink");
+    gst_pad_add_probe(convertSink, GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM, &SourceDeck::formatProbe, newLiveRef(),
+                      &SourceDeck::releaseLiveRef);
+    gst_object_unref(convertSink);
+    GstPad* capsSrc = gst_element_get_static_pad(capsf, "src");
+    gst_pad_add_probe(capsSrc, GstPadProbeType(GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM
+                                               | GST_PAD_PROBE_TYPE_EVENT_FLUSH),
+                      &SourceDeck::clipProbe, new std::shared_ptr<Clip>(clip_),
+                      [](gpointer p) { delete static_cast<std::shared_ptr<Clip>*>(p); });
+    gst_pad_add_probe(capsSrc, GstPadProbeType(GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM
+                                               | GST_PAD_PROBE_TYPE_EVENT_FLUSH),
+                      &SourceDeck::trailProbe, new std::shared_ptr<TrailState>(trail_),
+                      [](gpointer p) { delete static_cast<std::shared_ptr<TrailState>*>(p); });
+    gst_object_unref(capsSrc);
+    meter_->clip = clip_;
+    GstPad* resampleSink = gst_element_get_static_pad(resample_, "sink");
+    gst_pad_add_probe(resampleSink, GstPadProbeType(GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM
+                                                    | GST_PAD_PROBE_TYPE_EVENT_FLUSH),
+                      &SourceDeck::meterProbe, new std::shared_ptr<Meter>(meter_),
+                      [](gpointer p) { delete static_cast<std::shared_ptr<Meter>*>(p); });
+    gst_object_unref(resampleSink);
+    GstPad* gainSink = gst_element_get_static_pad(gain_, "sink");
+    gst_pad_add_probe(gainSink, GstPadProbeType(GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_EVENT_FLUSH),
+                      &SourceDeck::levelProbe, newLiveRef(), &SourceDeck::releaseLiveRef);
+    gst_object_unref(gainSink);
 
     GstPad* volSrc = gst_element_get_static_pad(volume_, "src");
     ghostSrc_ = gst_ghost_pad_new("src", volSrc);
     gst_pad_set_active(ghostSrc_, TRUE);
     gst_element_add_pad(bin_, ghostSrc_);
     gst_object_unref(volSrc);
-    gst_pad_add_probe(ghostSrc_, GstPadProbeType(GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_EVENT_FLUSH),
+    gst_pad_add_probe(ghostSrc_, GstPadProbeType(GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_EVENT_FLUSH
+                                                 | GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM),
                       &SourceDeck::outputProbe, new std::shared_ptr<OutTimes>(out_),
                       [](gpointer p) { delete static_cast<std::shared_ptr<OutTimes>*>(p); });
 
-    // EOS detection for auto-advance: event probe on the ghost pad.
     eosProbeId_ = gst_pad_add_probe(ghostSrc_, GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM,
                                     &SourceDeck::eosProbe, newLiveRef(), &SourceDeck::releaseLiveRef);
 
     gst_bin_add(GST_BIN(pipeline_), bin_);
 
     if (deferLink) {
-        // Block the output BEFORE any data can flow; readyProbe links into
-        // the mixer (with an accurate offset) once the first buffer is ready.
-        // Linking earlier stalls the WHOLE mixer while this deck buffers.
         blockProbeId_ = gst_pad_add_probe(ghostSrc_,
             (GstPadProbeType)(GST_PAD_PROBE_TYPE_BLOCK | GST_PAD_PROBE_TYPE_BUFFER),
             &SourceDeck::readyProbe, newLiveRef(), &SourceDeck::releaseLiveRef);
     } else {
-        linkToMixer(false);   // caller sets the offset (setStartOffset)
+        linkToMixer(false);
         gst_pad_add_probe(ghostSrc_, GST_PAD_PROBE_TYPE_BUFFER,
                           &meloFirstAudioProbe, nullptr, nullptr);
     }
 
-    std::fprintf(stderr, "[%9.1f] [%s] built for %.90s%s\n", meloLogMs(), name_.c_str(), uri.c_str(),
-                 deferLink ? " (deferred link)" : "");
+    std::fprintf(stderr, "[%9.1f] [%s] built for %.90s%s\n", meloLogMs(), name_.c_str(),
+                 redactUri(QString::fromStdString(uri)).toUtf8().constData(), deferLink ? " (deferred link)" : "");
 
-    // Last: probes registered above can already be firing, and until this is
-    // set they see a null self and do nothing. Construction is not finished
-    // until it is, which is exactly the window this closes.
     { std::lock_guard<std::mutex> lk(live_->m); live_->self = this; }
 }
 
-// The mixer's output position is the engine's master timeline (the sink runs
-// sync=false, see AudioEngine::buildPipeline) and every offset pin references
-// it; pinning to the wall clock desyncs when the mixer stalls on a starved
-// branch. Clock running time is the fallback before the mixer has output.
 GstClockTime SourceDeck::mixerTimelineNow() const {
     gint64 pos = 0;
     if (mixer_ && gst_element_query_position(mixer_, GST_FORMAT_TIME, &pos) && pos >= 0)
@@ -151,16 +204,21 @@ GstClockTime SourceDeck::mixerTimelineNow() const {
     return 0;
 }
 
+gint64 SourceDeck::sampleAligned(gint64 ns) const {
+    if (ns <= 0) return ns;
+    const guint64 sample = gst_util_uint64_scale_round(guint64(ns), guint64(rate_), GST_SECOND);
+    return gint64(gst_util_uint64_scale_ceil(sample, GST_SECOND, guint64(rate_)));
+}
+
 void SourceDeck::linkToMixer(bool withOffset) {
     if (withOffset)
-        gst_pad_set_offset(ghostSrc_, (gint64)mixerTimelineNow());
+        gst_pad_set_offset(ghostSrc_, sampleAligned(gint64(mixerTimelineNow())));
     mixerPad_ = gst_element_request_pad_simple(mixer_, "sink_%u");
     const GstPadLinkReturn r = gst_pad_link(ghostSrc_, mixerPad_);
     if (r != GST_PAD_LINK_OK)
         logLinkFailure("FAILED to link to mixer", r, ghostSrc_, mixerPad_);
 }
 
-// What each side would take, so a format the device refuses names itself.
 void SourceDeck::logLinkFailure(const char* what, GstPadLinkReturn r, GstPad* src, GstPad* sink) const {
     const auto capsOf = [](GstPad* p) {
         std::string out = "none";
@@ -178,8 +236,6 @@ void SourceDeck::logLinkFailure(const char* what, GstPadLinkReturn r, GstPad* sr
 
 void SourceDeck::unlinkFromMixer() {
     if (!mixerPad_) return;
-    // Release before unlinking: deactivating the pad turns an in-flight push
-    // into FLUSHING rather than NOT_LINKED.
     GstPad* pad = std::exchange(mixerPad_, nullptr);
     gst_element_release_request_pad(mixer_, pad);
     if (gst_pad_is_linked(ghostSrc_))
@@ -187,9 +243,6 @@ void SourceDeck::unlinkFromMixer() {
     gst_object_unref(pad);
 }
 
-// Streaming thread, pad blocked with the first buffer pending: link into the
-// mixer NOW (offset = current running time) and unblock. This is the
-// canonical add-a-branch-without-stalling-the-aggregator recipe.
 gpointer SourceDeck::newLiveRef() {
     return new std::shared_ptr<Liveness>(live_);
 }
@@ -197,56 +250,83 @@ void SourceDeck::releaseLiveRef(gpointer p) {
     delete static_cast<std::shared_ptr<Liveness>*>(p);
 }
 
-// Locks the deck alive for the body of a callback. `self` is null when the
-// deck has already gone, which is the normal outcome of a probe that fires
-// during teardown. Declared in the header beside Liveness so the static
-// callbacks, which are members, can reach both.
-
-GstPadProbeReturn SourceDeck::readyProbe(GstPad*, GstPadProbeInfo*, gpointer user) {
+GstPadProbeReturn SourceDeck::readyProbe(GstPad* pad, GstPadProbeInfo* info, gpointer user) {
     DeckLock g(user);
     SourceDeck* self = g.self;
     if (!self) return GST_PAD_PROBE_REMOVE;
-    // First decoded buffer is ready — this is the instant audio begins.
+    if (self->joinHold_.load()) {
+        if (self->joined_.load()) return GST_PAD_PROBE_REMOVE;
+        const bool landed = !self->startPending_.load()
+            || (self->startSeekSent_.load() && self->out_->flushes.load() > self->startSeekFlushes_.load());
+        GstBuffer* buf = GST_PAD_PROBE_INFO_BUFFER(info);
+        GstEvent* ev = landed && GST_BUFFER_PTS_IS_VALID(buf) ? gst_pad_get_sticky_event(pad, GST_EVENT_SEGMENT, 0) : nullptr;
+        if (ev) {
+            const GstSegment* seg = nullptr;
+            gst_event_parse_segment(ev, &seg);
+            const bool time = seg->format == GST_FORMAT_TIME;
+            const guint64 rt = time ? gst_segment_to_running_time(seg, GST_FORMAT_TIME, GST_BUFFER_PTS(buf)) : GST_CLOCK_TIME_NONE;
+            const guint64 st = time ? gst_segment_to_stream_time(seg, GST_FORMAT_TIME, GST_BUFFER_PTS(buf)) : GST_CLOCK_TIME_NONE;
+            gst_event_unref(ev);
+            const int64_t from = self->holdFromNs_.load();
+            const double dur = double(gst_buffer_get_size(buf) / kBpf) / self->rate_;
+            if (from >= 0 && GST_CLOCK_TIME_IS_VALID(st) && double(st) / GST_SECOND + dur <= double(from) / GST_SECOND)
+                return GST_PAD_PROBE_DROP;
+            if (GST_CLOCK_TIME_IS_VALID(rt)) {
+                self->heldRt_ = rt;
+                self->heldSt_.store(GST_CLOCK_TIME_IS_VALID(st) ? double(st) / GST_SECOND : -1.0);
+                self->heldFlushes_.store(self->out_->flushes.load());
+                self->startPending_.store(false);
+                self->held_.store(true);
+                std::fprintf(stderr, "[%9.1f] [%s] waiting to join, from %.6f s\n", meloLogMs(), self->name_.c_str(),
+                             GST_CLOCK_TIME_IS_VALID(st) ? double(st) / GST_SECOND : -1.0);
+            }
+        }
+        if (self->firstBufCb_) {
+            auto cb = std::move(self->firstBufCb_);
+            self->firstBufCb_ = nullptr;
+            cb();
+        }
+        return GST_PAD_PROBE_OK;
+    }
     std::fprintf(stderr, "[%9.1f] [timing] FIRST AUDIO\n", meloLogMs());
     self->blockProbeId_ = 0;
     self->linkToMixer(true);
     if (self->firstBufCb_) {
         auto cb = std::move(self->firstBufCb_);
         self->firstBufCb_ = nullptr;
-        cb();   // NB: GStreamer streaming thread — marshal in the receiver
+        cb();
     }
     return GST_PAD_PROBE_REMOVE;
 }
 
 SourceDeck::~SourceDeck() {
-    // Must run before the probe removals: taking this lock waits out a callback
-    // already running on a streaming thread, and nulling self makes later ones
-    // return. gst_pad_remove_probe() does not join, so removal alone is unsafe.
     { std::lock_guard<std::mutex> lk(live_->m); live_->self = nullptr; }
-    video_.reset();   // inert first; its elements go down with the bin
+    video_.reset();
     if (hlsdemux_) g_object_remove_weak_pointer(G_OBJECT(hlsdemux_), reinterpret_cast<gpointer*>(&hlsdemux_));
 
     eosCb_ = nullptr;
+    {
+        std::lock_guard<std::mutex> lk(levelMutex_);
+        if (ramp_.curve) gst_object_unref(std::exchange(ramp_.curve, nullptr));
+    }
     if (!bin_) return;
 
-    // Housekeeping (see above): remove the probes before the bin outlives us
-    // on the teardown thread.
     if (eosProbeId_) gst_pad_remove_probe(ghostSrc_, eosProbeId_);
     if (firstBufProbeId_) gst_pad_remove_probe(ghostSrc_, firstBufProbeId_);
     if (blockProbeId_) gst_pad_remove_probe(ghostSrc_, blockProbeId_);
     if (seekSegmentProbeId_) gst_pad_remove_probe(ghostSrc_, seekSegmentProbeId_);
     if (seekProbeId_) gst_pad_remove_probe(ghostSrc_, seekProbeId_);
+    if (listenProbeId_) {
+        GstPad* capsSrc = gst_element_get_static_pad(capsf_, "src");
+        gst_pad_remove_probe(capsSrc, listenProbeId_);
+        gst_object_unref(capsSrc);
+    }
+    if (listenHead_) listenHead_->abandon();
 
-    // Detach from the mixer FIRST (fast, non-blocking): pending pushes return
-    // NOT_LINKED and the mixer stops aggregating this pad immediately.
     unlinkFromMixer();
 
-    // NULL-ing the bin waits for its streaming threads — a network source
-    // stuck in a read (stale/throttled stream URL) blocks that transition
-    // indefinitely. NEVER on the GUI thread: hand the bin to a detached
-    // worker for the state change + final unref.
     gst_object_ref(bin_);
-    gst_bin_remove(GST_BIN(pipeline_), bin_);   // drops the pipeline's ref
+    gst_bin_remove(GST_BIN(pipeline_), bin_);
     GstElement* bin = bin_;
     bin_ = nullptr;
     {
@@ -273,12 +353,411 @@ void SourceDeck::syncState() {
     gst_element_sync_state_with_parent(bin_);
 }
 
-void SourceDeck::setVolume(double v) {
-    if (volume_) g_object_set(volume_, "volume", v, nullptr);
+namespace {
+template <typename Points>
+GstControlSource* bindCurve(GstElement* el, const Points& points) {
+    GstControlSource* cs = gst_interpolation_control_source_new();
+    g_object_set(cs, "mode", GST_INTERPOLATION_MODE_LINEAR, nullptr);
+    for (const auto& [at, level] : points)
+        gst_timed_value_control_source_set(GST_TIMED_VALUE_CONTROL_SOURCE(cs), GstClockTime(at), level);
+    gst_object_add_control_binding(GST_OBJECT(el), gst_direct_control_binding_new_absolute(GST_OBJECT(el), "volume", cs));
+    gst_base_transform_set_passthrough(GST_BASE_TRANSFORM(el), FALSE);
+    return cs;
+}
+void unbind(GstElement* el, double level) {
+    if (GstControlBinding* b = gst_object_get_control_binding(GST_OBJECT(el), "volume")) {
+        gst_object_remove_control_binding(GST_OBJECT(el), b);
+        gst_object_unref(b);
+    }
+    g_object_set(el, "volume", level, nullptr);
+    if (level == 1.0) gst_base_transform_set_passthrough(GST_BASE_TRANSFORM(el), TRUE);
+}
+constexpr gint64 kUnknownOffset = INT64_MIN;
+}
+
+int SourceDeck::resampleQuality() const {
+    gint q = -1;
+    if (resample_) g_object_get(resample_, "quality", &q, nullptr);
+    return q;
+}
+
+double SourceDeck::gain() const {
+    std::lock_guard<std::mutex> lk(levelMutex_);
+    return ramp_.target;
+}
+
+bool SourceDeck::gainSettled() const {
+    std::lock_guard<std::mutex> lk(levelMutex_);
+    return !ramp_.pending && !ramp_.active;
+}
+
+void SourceDeck::setGain(double linear) {
+    std::lock_guard<std::mutex> lk(levelMutex_);
+    ramp_.pending = false;
+    ramp_.target = linear;
+    if (ramp_.active) {
+        ramp_.setPending = true;
+        ramp_.setLevel = linear;
+    } else if (gain_) {
+        g_object_set(gain_, "volume", linear, nullptr);
+    }
+}
+
+void SourceDeck::rampGain(double linear, double seconds) {
+    if (seconds <= 0) { setGain(linear); return; }
+    std::lock_guard<std::mutex> lk(levelMutex_);
+    ramp_.target = linear;
+    ramp_.seconds = seconds;
+    ramp_.pending = true;
+}
+
+void SourceDeck::unbindRamp(double level) {
+    if (gain_) unbind(gain_, level);
+    if (ramp_.curve) gst_object_unref(std::exchange(ramp_.curve, nullptr));
+    ramp_.active = false;
+}
+
+double SourceDeck::fadeValue(double progress) const {
+    const double p = std::clamp(progress, 0.0, 1.0);
+    if (fade_.linear) return fade_.in ? p : 1 - p;
+    const double a = p * M_PI / 2;
+    return fade_.in ? std::sin(a) : std::cos(a);
+}
+
+void SourceDeck::startFade(bool fadeIn, double seconds, double from, bool linear) {
+    std::lock_guard<std::mutex> lk(levelMutex_);
+    startFadeLocked(fadeIn, seconds, from, linear);
+}
+
+void SourceDeck::startFadeLocked(bool fadeIn, double seconds, double from, bool linear) {
+    fade_ = {};
+    fade_.active = true;
+    fade_.in = fadeIn;
+    fade_.linear = linear;
+    fade_.length = std::max<gint64>(1, gint64(seconds * GST_SECOND));
+    fade_.reached = std::clamp(from, 0.0, 1.0);
+    fade_.anchorPending = true;
+    fadeLevelPending_ = false;
+    if (!fadeBound_) g_object_set(volume_, "volume", fadeValue(fade_.reached), nullptr);
+}
+
+void SourceDeck::startFadeAt(bool fadeIn, double seconds, double streamSeconds, bool linear) {
+    std::lock_guard<std::mutex> lk(levelMutex_);
+    startFadeLocked(fadeIn, seconds, 0, linear);
+    fade_.fixed = std::max<gint64>(0, gint64(std::llround(streamSeconds * GST_SECOND)));
+}
+
+void SourceDeck::endFade(double level) {
+    std::lock_guard<std::mutex> lk(levelMutex_);
+    endFadeLocked(level);
+}
+
+void SourceDeck::endFadeLocked(double level) {
+    fade_ = {};
+    if (fadeBound_) {
+        fadeLevelPending_ = true;
+        fadeLevel_ = level;
+    } else if (volume_) {
+        g_object_set(volume_, "volume", level, nullptr);
+    }
+}
+
+void SourceDeck::holdFade() {
+    std::lock_guard<std::mutex> lk(levelMutex_);
+    if (fade_.active) endFadeLocked(fadeValue(fade_.reached));
+}
+
+double SourceDeck::fadeProgress() const {
+    std::lock_guard<std::mutex> lk(levelMutex_);
+    return fade_.active ? fade_.reached : 0.0;
+}
+
+bool SourceDeck::fadeDone() const {
+    const gint64 now = gint64(mixerTimelineNow());
+    std::lock_guard<std::mutex> lk(levelMutex_);
+    if (!fade_.active) return true;
+    if (out_->ended.load()) return now >= out_->mixerEnd.load();
+    if (fade_.anchorPending) return false;
+    const gint64 offset = out_->streamToMixer.load();
+    return offset != kUnknownOffset && now >= fade_.anchor + fade_.length + offset;
+}
+
+void SourceDeck::installFadeCurve(gint64 at) {
+    constexpr gint64 kStep = 20 * GST_MSECOND;
+    fade_.anchor = fade_.fixed >= 0 ? fade_.fixed : at - gint64(fade_.reached * double(fade_.length));
+    const gint64 end = fade_.anchor + fade_.length;
+    std::vector<std::pair<gint64, double>> points;
+    points.reserve(size_t(fade_.length / kStep) + 4);
+    const double from = fadeValue(double(at - fade_.anchor) / double(fade_.length));
+    if (at > 0) points.emplace_back(0, from);
+    points.emplace_back(at, from);
+    if (fade_.anchor > at) points.emplace_back(fade_.anchor, from);
+    for (gint64 t = fade_.anchor + kStep; t < end; t += kStep)
+        if (t > at) points.emplace_back(t, fadeValue(double(t - fade_.anchor) / double(fade_.length)));
+    if (end > at) points.emplace_back(end, fadeValue(1));
+    gst_object_unref(bindCurve(volume_, points));
+    fadeBound_ = true;
+    fade_.anchorPending = false;
+}
+
+void SourceDeck::applyPendingLevels() {
+    if (fadeLevelPending_) {
+        unbind(volume_, fadeLevel_);
+        fadeBound_ = false;
+        fadeLevelPending_ = false;
+    }
+    if (ramp_.setPending) {
+        unbindRamp(ramp_.setLevel);
+        ramp_.setPending = false;
+    }
+}
+
+GstPadProbeReturn SourceDeck::levelProbe(GstPad* pad, GstPadProbeInfo* info, gpointer user) {
+    DeckLock g(user);
+    SourceDeck* self = g.self;
+    if (!self) return GST_PAD_PROBE_OK;
+    std::lock_guard<std::mutex> lk(self->levelMutex_);
+    if (!(GST_PAD_PROBE_INFO_TYPE(info) & GST_PAD_PROBE_TYPE_BUFFER)) {
+        if (GST_EVENT_TYPE(GST_PAD_PROBE_INFO_EVENT(info)) == GST_EVENT_FLUSH_STOP) {
+            self->applyPendingLevels();
+            if (self->fade_.active) self->fade_.anchorPending = true;
+            Ramp& r = self->ramp_;
+            if (r.active) {
+                double level = r.target;
+                if (r.pending && r.reachedAt >= 0)
+                    gst_control_source_get_value(r.curve, GstClockTime(r.reachedAt), &level);
+                self->unbindRamp(level);
+            }
+        }
+        return GST_PAD_PROBE_OK;
+    }
+    self->applyPendingLevels();
+    if (!self->fade_.active && !self->ramp_.pending && !self->ramp_.active) return GST_PAD_PROBE_OK;
+    GstBuffer* buf = GST_PAD_PROBE_INFO_BUFFER(info);
+    if (!GST_BUFFER_PTS_IS_VALID(buf)) return GST_PAD_PROBE_OK;
+    GstEvent* ev = gst_pad_get_sticky_event(pad, GST_EVENT_SEGMENT, 0);
+    if (!ev) return GST_PAD_PROBE_OK;
+    const GstSegment* seg = nullptr;
+    gst_event_parse_segment(ev, &seg);
+    const guint64 st = seg->format == GST_FORMAT_TIME
+        ? gst_segment_to_stream_time(seg, GST_FORMAT_TIME, GST_BUFFER_PTS(buf)) : GST_CLOCK_TIME_NONE;
+    gst_event_unref(ev);
+    if (!GST_CLOCK_TIME_IS_VALID(st)) return GST_PAD_PROBE_OK;
+    const gint64 at = gint64(st);
+    const gint64 end = at + (GST_BUFFER_DURATION_IS_VALID(buf) ? gint64(GST_BUFFER_DURATION(buf)) : 0);
+
+    Ramp& r = self->ramp_;
+    if (r.pending) {
+        double from = 1.0;
+        if (!r.curve || !gst_control_source_get_value(r.curve, GstClockTime(at), &from))
+            g_object_get(self->gain_, "volume", &from, nullptr);
+        r.pending = false;
+        r.active = true;
+        r.end = at + gint64(r.seconds * GST_SECOND);
+        std::vector<std::pair<gint64, double>> points;
+        if (at > 0) points.emplace_back(0, from);
+        points.emplace_back(at, from);
+        points.emplace_back(r.end, r.target);
+        if (r.curve) gst_object_unref(r.curve);
+        r.curve = bindCurve(self->gain_, points);
+    } else if (r.active && at >= r.end) {
+        self->unbindRamp(r.target);
+    }
+    r.reachedAt = r.active ? end : -1;
+
+    Fade& f = self->fade_;
+    if (f.active) {
+        if (f.anchorPending) self->installFadeCurve(at);
+        f.reached = std::clamp(double(end - f.anchor) / double(f.length), 0.0, 1.0);
+    }
+    return GST_PAD_PROBE_OK;
 }
 
 void SourceDeck::setStartOffset(GstClockTime runningTime) {
     if (ghostSrc_) gst_pad_set_offset(ghostSrc_, (gint64)runningTime);
+}
+
+void SourceDeck::setEndAt(double streamSeconds) {
+    clip_->endNs.store(streamSeconds < 0 ? -1 : int64_t(std::llround(streamSeconds * GST_SECOND)));
+}
+
+double SourceDeck::expectedEnd() const {
+    const int64_t end = clip_->endNs.load();
+    return end >= 0 ? double(end) / GST_SECOND : knownDuration_.load();
+}
+
+void SourceDeck::waitForJoin(double startAt) {
+    startPending_.store(startAt > 0);
+    joinHold_.store(true);
+}
+
+void SourceDeck::holdForSeek(double from) {
+    holdFromNs_.store(from < 0 ? -1 : int64_t(std::llround(from * GST_SECOND)));
+    held_.store(false);
+    startSeekSent_.store(false);
+    startPending_.store(true);
+    joinHold_.store(true);
+}
+
+void SourceDeck::setRate(int rate) {
+    if (rate <= 0 || rate == rate_ || !joinHold_.load() || joined_.load()) return;
+    rate_ = rate;
+    out_->rate = rate;
+    clip_->rate = rate;
+    GstCaps* caps = gst_caps_new_simple("audio/x-raw", "format", G_TYPE_STRING, "F32LE", "rate", G_TYPE_INT, rate,
+                                        "channels", G_TYPE_INT, 2, "layout", G_TYPE_STRING, "interleaved", nullptr);
+    g_object_set(capsf_, "caps", caps, nullptr);
+    gst_caps_unref(caps);
+}
+
+double SourceDeck::trailEnd() const {
+    std::lock_guard<std::mutex> lk(trail_->m);
+    return trail_->t.start < 0 ? -1 : trail_->t.start + double(trail_->t.s.size()) / kTrailRate;
+}
+
+DeckTrail SourceDeck::trail() const {
+    std::lock_guard<std::mutex> lk(trail_->m);
+    return trail_->t;
+}
+
+GstPadProbeReturn SourceDeck::trailProbe(GstPad* pad, GstPadProbeInfo* info, gpointer user) {
+    TrailState& tr = **static_cast<std::shared_ptr<TrailState>*>(user);
+    if (!(GST_PAD_PROBE_INFO_TYPE(info) & GST_PAD_PROBE_TYPE_BUFFER)) {
+        GstEvent* ev = GST_PAD_PROBE_INFO_EVENT(info);
+        std::lock_guard<std::mutex> lk(tr.m);
+        if (GST_EVENT_TYPE(ev) == GST_EVENT_FLUSH_STOP) tr.next = -1;
+        else if (GST_EVENT_TYPE(ev) == GST_EVENT_CAPS) {
+            GstCaps* caps = nullptr;
+            gst_event_parse_caps(ev, &caps);
+            GstAudioInfo ai;
+            tr.rate = caps && gst_audio_info_from_caps(&ai, caps) ? GST_AUDIO_INFO_RATE(&ai) : 0;
+            tr.next = -1;
+        }
+        return GST_PAD_PROBE_OK;
+    }
+    std::lock_guard<std::mutex> lk(tr.m);
+    if (tr.rate <= 0) return GST_PAD_PROBE_OK;
+    GstBuffer* buf = GST_PAD_PROBE_INFO_BUFFER(info);
+    if (!GST_BUFFER_PTS_IS_VALID(buf)) return GST_PAD_PROBE_OK;
+    GstEvent* ev = gst_pad_get_sticky_event(pad, GST_EVENT_SEGMENT, 0);
+    if (!ev) return GST_PAD_PROBE_OK;
+    const GstSegment* seg = nullptr;
+    gst_event_parse_segment(ev, &seg);
+    const guint64 st = seg->format == GST_FORMAT_TIME ? gst_segment_to_stream_time(seg, GST_FORMAT_TIME, GST_BUFFER_PTS(buf))
+                                                      : GST_CLOCK_TIME_NONE;
+    gst_event_unref(ev);
+    if (!GST_CLOCK_TIME_IS_VALID(st)) return GST_PAD_PROBE_OK;
+    const double at = double(st) / GST_SECOND;
+    if (tr.next < 0 || std::abs(at - tr.next) > 0.002) {
+        tr.t = {at, {}};
+        tr.phase = tr.sum = 0;
+        tr.n = 0;
+    }
+    GstMapInfo map;
+    if (!gst_buffer_map(buf, &map, GST_MAP_READ)) return GST_PAD_PROBE_OK;
+    const float* f = reinterpret_cast<const float*>(map.data);
+    const gsize frames = map.size / kBpf;
+    const double step = double(kTrailRate) / tr.rate;
+    for (gsize i = 0; i < frames; ++i) {
+        tr.sum += 0.5 * (f[2 * i] + f[2 * i + 1]);
+        ++tr.n;
+        tr.phase += step;
+        if (tr.phase >= 1) {
+            tr.t.s.push_back(float(tr.sum / tr.n));
+            tr.phase -= 1;
+            tr.sum = 0;
+            tr.n = 0;
+        }
+    }
+    gst_buffer_unmap(buf, &map);
+    tr.next = at + double(frames) / tr.rate;
+    constexpr size_t kKeep = 3 * kTrailRate;
+    if (tr.t.s.size() > kKeep + kTrailRate) {
+        const size_t drop = tr.t.s.size() - kKeep;
+        tr.t.s.erase(tr.t.s.begin(), tr.t.s.begin() + std::ptrdiff_t(drop));
+        tr.t.start += double(drop) / kTrailRate;
+    }
+    return GST_PAD_PROBE_OK;
+}
+
+bool SourceDeck::ready() const {
+    return joinHold_.load() && held_.load() && !joined_.load() && heldFlushes_.load() == out_->flushes.load();
+}
+
+void SourceDeck::joinAt(GstClockTime mixerNs) {
+    std::lock_guard<std::mutex> lk(live_->m);
+    if (!live_->self || !ready()) return;
+    if (!GST_CLOCK_TIME_IS_VALID(mixerNs)) mixerNs = GstClockTime(sampleAligned(gint64(mixerTimelineNow())));
+    joined_.store(true);
+    gst_pad_set_offset(ghostSrc_, gint64(mixerNs) - gint64(heldRt_));
+    linkToMixer(false);
+    std::fprintf(stderr, "[%9.1f] [%s] joined at %.6f s of the mixer's timeline\n", meloLogMs(), name_.c_str(),
+                 double(mixerNs) / GST_SECOND);
+    if (blockProbeId_) gst_pad_remove_probe(ghostSrc_, std::exchange(blockProbeId_, 0));
+}
+
+bool SourceDeck::drained() const {
+    if (!out_->ended.load()) return false;
+    const int64_t end = out_->mixerEnd.load();
+    return end < 0 || gint64(mixerTimelineNow()) >= end;
+}
+
+GstPadProbeReturn SourceDeck::clipProbe(GstPad* pad, GstPadProbeInfo* info, gpointer user) {
+    Clip& c = **static_cast<std::shared_ptr<Clip>*>(user);
+    if (c.sending) return GST_PAD_PROBE_OK;
+    if (!(GST_PAD_PROBE_INFO_TYPE(info) & GST_PAD_PROBE_TYPE_BUFFER)) {
+        const GstEventType type = GST_EVENT_TYPE(GST_PAD_PROBE_INFO_EVENT(info));
+        if (type == GST_EVENT_FLUSH_STOP) {
+            c.ended.store(false);
+            c.next = -1;
+            c.jumpedAt = GST_CLOCK_TIME_NONE;
+        } else if (type == GST_EVENT_SEGMENT) {
+            c.next = -1;
+        } else if (type == GST_EVENT_EOS && c.ended.load()) {
+            return GST_PAD_PROBE_DROP;
+        }
+        return GST_PAD_PROBE_OK;
+    }
+    if (c.ended.load()) return GST_PAD_PROBE_DROP;
+    const auto end = [&](GstBuffer* last) {
+        c.sending = true;
+        if (last) gst_pad_push(pad, last);
+        gst_pad_push_event(pad, gst_event_new_eos());
+        c.sending = false;
+        c.ended.store(true);
+        return GST_PAD_PROBE_DROP;
+    };
+    GstBuffer* buf = GST_PAD_PROBE_INFO_BUFFER(info);
+    if (!GST_BUFFER_PTS_IS_VALID(buf)) return GST_PAD_PROBE_OK;
+    GstEvent* ev = gst_pad_get_sticky_event(pad, GST_EVENT_SEGMENT, 0);
+    if (!ev) return GST_PAD_PROBE_OK;
+    const GstSegment* seg = nullptr;
+    gst_event_parse_segment(ev, &seg);
+    const guint64 pts = GST_BUFFER_PTS(buf), rate = guint64(c.rate);
+    const gsize frames = gst_buffer_get_size(buf) / kBpf;
+    guint64 st = GST_CLOCK_TIME_NONE;
+    if (seg->format == GST_FORMAT_TIME && seg->start <= pts) {
+        const int64_t padAt = int64_t(gst_util_uint64_scale(pts - seg->start, rate, GST_SECOND));
+        if (resyncs(c.next, c.jumpedAt, padAt, pts - seg->start,
+                    GST_BUFFER_IS_DISCONT(buf) || GST_BUFFER_FLAG_IS_SET(buf, GST_BUFFER_FLAG_RESYNC),
+                    rate, c.alignNs, c.waitNs))
+            c.next = padAt;
+        st = gst_segment_to_stream_time(seg, GST_FORMAT_TIME,
+                                        seg->start + gst_util_uint64_scale(guint64(c.next), GST_SECOND, rate));
+        c.next += int64_t(frames);
+    }
+    gst_event_unref(ev);
+    const int64_t endNs = c.endNs.load();
+    if (endNs < 0 || !GST_CLOCK_TIME_IS_VALID(st)) return GST_PAD_PROBE_OK;
+    const guint64 upTo = endNs <= int64_t(st) ? 0 : gst_util_uint64_scale_round(guint64(endNs) - st, guint64(c.rate), GST_SECOND);
+    if (upTo > frames) return GST_PAD_PROBE_OK;
+    const gsize keep = gsize(upTo);
+    if (keep == 0) return end(nullptr);
+    if (keep == frames) return end(gst_buffer_ref(buf));
+    buf = gst_audio_buffer_truncate(buf, gint(kBpf), 0, keep);
+    GST_BUFFER_DURATION(buf) = gst_util_uint64_scale(keep, GST_SECOND, guint64(c.rate));
+    GST_PAD_PROBE_INFO_DATA(info) = buf;
+    return end(gst_buffer_ref(buf));
 }
 
 void SourceDeck::onEos(std::function<void()> cb) {
@@ -287,8 +766,6 @@ void SourceDeck::onEos(std::function<void()> cb) {
 
 void SourceDeck::onFirstBuffer(std::function<void()> cb) {
     firstBufCb_ = std::move(cb);
-    // Deferred-link decks fire the callback from readyProbe at link time;
-    // immediately-linked decks watch for the first buffer flowing.
     if (!blockProbeId_)
         firstBufProbeId_ = gst_pad_add_probe(ghostSrc_, GST_PAD_PROBE_TYPE_BUFFER,
                                              &SourceDeck::firstBufProbe, newLiveRef(), &SourceDeck::releaseLiveRef);
@@ -298,16 +775,110 @@ void SourceDeck::onReseekNeeded(std::function<void()> cb) {
     reseekCb_ = std::move(cb);
 }
 
+void SourceDeck::listen(std::shared_ptr<PcmHead> head, std::function<void(bool, double)> done) {
+    if (!bin_ || !capsf_ || !head) return;
+    std::lock_guard<std::mutex> lk(live_->m);
+    if (listenHead_) listenHead_->abandon();
+    listenHead_ = std::move(head);
+    listenDone_ = std::move(done);
+    if (listenProbeId_) return;
+    GstPad* src = gst_element_get_static_pad(capsf_, "src");
+    listenProbeId_ = gst_pad_add_probe(src, GstPadProbeType(GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM
+                                                            | GST_PAD_PROBE_TYPE_EVENT_FLUSH),
+                                       &SourceDeck::listenProbe, newLiveRef(), &SourceDeck::releaseLiveRef);
+    gst_object_unref(src);
+}
+
+void SourceDeck::listenFrom(double seconds) {
+    std::lock_guard<std::mutex> lk(live_->m);
+    if (listenHead_) listenHead_->startFrom(seconds);
+}
+
+void SourceDeck::finishListening() {
+    std::lock_guard<std::mutex> lk(live_->m);
+    if (!listenHead_) return;
+    listenHead_->finish();
+    const bool ok = listenHead_->done();
+    const double from = listenHead_->startedAt();
+    std::fprintf(stderr, "[%9.1f] [%s] listened: %s at the end\n", meloLogMs(), name_.c_str(), ok ? "done" : "abandoned");
+    auto done = std::move(listenDone_);
+    listenDone_ = nullptr;
+    listenHead_.reset();
+    if (done) done(ok, from);
+}
+
+GstPadProbeReturn SourceDeck::listenProbe(GstPad* pad, GstPadProbeInfo* info, gpointer user) {
+    DeckLock g(user);
+    SourceDeck* self = g.self;
+    if (!self) return GST_PAD_PROBE_REMOVE;
+    if (!self->listenHead_) { self->listenProbeId_ = 0; return GST_PAD_PROBE_REMOVE; }
+    PcmHead& head = *self->listenHead_;
+    const auto readCaps = [self](GstCaps* caps) {
+        GstAudioInfo ai;
+        const bool f32 = caps && gst_audio_info_from_caps(&ai, caps) && GST_AUDIO_INFO_FORMAT(&ai) == GST_AUDIO_FORMAT_F32
+                         && GST_AUDIO_INFO_LAYOUT(&ai) == GST_AUDIO_LAYOUT_INTERLEAVED;
+        self->listenRate_ = f32 ? GST_AUDIO_INFO_RATE(&ai) : 0;
+        self->listenChannels_ = f32 ? GST_AUDIO_INFO_CHANNELS(&ai) : 0;
+        self->listenCapsRead_ = true;
+    };
+    if (GST_PAD_PROBE_INFO_TYPE(info) & GST_PAD_PROBE_TYPE_BUFFER) {
+        if (!self->listenCapsRead_) {
+            GstCaps* caps = gst_pad_get_current_caps(pad);
+            readCaps(caps);
+            if (caps) gst_caps_unref(caps);
+        }
+        if (!self->listenRate_ || !self->listenChannels_) {
+            head.abandon();
+        } else {
+            GstBuffer* buf = GST_PAD_PROBE_INFO_BUFFER(info);
+            double at = -1;
+            if (GST_BUFFER_PTS_IS_VALID(buf)) {
+                if (GstEvent* ev = gst_pad_get_sticky_event(pad, GST_EVENT_SEGMENT, 0)) {
+                    const GstSegment* seg = nullptr;
+                    gst_event_parse_segment(ev, &seg);
+                    if (seg->format == GST_FORMAT_TIME) {
+                        const guint64 st = gst_segment_to_stream_time(seg, GST_FORMAT_TIME, GST_BUFFER_PTS(buf));
+                        if (GST_CLOCK_TIME_IS_VALID(st)) at = double(st) / GST_SECOND;
+                    }
+                    gst_event_unref(ev);
+                }
+            }
+            GstMapInfo m;
+            if (gst_buffer_map(buf, &m, GST_MAP_READ)) {
+                const size_t frames = m.size / (sizeof(float) * size_t(self->listenChannels_));
+                head.push(reinterpret_cast<const float*>(m.data), frames, self->listenRate_, self->listenChannels_, at);
+                gst_buffer_unmap(buf, &m);
+            }
+        }
+    } else if (GstEvent* ev = GST_PAD_PROBE_INFO_EVENT(info)) {
+        if (GST_EVENT_TYPE(ev) == GST_EVENT_CAPS) {
+            GstCaps* caps = nullptr;
+            gst_event_parse_caps(ev, &caps);
+            readCaps(caps);
+        } else if (GST_EVENT_TYPE(ev) == GST_EVENT_EOS) {
+            head.finish();
+        } else if (GST_EVENT_TYPE(ev) == GST_EVENT_FLUSH_START) {
+            head.flushed();
+        }
+    }
+    if (!head.settled()) return GST_PAD_PROBE_OK;
+    const bool ok = head.done();
+    const double from = head.startedAt();
+    std::fprintf(stderr, "[%9.1f] [%s] listened: %s\n", meloLogMs(), self->name_.c_str(), ok ? "done" : "abandoned");
+    auto done = std::move(self->listenDone_);
+    self->listenDone_ = nullptr;
+    self->listenHead_.reset();
+    self->listenProbeId_ = 0;
+    if (done) done(ok, from);
+    return GST_PAD_PROBE_REMOVE;
+}
+
 double SourceDeck::positionSeconds() const {
-    // A network seek completes asynchronously, and until its first buffer the
-    // pipeline reports the pre-seek position, which would walk the progress
-    // bar back. The target is reported while the seek is in flight.
     {
         std::lock_guard<std::mutex> lock(seekMutex_);
         if (seekInFlight_) return requestedSeek_;
     }
     gint64 pos = 0;
-    // a bin asks its sinks, and a muxed picture's appsink is one: the audio path answers instead
     if (video_ && volume_) {
         GstPad* src = gst_element_get_static_pad(volume_, "src");
         const bool ok = gst_pad_query_position(src, GST_FORMAT_TIME, &pos);
@@ -333,8 +904,6 @@ double SourceDeck::durationSeconds() const {
 }
 
 bool SourceDeck::sendSeek(double seconds) {
-    // ACCURATE, not KEY_UNIT: audio keyframes can be seconds apart, so
-    // key-unit seeks land a few seconds off the scrub target.
     const bool ok = gst_element_seek_simple(bin_, GST_FORMAT_TIME,
         (GstSeekFlags)(GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_ACCURATE),
         gint64(seconds * GST_SECOND)) == TRUE;
@@ -348,9 +917,6 @@ bool SourceDeck::restoreAfterFailedSeek(bool withOffset) {
     gulong bufferProbe = 0;
     {
         std::lock_guard<std::mutex> lock(seekMutex_);
-        // Checked and cleared under one lock: once seekInFlight_ is false,
-        // seekOffsetProbe may self-remove on the next buffer, so ghostSrc_
-        // must already be linked before unlocking and before removing probes.
         if (!seekInFlight_) return false;
         seekInFlight_ = false;
         reseekPosted_ = false;
@@ -361,8 +927,6 @@ bool SourceDeck::restoreAfterFailedSeek(bool withOffset) {
         seekProbeId_ = 0;
         if (!mixerPad_) linkToMixer(withOffset);
     }
-    // Probe removal can wait for an active callback; never do it while
-    // holding seekMutex_, which that same callback takes.
     if (segmentProbe) gst_pad_remove_probe(ghostSrc_, segmentProbe);
     if (bufferProbe) gst_pad_remove_probe(ghostSrc_, bufferProbe);
     return true;
@@ -383,12 +947,11 @@ double SourceDeck::seekWaitedMs() const {
     return seekInFlight_ ? meloLogMs() - seekStartedMs_ : -1;
 }
 
-bool SourceDeck::seekTo(double seconds) {
+bool SourceDeck::seekTo(double seconds, bool start) {
     if (!bin_) return false;
+    if (start) meter_->restart = true;
+    else meter_->stopped = true;
 
-    // Do not detach an unseekable stream (live radio): releasing the mixer pad
-    // can return FLUSHING to the source, and a refused seek never sends
-    // FLUSH_STOP to restart its streaming task.
     GstQuery* q = gst_query_new_seeking(GST_FORMAT_TIME);
     bool queryOk = false;
     if (video_ && volume_) {
@@ -408,9 +971,6 @@ bool SourceDeck::seekTo(double seconds) {
     {
         std::lock_guard<std::mutex> lock(seekMutex_);
         requestedSeek_ = seconds;
-        // Do not stack network seeks. Once the current request produces its
-        // first buffer, seekOffsetProbe asks the main thread to issue only the
-        // newest target while the branch remains safely detached.
         if (seekInFlight_) return true;
         wasLinked = mixerPad_ != nullptr;
         if (wasLinked) {
@@ -422,17 +982,8 @@ bool SourceDeck::seekTo(double seconds) {
         }
     }
 
-    // A flushing seek must not reach audiomixer: it resets the shared timeline
-    // and interrupts the other deck mid-crossfade. Dropping FLUSH_START at
-    // ghostSrc_ can deadlock GStreamer 1.20 (an internal queue waits on a src
-    // task stuck in a sink that never saw the flush), so the whole branch is
-    // detached: its flush ends at the unlinked ghost pad, and the new
-    // segment's first buffer links it back.
     if (wasLinked) {
         seekSegmentSeen_.store(false, std::memory_order_release);
-        // Block new buffers before detaching so no push hits the unlinked pad
-        // (NOT_LINKED), and wait up to 80 ms while playing for any push inside
-        // audiomixer to return OK rather than FLUSHING.
         seekProbeId_ = gst_pad_add_probe(ghostSrc_,
             (GstPadProbeType)(GST_PAD_PROBE_TYPE_BLOCK | GST_PAD_PROBE_TYPE_BUFFER),
             &SourceDeck::seekOffsetProbe, newLiveRef(), &SourceDeck::releaseLiveRef);
@@ -467,8 +1018,12 @@ bool SourceDeck::seekTo(double seconds) {
         if (volSrc) gst_object_unref(volSrc);
     }
 
+    if (!wasLinked && joinHold_.load() && !joined_.load()) {
+        startSeekFlushes_.store(out_->flushes.load());
+        startSeekSent_.store(true);
+    }
     const bool ok = sendSeek(seconds);
-    // No flushing seek ran on failure: keep ghostSrc_'s existing mixer offset.
+    if (!ok) meter_->restart = false;
     if (!ok && wasLinked) restoreAfterFailedSeek(false);
     return ok;
 }
@@ -482,12 +1037,9 @@ bool SourceDeck::continuePendingSeek() {
         inFlightSeek_ = target;
         seekStartedMs_ = meloLogMs();
         reseekPosted_ = false;
-        // The old request's SEGMENT already reached the probe. Wait for the
-        // replacement request's segment before accepting another buffer.
         seekSegmentSeen_.store(false, std::memory_order_release);
     }
     const bool ok = sendSeek(target);
-    // The prior seek in this cycle already reset the segment, so re-pin now.
     if (!ok) restoreAfterFailedSeek(true);
     return ok;
 }
@@ -503,9 +1055,6 @@ GstPadProbeReturn SourceDeck::seekSegmentProbe(GstPad*, GstPadProbeInfo* info,
     return GST_PAD_PROBE_OK;
 }
 
-// Streaming thread, first buffer belonging to the post-seek SEGMENT blocked
-// at the detached ghost pad. Rejoin at the mixer's position measured NOW, so
-// a network stall costs only its real duration and never becomes PTS catch-up.
 GstPadProbeReturn SourceDeck::seekOffsetProbe(GstPad*, GstPadProbeInfo* info, gpointer user) {
     DeckLock g(user);
     SourceDeck* self = g.self;
@@ -518,23 +1067,20 @@ GstPadProbeReturn SourceDeck::seekOffsetProbe(GstPad*, GstPadProbeInfo* info, gp
         }
         if (w) {
             w->signal();
-            return GST_PAD_PROBE_OK;   // hold until detached, then FLUSH_START or restore unblocks
+            return GST_PAD_PROBE_OK;
         }
     }
     if (!self->seekSegmentSeen_.load(std::memory_order_acquire))
-        return GST_PAD_PROBE_DROP;   // stale pre-seek buffer; keep the probe
+        return GST_PAD_PROBE_DROP;
 
     std::function<void()> reseek;
     {
         std::lock_guard<std::mutex> lock(self->seekMutex_);
         if (!self->seekInFlight_) {
             self->seekProbeId_ = 0;
-            return GST_PAD_PROBE_REMOVE;   // failed seek is restoring the link
+            return GST_PAD_PROBE_REMOVE;
         }
         if (self->requestedSeek_ != self->inFlightSeek_ && self->reseekCb_) {
-            // A newer scrub arrived while this network request was pending.
-            // Drop this response and ask the Qt thread to seek again; calling
-            // a flushing seek from this streaming callback would deadlock.
             self->seekSegmentSeen_.store(false, std::memory_order_release);
             if (!self->reseekPosted_) {
                 self->reseekPosted_ = true;
@@ -562,7 +1108,177 @@ GstPadProbeReturn SourceDeck::seekOffsetProbe(GstPad*, GstPadProbeInfo* info, gp
     return GST_PAD_PROBE_DROP;
 }
 
-void SourceDeck::onPadAdded(GstElement* /*decode*/, GstPad* pad, gpointer user) {
+struct Decoded {
+    QString codec;
+    int depth = 0;
+    GstPad* in = nullptr;
+};
+static Decoded decodedBy(GstPad* decoded) {
+    Decoded out;
+    GstPad* pad = GST_PAD(gst_object_ref(decoded));
+    while (GST_IS_GHOST_PAD(pad)) {
+        GstPad* target = gst_ghost_pad_get_target(GST_GHOST_PAD(pad));
+        gst_object_unref(pad);
+        if (!target) return out;
+        pad = target;
+    }
+    GstElement* el = gst_pad_get_parent_element(pad);
+    gst_object_unref(pad);
+    if (!el) return out;
+    GstElementFactory* f = gst_element_get_factory(el);
+    const char* klass = f ? gst_element_factory_get_metadata(f, GST_ELEMENT_METADATA_KLASS) : nullptr;
+    if (!(klass && std::strstr(klass, "Decoder"))) {
+        const QString name = f ? QString::fromLatin1(gst_plugin_feature_get_name(GST_PLUGIN_FEATURE(f))) : QString();
+        out.codec = name == QLatin1String("wavparse") ? QStringLiteral("wav")
+                  : name == QLatin1String("aiffparse") ? QStringLiteral("aiff") : QStringLiteral("pcm");
+        gst_object_unref(el);
+        return out;
+    }
+    out.in = gst_element_get_static_pad(el, "sink");
+    gst_object_unref(el);
+    GstCaps* caps = out.in ? gst_pad_get_current_caps(out.in) : nullptr;
+    if (const GstStructure* st = caps && !gst_caps_is_empty(caps) ? gst_caps_get_structure(caps, 0) : nullptr) {
+        const QString name = QString::fromLatin1(gst_structure_get_name(st));
+        int version = 0, layer = 0;
+        gst_structure_get_int(st, "mpegversion", &version);
+        gst_structure_get_int(st, "layer", &layer);
+        if (name == QLatin1String("audio/mpeg"))
+            out.codec = version == 1 ? (layer == 3 || layer == 0 ? QStringLiteral("mp3") : QStringLiteral("mp%1").arg(layer))
+                                     : QStringLiteral("aac");
+        else
+            out.codec = name.startsWith(QLatin1String("audio/x-")) ? name.mid(8) : name.mid(name.indexOf(u'/') + 1);
+        if (!gst_structure_get_int(st, "samplesize", &out.depth)) gst_structure_get_int(st, "depth", &out.depth);
+    }
+    if (caps) gst_caps_unref(caps);
+    return out;
+}
+
+bool SourceDeck::tagsConstant() const {
+    const guint most = tagMaximum_, slack = most / 100;
+    return tagMinimum_ && most && most - tagMinimum_ <= slack && tagBitrate_
+        && (tagBitrate_ > most ? tagBitrate_ - most : most - tagBitrate_) <= slack;
+}
+
+int SourceDeck::kbpsFromTags() const {
+    return int((tagNominal_ && tagsConstant() ? tagNominal_ : tagBitrate_) / 1000.0 + 0.5);
+}
+
+int SourceDeck::wholeKbps(bool flowing) const {
+    if (const int known = wholeKbps_.load()) return known;
+    if (hlsdemux_ || video_) return -1;
+    if (!decode_ || !flowing) return 0;
+    GstElement* src = nullptr;
+    g_object_get(decode_, "source", &src, nullptr);
+    if (!src) return 0;
+    gint64 bytes = 0;
+    const bool sized = gst_element_query_duration(src, GST_FORMAT_BYTES, &bytes) && bytes > 0;
+    gst_object_unref(src);
+    if (!sized) {
+        wholeKbps_ = -1;
+        return -1;
+    }
+    const double seconds = durationSeconds();
+    if (seconds < 0.1) return 0;
+    const int kbps = std::max(1, int(double(bytes) * 8 / seconds / 1000 + 0.5));
+    wholeKbps_ = kbps;
+    return kbps;
+}
+
+GstPadProbeReturn SourceDeck::formatProbe(GstPad*, GstPadProbeInfo* info, gpointer user) {
+    GstEvent* ev = GST_PAD_PROBE_INFO_EVENT(info);
+    if (!ev || (GST_EVENT_TYPE(ev) != GST_EVENT_CAPS && GST_EVENT_TYPE(ev) != GST_EVENT_TAG)) return GST_PAD_PROBE_OK;
+    if (GST_EVENT_TYPE(ev) == GST_EVENT_TAG) {
+        GstTagList* tags = nullptr;
+        gst_event_parse_tag(ev, &tags);
+        guint bitrate = 0, nominal = 0, least = 0, most = 0;
+        const bool any = tags && (gst_tag_list_get_uint(tags, GST_TAG_BITRATE, &bitrate)
+                                  | gst_tag_list_get_uint(tags, GST_TAG_NOMINAL_BITRATE, &nominal)
+                                  | gst_tag_list_get_uint(tags, GST_TAG_MINIMUM_BITRATE, &least)
+                                  | gst_tag_list_get_uint(tags, GST_TAG_MAXIMUM_BITRATE, &most));
+        if (!any) return GST_PAD_PROBE_OK;
+        DeckLock g(user);
+        SourceDeck* self = g.self;
+        if (!self) return GST_PAD_PROBE_OK;
+        bool moved = false;
+        {
+            std::lock_guard<std::mutex> lk(self->formatMutex_);
+            const auto shown = [self] { return std::pair(self->kbpsFromTags(), self->tagsConstant()); };
+            const auto was = shown();
+            if (bitrate) {
+                self->tagBitrate_ = bitrate;
+                if (!self->tagFirst_) {
+                    self->tagFirst_ = bitrate;
+                    self->tagFirstNs_ = self->bytesIn_->ns.load();
+                } else if (std::lround(bitrate / 1000.0) != std::lround(self->tagFirst_ / 1000.0)) {
+                    self->tagMoved_ = true;
+                }
+            }
+            if (nominal) self->tagNominal_ = nominal;
+            if (least) self->tagMinimum_ = least;
+            if (most) self->tagMaximum_ = most;
+            moved = shown() != was;
+        }
+        if (moved && self->formatCb_) self->formatCb_(false);
+        return GST_PAD_PROBE_OK;
+    }
+    GstCaps* caps = nullptr;
+    gst_event_parse_caps(ev, &caps);
+    GstAudioInfo ai;
+    if (!caps || !gst_audio_info_from_caps(&ai, caps)) return GST_PAD_PROBE_OK;
+    DeckLock g(user);
+    SourceDeck* self = g.self;
+    if (!self) return GST_PAD_PROBE_OK;
+    {
+        std::lock_guard<std::mutex> lk(self->formatMutex_);
+        self->format_.rate = GST_AUDIO_INFO_RATE(&ai);
+        self->format_.channels = GST_AUDIO_INFO_CHANNELS(&ai);
+        const int depth = GST_AUDIO_INFO_DEPTH(&ai);
+        self->format_.depth = self->codecDepth_ > 0 ? std::min(depth, self->codecDepth_) : depth;
+        self->format_.isFloat = GST_AUDIO_INFO_IS_FLOAT(&ai) != 0;
+    }
+    if (self->formatCb_) self->formatCb_(true);
+    return GST_PAD_PROBE_OK;
+}
+
+SourceFormat SourceDeck::decodedFormat() const {
+    std::lock_guard<std::mutex> lk(formatMutex_);
+    return format_;
+}
+
+SourceFormat SourceDeck::sourceFormat() const {
+    bool tagged = false, flowing = false;
+    {
+        std::lock_guard<std::mutex> lk(formatMutex_);
+        tagged = tagBitrate_ && !tagMoved_;
+        flowing = format_.rate != 0;
+    }
+    const bool running = tagMoved_.load();
+    const int whole = tagged ? 0 : running ? -1 : wholeKbps(flowing);
+    const guint64 ns = bytesIn_->ns.load(), bytes = bytesIn_->bytes.load();
+    std::lock_guard<std::mutex> lk(formatMutex_);
+    SourceFormat f = format_;
+    if (tagBitrate_ && !tagMoved_) {
+        if (ns < tagFirstNs_ + 2 * GST_SECOND) return f;
+        f.kbps = kbpsFromTags();
+        f.kbpsAverage = !tagsConstant();
+        return f;
+    }
+    f.kbpsAverage = true;
+    if (whole > 0) {
+        f.kbps = whole;
+        return f;
+    }
+    if (whole == 0 && ns < 10 * GST_SECOND) return f;
+    if (tagNominal_ && !tagMoved_) {
+        f.kbps = int(tagNominal_ / 1000.0 + 0.5);
+        return f;
+    }
+    if (!kbpsRunning_ && ns >= 10 * GST_SECOND) kbpsRunning_ = int(double(bytes) * 8 / (double(ns) / GST_SECOND) / 1000 + 0.5);
+    f.kbps = kbpsRunning_;
+    return f;
+}
+
+void SourceDeck::onPadAdded(GstElement* , GstPad* pad, gpointer user) {
     DeckLock g(user);
     SourceDeck* self = g.self;
     if (!self) return;
@@ -571,9 +1287,42 @@ void SourceDeck::onPadAdded(GstElement* /*decode*/, GstPad* pad, gpointer user) 
     const gchar* name = caps ? gst_structure_get_name(gst_caps_get_structure(caps, 0)) : "";
     const bool isAudio = name && g_str_has_prefix(name, "audio/");
     const bool isVideo = name && g_str_has_prefix(name, "video/");
+    GstAudioInfo info;
+    if (isAudio && gst_caps_is_fixed(caps) && gst_audio_info_from_caps(&info, caps)) {
+        const Decoded d = decodedBy(pad);
+        if (d.in) {
+            gst_pad_add_probe(d.in, GstPadProbeType(GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM
+                                                    | GST_PAD_PROBE_TYPE_EVENT_FLUSH),
+                [](GstPad*, GstPadProbeInfo* pi, gpointer user) {
+                    BytesIn& b = **static_cast<std::shared_ptr<BytesIn>*>(user);
+                    if (!(GST_PAD_PROBE_INFO_TYPE(pi) & GST_PAD_PROBE_TYPE_BUFFER)) {
+                        const GstEventType type = GST_EVENT_TYPE(GST_PAD_PROBE_INFO_EVENT(pi));
+                        if ((type == GST_EVENT_FLUSH_STOP || type == GST_EVENT_SEGMENT) && b.first != GST_CLOCK_TIME_NONE) {
+                            b.closedNs += b.end - b.first;
+                            b.first = b.end = GST_CLOCK_TIME_NONE;
+                        }
+                        return GST_PAD_PROBE_OK;
+                    }
+                    GstBuffer* buf = GST_PAD_PROBE_INFO_BUFFER(pi);
+                    if (!GST_BUFFER_PTS_IS_VALID(buf)) return GST_PAD_PROBE_OK;
+                    const guint64 pts = GST_BUFFER_PTS(buf);
+                    const guint64 end = pts + (GST_BUFFER_DURATION_IS_VALID(buf) ? GST_BUFFER_DURATION(buf) : 0);
+                    if (b.first == GST_CLOCK_TIME_NONE || pts < b.first) b.first = pts;
+                    if (b.end == GST_CLOCK_TIME_NONE || end > b.end) b.end = end;
+                    b.bytes += gst_buffer_get_size(buf);
+                    b.ns = b.closedNs + (b.end - b.first);
+                    return GST_PAD_PROBE_OK;
+                }, new std::shared_ptr<BytesIn>(self->bytesIn_), [](gpointer p) { delete static_cast<std::shared_ptr<BytesIn>*>(p); });
+            gst_object_unref(d.in);
+        }
+        std::lock_guard<std::mutex> lk(self->formatMutex_);
+        self->codecDepth_ = d.depth;
+        const int depth = GST_AUDIO_INFO_DEPTH(&info);
+        self->format_ = {GST_AUDIO_INFO_RATE(&info), GST_AUDIO_INFO_CHANNELS(&info),
+                         d.depth > 0 ? std::min(depth, d.depth) : depth, GST_AUDIO_INFO_IS_FLOAT(&info) != 0, d.codec};
+    }
     if (caps) gst_caps_unref(caps);
     if (isVideo && self->video_) {
-        // a variant switch exposes a new pad; the old one went with its group
         if (GstPad* vs = self->video_->sinkPad()) {
             if (!gst_pad_is_linked(vs)) gst_pad_link(pad, vs);
             gst_object_unref(vs);
@@ -594,7 +1343,6 @@ void SourceDeck::enableMuxedVideo(VideoDeck::Output out, bool shown) {
     if (video_ || !bin_) return;
     video_ = std::make_unique<VideoDeck>(GST_BIN(bin_), out);
     video_->setShown(shown);
-    // the picture is paced by the audio leaving this deck
     GstPad* vsrc = gst_element_get_static_pad(volume_, "src");
     gst_pad_add_probe(vsrc, GstPadProbeType(GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM |
                                             GST_PAD_PROBE_TYPE_EVENT_FLUSH),
@@ -606,14 +1354,25 @@ void SourceDeck::enableMuxedVideo(VideoDeck::Output out, bool shown) {
                           [](gpointer d, GClosure*) { releaseLiveRef(d); }, GConnectFlags(0));
 }
 
-// A buffer's start: what came before it has left the deck, it may still wait at the mixer.
-// Stream time as positionSeconds() reports it; mixer time is its running time plus the pad offset.
 GstPadProbeReturn SourceDeck::outputProbe(GstPad* pad, GstPadProbeInfo* info, gpointer user) {
     OutTimes& out = **static_cast<std::shared_ptr<OutTimes>*>(user);
     if (!(GST_PAD_PROBE_INFO_TYPE(info) & GST_PAD_PROBE_TYPE_BUFFER)) {
-        if (GST_EVENT_TYPE(GST_PAD_PROBE_INFO_EVENT(info)) == GST_EVENT_FLUSH_STOP) {
+        const GstEventType type = GST_EVENT_TYPE(GST_PAD_PROBE_INFO_EVENT(info));
+        if (type == GST_EVENT_FLUSH_STOP) {
             out.stream.store(-1, std::memory_order_relaxed);
+            out.streamEnd.store(-1);
             out.mixer.store(-1, std::memory_order_relaxed);
+            out.mixerEnd.store(-1);
+            out.nextSample.store(-1);
+            out.padNext.store(-1);
+            out.jumpedAt.store(GST_CLOCK_TIME_NONE);
+            out.streamToMixer.store(kUnknownOffset);
+            out.ended.store(false);
+            out.flushes.fetch_add(1);
+        } else if (type == GST_EVENT_EOS) {
+            out.ended.store(true);
+        } else if (type == GST_EVENT_SEGMENT) {
+            out.padNext.store(-1);
         }
         return GST_PAD_PROBE_OK;
     }
@@ -626,8 +1385,35 @@ GstPadProbeReturn SourceDeck::outputProbe(GstPad* pad, GstPadProbeInfo* info, gp
     if (seg->format == GST_FORMAT_TIME) {
         const guint64 st = gst_segment_to_stream_time(seg, GST_FORMAT_TIME, GST_BUFFER_PTS(buf));
         const guint64 rt = gst_segment_to_running_time(seg, GST_FORMAT_TIME, GST_BUFFER_PTS(buf));
-        if (GST_CLOCK_TIME_IS_VALID(st)) out.stream.store(double(st) / GST_SECOND, std::memory_order_relaxed);
-        if (GST_CLOCK_TIME_IS_VALID(rt)) out.mixer.store(int64_t(rt) + gst_pad_get_offset(pad), std::memory_order_relaxed);
+        if (GST_CLOCK_TIME_IS_VALID(st)) {
+            out.stream.store(double(st) / GST_SECOND, std::memory_order_relaxed);
+            out.streamEnd.store(double(st) / GST_SECOND + double(gst_buffer_get_size(buf) / kBpf) / out.rate);
+        }
+        if (GST_CLOCK_TIME_IS_VALID(rt)) {
+            const int64_t m = int64_t(rt) + gst_pad_get_offset(pad);
+            out.mixer.store(m, std::memory_order_relaxed);
+            if (GST_CLOCK_TIME_IS_VALID(st)) out.streamToMixer.store(m - int64_t(st));
+            if (m >= 0 && seg->start <= GST_BUFFER_PTS(buf)) {
+                const guint64 pts = GST_BUFFER_PTS(buf), rate = guint64(out.rate);
+                const int64_t frames = int64_t(gst_buffer_get_size(buf) / kBpf);
+                const int64_t padAt = int64_t(gst_util_uint64_scale(pts - seg->start, rate, GST_SECOND));
+                int64_t padNext = out.padNext.load();
+                guint64 jumped = out.jumpedAt.load();
+                const bool resync = resyncs(padNext, jumped, padAt, pts - seg->start,
+                                            GST_BUFFER_IS_DISCONT(buf) || GST_BUFFER_FLAG_IS_SET(buf, GST_BUFFER_FLAG_RESYNC),
+                                            rate, out.alignNs, out.waitNs);
+                out.jumpedAt.store(jumped);
+                int64_t next = out.nextSample.load();
+                if (resync || next < 0) {
+                    padNext = padAt;
+                    next = int64_t(gst_util_uint64_scale(guint64(m), rate, GST_SECOND));
+                }
+                out.padNext.store(padNext + frames);
+                next += frames;
+                out.nextSample.store(next);
+                out.mixerEnd.store(int64_t(gst_util_uint64_scale_ceil(guint64(next), GST_SECOND, rate)));
+            }
+        }
     }
     gst_event_unref(ev);
     return GST_PAD_PROBE_OK;
@@ -650,8 +1436,6 @@ GstPadProbeReturn SourceDeck::audioProgressProbe(GstPad*, GstPadProbeInfo* info,
     return GST_PAD_PROBE_OK;
 }
 
-// Parsed compressed video is exposed as it is: decoding happens in the video
-// branch, behind its gate, so a hidden picture is never decoded.
 gboolean SourceDeck::autoplugContinue(GstElement*, GstPad*, GstCaps* caps, gpointer) {
     if (!caps || gst_caps_get_size(caps) == 0) return TRUE;
     const GstStructure* s = gst_caps_get_structure(caps, 0);
@@ -667,7 +1451,6 @@ void SourceDeck::deepElementAdded(GstBin*, GstBin*, GstElement* el, gpointer use
     DeckLock g(user);
     SourceDeck* self = g.self;
     if (!self || self->hlsdemux_) return;
-    // decodebin2 tries hlsdemux2 first and drops it (it needs a streams-aware bin)
     GstElementFactory* f = gst_element_get_factory(el);
     if (!f || std::strcmp(GST_OBJECT_NAME(f), "hlsdemux") != 0) return;
     self->hlsdemux_ = el;
@@ -680,8 +1463,6 @@ void SourceDeck::deepElementAdded(GstBin*, GstBin*, GstElement* el, gpointer use
     self->applyVariant();
 }
 
-// The master playlist passes the demuxer's sink once: whether every variant
-// carries the same audio decides how low a hidden picture may go.
 GstPadProbeReturn SourceDeck::manifestProbe(GstPad*, GstPadProbeInfo* info, gpointer user) {
     DeckLock g(user);
     SourceDeck* self = g.self;
@@ -696,8 +1477,6 @@ GstPadProbeReturn SourceDeck::manifestProbe(GstPad*, GstPadProbeInfo* info, gpoi
         return GST_PAD_PROBE_OK;
     }
     if (GST_EVENT_TYPE(GST_PAD_PROBE_INFO_EVENT(info)) != GST_EVENT_EOS) return GST_PAD_PROBE_OK;
-    // CODECS="avc1.640032,mp4a.40.2": the audio half of every variant must match,
-    // or audio comes from its own rendition (EXT-X-MEDIA TYPE=AUDIO)
     const std::string& t = self->manifest_;
     int same = 1;
     std::string first;
@@ -723,14 +1502,14 @@ GstPadProbeReturn SourceDeck::manifestProbe(GstPad*, GstPadProbeInfo* info, gpoi
                     p = q + 1;
                 }
             } else {
-                same = 0;   // no codecs: nothing says the audio is the same
+                same = 0;
             }
             ++variants;
             if (!any) { first = audio; any = true; }
             else if (audio != first) same = 0;
         }
         if (!any) same = 0;
-        if (variants == 1) same = 1;   // nothing to choose between
+        if (variants == 1) same = 1;
     }
     self->audioSame_.store(same);
     std::fprintf(stderr, "[%9.1f] [%s] variants %s the same audio\n", meloLogMs(), self->name_.c_str(),
@@ -739,7 +1518,6 @@ GstPadProbeReturn SourceDeck::manifestProbe(GstPad*, GstPadProbeInfo* info, gpoi
     return GST_PAD_PROBE_REMOVE;
 }
 
-// connection-speed is read per fragment, so a change lands at the next one.
 void SourceDeck::applyVariant() {
     if (!hlsdemux_ || !video_) return;
     const bool top = video_->shown() || audioSame_.load() != 1;
@@ -766,8 +1544,6 @@ GstPadProbeReturn SourceDeck::eosProbe(GstPad*, GstPadProbeInfo* info, gpointer 
     if (!self) return GST_PAD_PROBE_REMOVE;
     GstEvent* ev = GST_PAD_PROBE_INFO_EVENT(info);
     if (ev && GST_EVENT_TYPE(ev) == GST_EVENT_EOS) {
-        // A seek at or past the end brings EOS and no buffer: it has landed. One
-        // with a newer target behind it is asked again and its EOS dropped.
         std::function<void()> reseek;
         gulong segmentProbe = 0, bufferProbe = 0;
         {
@@ -791,7 +1567,8 @@ GstPadProbeReturn SourceDeck::eosProbe(GstPad*, GstPadProbeInfo* info, gpointer 
         if (segmentProbe) gst_pad_remove_probe(self->ghostSrc_, segmentProbe);
         if (bufferProbe) gst_pad_remove_probe(self->ghostSrc_, bufferProbe);
         std::fprintf(stderr, "[%9.1f] [%s] EOS\n", meloLogMs(), self->name_.c_str());
-        if (self->eosCb_) self->eosCb_();   // on GStreamer's streaming thread: the receiver marshals
+        self->finishMeter();
+        if (self->eosCb_) self->eosCb_();
     }
     return GST_PAD_PROBE_OK;
 }
@@ -800,11 +1577,99 @@ GstPadProbeReturn SourceDeck::firstBufProbe(GstPad*, GstPadProbeInfo*, gpointer 
     DeckLock g(user);
     SourceDeck* self = g.self;
     if (!self) return GST_PAD_PROBE_REMOVE;
-    self->firstBufProbeId_ = 0;   // self-removing one-shot
+    self->firstBufProbeId_ = 0;
     if (self->firstBufCb_) {
         auto cb = std::move(self->firstBufCb_);
         self->firstBufCb_ = nullptr;
-        cb();   // NB: GStreamer streaming thread — marshal in the receiver
+        cb();
     }
     return GST_PAD_PROBE_REMOVE;
+}
+
+GstPadProbeReturn SourceDeck::meterProbe(GstPad* pad, GstPadProbeInfo* info, gpointer user) {
+    Meter& m = **static_cast<std::shared_ptr<Meter>*>(user);
+    if (!(GST_PAD_PROBE_INFO_TYPE(info) & GST_PAD_PROBE_TYPE_BUFFER)) {
+        GstEvent* ev = GST_PAD_PROBE_INFO_EVENT(info);
+        if (GST_EVENT_TYPE(ev) == GST_EVENT_FLUSH_STOP) {
+            std::lock_guard<std::mutex> lk(m.m);
+            if (m.restart.exchange(false)) {
+                if (m.meter) m.meter->reset();
+                m.from = 0;
+            } else if (m.meter && m.meter->seconds() > 0) {
+                m.stopped = true;
+            }
+        } else if (GST_EVENT_TYPE(ev) == GST_EVENT_CAPS) {
+            GstCaps* caps = nullptr;
+            gst_event_parse_caps(ev, &caps);
+            GstAudioInfo ai;
+            const bool ok = caps && gst_audio_info_from_caps(&ai, caps) && GST_AUDIO_INFO_FORMAT(&ai) == GST_AUDIO_FORMAT_F32LE
+                && GST_AUDIO_INFO_LAYOUT(&ai) == GST_AUDIO_LAYOUT_INTERLEAVED;
+            std::lock_guard<std::mutex> lk(m.m);
+            if (!ok || m.off) m.stopped = true;
+            else if (!m.meter) m.meter = std::make_unique<LoudnessMeter>(GST_AUDIO_INFO_RATE(&ai), GST_AUDIO_INFO_CHANNELS(&ai));
+            else if (m.meter->rate() != GST_AUDIO_INFO_RATE(&ai) || m.meter->channels() != GST_AUDIO_INFO_CHANNELS(&ai))
+                m.stopped = true;
+        }
+        return GST_PAD_PROBE_OK;
+    }
+    std::lock_guard<std::mutex> lk(m.m);
+    if (m.stopped || !m.meter) return GST_PAD_PROBE_OK;
+    GstBuffer* buf = GST_PAD_PROBE_INFO_BUFFER(info);
+    const int rate = m.meter->rate(), channels = m.meter->channels();
+    GstMapInfo map;
+    if (!gst_buffer_map(buf, &map, GST_MAP_READ)) return GST_PAD_PROBE_OK;
+    size_t frames = map.size / (sizeof(float) * size_t(channels));
+    const int64_t endNs = m.clip->endNs.load();
+    const bool first = m.meter->seconds() == 0;
+    if ((endNs >= 0 || first) && GST_BUFFER_PTS_IS_VALID(buf)) {
+        if (GstEvent* ev = gst_pad_get_sticky_event(pad, GST_EVENT_SEGMENT, 0)) {
+            const GstSegment* seg = nullptr;
+            gst_event_parse_segment(ev, &seg);
+            const guint64 st = seg->format == GST_FORMAT_TIME
+                ? gst_segment_to_stream_time(seg, GST_FORMAT_TIME, GST_BUFFER_PTS(buf)) : GST_CLOCK_TIME_NONE;
+            gst_event_unref(ev);
+            if (GST_CLOCK_TIME_IS_VALID(st) && first) m.from = double(st) / GST_SECOND;
+            if (GST_CLOCK_TIME_IS_VALID(st) && endNs >= 0)
+                frames = std::min<size_t>(frames, endNs <= int64_t(st) ? 0
+                    : size_t(gst_util_uint64_scale_round(guint64(endNs) - st, guint64(rate), GST_SECOND)));
+        }
+    }
+    m.meter->add(reinterpret_cast<const float*>(map.data), frames);
+    gst_buffer_unmap(buf, &map);
+    return GST_PAD_PROBE_OK;
+}
+
+std::atomic<double> SourceDeck::estimateSeconds_{kEstimateSeconds}, SourceDeck::estimateReach_{kEstimateReach};
+void SourceDeck::setEstimate(double seconds, double reach) { estimateSeconds_.store(seconds); estimateReach_.store(reach); }
+
+bool SourceDeck::estimates() const {
+    const double seconds = meter_->meter->seconds();
+    return seconds >= estimateSeconds_.load() && meter_->from + seconds >= estimateReach_.load();
+}
+
+void SourceDeck::finishMeter() {
+    const double duration = knownDuration_.load();
+    std::lock_guard<std::mutex> lk(meter_->m);
+    if (meter_->taken || !meter_->meter) return;
+    Loudness l{meter_->meter->integrated(), meter_->meter->samplePeak(), meter_->meter->seconds(), duration};
+    l.whole = !meter_->stopped && duration > 0 && l.seconds >= 0.9 * duration;
+    const bool estimate = !l.whole && estimates();
+    std::fprintf(stderr, "[%9.1f] [%s] measured %s: %.2f LUFS, peak %.4f over %.1f of %.1f s at %d Hz%s\n", meloLogMs(),
+                 name_.c_str(), owner().c_str(), l.lufs, l.peak, l.seconds, duration, meter_->meter->rate(),
+                 l.whole ? "" : estimate ? ": an estimate" : ": too little of it");
+    if ((l.whole || estimate) && std::isfinite(l.lufs)) meter_->result = l;
+}
+
+std::optional<SourceDeck::Loudness> SourceDeck::runningLoudness() const {
+    std::lock_guard<std::mutex> lk(meter_->m);
+    if (!meter_->meter || !estimates()) return std::nullopt;
+    const Loudness l{meter_->meter->integrated(), meter_->meter->samplePeak(), meter_->meter->seconds(), knownDuration_.load()};
+    return std::isfinite(l.lufs) ? std::optional<Loudness>(l) : std::nullopt;
+}
+
+std::optional<SourceDeck::Loudness> SourceDeck::takeLoudness() {
+    std::lock_guard<std::mutex> lk(meter_->m);
+    if (meter_->taken) return std::nullopt;
+    meter_->taken = true;
+    return meter_->result;
 }

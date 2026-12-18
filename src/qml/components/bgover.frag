@@ -1,7 +1,5 @@
 #version 440
 
-// The window's background over a surface's fill: the background layer's
-// texture at the window point, cut to the surface's corners and the window's.
 layout(location = 0) in vec2 local;
 layout(location = 1) in vec2 winUv;
 layout(location = 0) out vec4 fragColor;
@@ -14,7 +12,6 @@ layout(std140, binding = 0) uniform buf {
     vec2 winSize;
     vec2 winRadii;
 };
-// signed distance to a box at the origin with a radius per corner (tl tr br bl), y down
 float box(vec2 p, vec2 half_, vec4 r) {
     float k = p.x < 0.0 ? (p.y < 0.0 ? r.x : r.w) : (p.y < 0.0 ? r.y : r.z);
     k = min(k, min(half_.x, half_.y));

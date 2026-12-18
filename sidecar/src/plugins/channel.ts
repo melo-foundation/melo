@@ -1,6 +1,3 @@
-// The plugin network channel: multiplexed tunnels over the plugin process's
-// inherited fd 3. Contract: docs/plugins.md, "Network channel".
-// This file is bundled into the plugin host: framing and the child side only.
 import { Duplex } from "stream";
 
 export const OPEN = 0, DATA = 1, CLOSE = 2, OK = 3, FAIL = 4, WINDOW = 5;
@@ -24,7 +21,6 @@ export function windowFrame(id: number, n: number): Buffer {
   return frame(id, WINDOW, b);
 }
 
-/** Splits a byte stream into frames; a malformed frame calls onError once and stops. */
 export class FrameReader {
   private chunks: Buffer[] = [];
   private size = 0;
@@ -67,7 +63,6 @@ export class FrameReader {
   }
 }
 
-/** `host:port`, with an IPv6 literal in brackets. */
 export function formatTarget(host: string, port: number): string {
   return host.includes(":") ? `[${host}]:${port}` : `${host}:${port}`;
 }
@@ -77,10 +72,12 @@ export function parseTarget(raw: string): { host: string; port: number } | null 
   if (!m) return null;
   const port = Number(m[3]);
   if (port < 1 || port > 65535) return null;
-  return { host: (m[1] ?? m[2]).toLowerCase(), port };
+  if (m[1] === undefined) return { host: m[2].toLowerCase(), port };
+  let host: string;
+  try { host = new URL(`http://[${m[1]}]/`).hostname.slice(1, -1); } catch { return null; }
+  return { host, port };
 }
 
-/** One tunnel as the plugin sees it: a Duplex that undici and tls accept as a socket. */
 export class TunnelStream extends Duplex {
   credit = INITIAL_WINDOW;
   private unacked = 0;
@@ -91,7 +88,6 @@ export class TunnelStream extends Duplex {
     super({ allowHalfOpen: false });
   }
 
-  // undici and tls call these on sockets; a tunnel has nothing to set
   setNoDelay() { return this; }
   setKeepAlive() { return this; }
   setTimeout() { return this; }
@@ -115,7 +111,6 @@ export class TunnelStream extends Duplex {
   }
 
   override _read(): void {
-    // credit goes back once the reader has taken a quarter window
     if (this.unacked >= INITIAL_WINDOW / 4 && !this.peerClosed) {
       this.out(windowFrame(this.id, this.unacked));
       this.unacked = 0;
@@ -146,7 +141,6 @@ export class TunnelStream extends Duplex {
   }
 }
 
-/** The plugin's end of the channel. */
 export class ChannelClient {
   private streams = new Map<number, TunnelStream>();
   private opening = new Map<number, (err: Error | null) => void>();

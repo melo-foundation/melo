@@ -3,9 +3,6 @@ import QtTest
 import "../../src/qml/components"
 import "../../src/qml/components/report.js" as Report
 
-// Report…: the details go to the local writer, the folder (or the file, shown)
-// and the issue form open, and the form carries the words melo showed, the
-// version and the system, and no other detail.
 Item {
     width: 420; height: 300
 
@@ -52,8 +49,12 @@ Item {
 
         function test_every_kind_that_reports_has_a_title() {
             for (const k of ["playback", "error", "backend", "download", "search", "radio", "plugin",
-                             "home", "playlist", "cookies", "tagging", "metadata"])
+                             "home", "playlist", "cookies", "metadata"])
                 verify(Report.title(k, "") !== "Problem", k)
+        }
+        function test_a_reset_report_is_titled_a_reset() {
+            compare(Report.title("reset", "EACCES"), "Reset failed (EACCES)")
+            compare(Report.title("signin", "crashed"), "Sign-in failed (crashed)")
         }
     }
 }

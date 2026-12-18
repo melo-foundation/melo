@@ -1,5 +1,9 @@
 #include "ThumbImageProvider.h"
 #include "MediaFilter.h"
+#include "PictureSigner.h"
+#include "../audio/UriLog.h"
+#include "PictureNet.h"
+#include "RedirectGuard.h"
 
 #include <QBuffer>
 #include <QColor>
@@ -16,8 +20,6 @@
 
 namespace {
 
-// a toned frame is its own entry, its tone after the size so the url stays the part before '|':
-// "g" grey, "t<dark><light>" mapped between two colours
 QString keyFor(const QString& url, const QSize& req, const QString& tone) {
     return url + QLatin1Char('|') + QString::number(req.width())
          + QLatin1Char('x') + QString::number(req.height()) + tone;
@@ -43,8 +45,6 @@ bool parseKeySuffix(QStringView suffix, QSize& req, QStringView& tone) {
     return true;
 }
 
-// Pixelate (1), dither (10) and scanlines (11) count the picture's own pixels, so a frame
-// filtered at one size cannot be rescaled to stand in for another.
 bool isPixelFilter(const QString& tone) {
     if (!tone.startsWith(QLatin1Char('f'))) return false;
     const QStringView code = QStringView(tone).mid(1);
@@ -60,7 +60,7 @@ bool isPixelFilter(const QString& tone) {
     return false;
 }
 
-}  // namespace
+}
 
 QImage ThumbImageProvider::tint(const QImage& src, QRgb dark, QRgb light) {
     QImage grey = src.convertToFormat(QImage::Format_Grayscale8);
@@ -84,28 +84,26 @@ qint64 costOf(const QImage& img) {
     return static_cast<qint64>(img.sizeInBytes());
 }
 
-// One request. A cache hit finishes before the engine ever looks at it; a miss
-// fetches, decodes at the asked-for size, and hands the frame to the cache.
 class ThumbResponse : public QQuickImageResponse {
     Q_OBJECT
 public:
-    ThumbResponse(ThumbImageProvider* owner, QString url, QSize requested, QString tone)
+    ThumbResponse(ThumbImageProvider* owner, QString url, QSize requested, QString tone, QString source)
         : owner_(owner), url_(std::move(url)), requested_(requested), tone_(std::move(tone)) {
         const QImage hit = owner_->takeFor(url_, requested_, tone_);
         if (!hit.isNull()) {
             image_ = hit;
-            // Queued: the engine connects to finished() after this constructor
-            // returns, so emitting here would reach no one.
             QMetaObject::invokeMethod(this, "settle", Qt::QueuedConnection);
             return;
         }
-        QNetworkRequest req{QUrl(url_)};
-        req.setAttribute(QNetworkRequest::CacheLoadControlAttribute,
-                         QNetworkRequest::PreferCache);
-        req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                         QNetworkRequest::NoLessSafeRedirectPolicy);
-        reply_ = owner_->nam()->get(req);
-        QObject::connect(reply_, &QNetworkReply::finished, this, &ThumbResponse::onReply);
+        PictureSigner* signer = owner_->signer();
+        const QString signs = signer ? signer->sourceFor(QUrl(url_)) : QString();
+        if (signs.isEmpty()) { fetch(url_, false); return; }
+        if (signs != source) {
+            error_ = QStringLiteral("a server's picture shows only in its own source's rows");
+            QMetaObject::invokeMethod(this, "settle", Qt::QueuedConnection);
+            return;
+        }
+        signer->sign(signs, url_, this, [this](const QString& signedUrl) { fetch(signedUrl, true); });
     }
 
     QQuickTextureFactory* textureFactory() const override {
@@ -115,19 +113,36 @@ public:
 
 public slots:
     void settle() { emit finished(); }
-    // A picture no longer wanted (a media filter moved on while it decoded): its fetch is
-    // dropped, or its decode and filter skipped; finished still comes, from onReply
     void cancel() override {
         cancelled_ = true;
         if (reply_ && reply_->isRunning()) reply_->abort();
     }
 
 private:
+    void fetch(const QString& url, bool isSigned) {
+        if (cancelled_ || url.isEmpty()) {
+            error_ = cancelled_ ? QStringLiteral("cancelled") : QStringLiteral("the picture could not be signed");
+            emit finished();
+            return;
+        }
+        QNetworkRequest req{QUrl(url)};
+        req.setAttribute(QNetworkRequest::CacheLoadControlAttribute,
+                         isSigned ? QNetworkRequest::AlwaysNetwork : QNetworkRequest::PreferCache);
+        if (isSigned) req.setAttribute(QNetworkRequest::CacheSaveControlAttribute, false);
+        req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                         QNetworkRequest::UserVerifiedRedirectPolicy);
+        keepPictureConnection(req);
+        reply_ = owner_->nam()->get(req);
+        guardPictureRedirects(reply_);
+        logSlowPicture(reply_);
+        QObject::connect(reply_, &QNetworkReply::finished, this, &ThumbResponse::onReply);
+    }
+
     void onReply() {
         reply_->deleteLater();
         if (cancelled_) { error_ = QStringLiteral("cancelled"); emit finished(); return; }
         if (reply_->error() != QNetworkReply::NoError) {
-            error_ = reply_->errorString();
+            error_ = redactUrisIn(reply_->errorString());
             emit finished();
             return;
         }
@@ -137,15 +152,10 @@ private:
         buf.open(QIODevice::ReadOnly);
         QImageReader reader(&buf);
         reader.setAutoTransform(true);
-        // Scaled by the reader where the format can do it: libjpeg scales
-        // during decode, libwebp cannot and decodes whole then resizes. Asking
-        // the reader either way keeps this the same picture Image would make.
         if (requested_.width() > 0 || requested_.height() > 0) {
             const QSize full = reader.size();
             if (full.isValid() && !full.isEmpty()) {
                 QSize want = full;
-                // both sides asked: cover them, as the Image's crop does, so its pixels are the
-                // screen's (a filter that draws dots asks this); one side: that side
                 const bool both = requested_.width() > 0 && requested_.height() > 0;
                 want.scale(requested_.width() > 0 ? requested_.width() : full.width(),
                            requested_.height() > 0 ? requested_.height() : full.height(),
@@ -159,7 +169,6 @@ private:
             emit finished();
             return;
         }
-        // on the image reader's thread, where this response lives, as the decode is
         if (tone_.startsWith(QLatin1Char('f'))) img = mediafilter::apply(img, mediafilter::parse(tone_.mid(1)));
         else if (tone_ == QLatin1String("g")) img = img.convertToFormat(QImage::Format_Grayscale8);
         else if (tone_.startsWith(QLatin1Char('t')))
@@ -179,7 +188,7 @@ private:
     std::atomic<bool> cancelled_{false};
 };
 
-}  // namespace
+}
 
 ThumbImageProvider::ThumbImageProvider(QString cacheDir, qint64 budgetBytes)
     : cacheDir_(std::move(cacheDir)), budget_(budgetBytes) {}
@@ -189,8 +198,6 @@ ThumbImageProvider::~ThumbImageProvider() = default;
 QNetworkAccessManager* ThumbImageProvider::nam() {
     if (!nam_) {
         nam_ = new QNetworkAccessManager;
-        // The engine's disk cache directory, so a picture already fetched is
-        // not fetched again.
         auto* disk = new QNetworkDiskCache(nam_);
         disk->setCacheDirectory(cacheDir_);
         disk->setMaximumCacheSize(512LL * 1024 * 1024);
@@ -299,9 +306,6 @@ QImage ThumbImageProvider::takeFor(const QString& url, const QSize& requested, c
 void ThumbImageProvider::put(const QString& key, const QImage& img, const QString& filteredOf) {
     if (img.isNull()) return;
     QMutexLocker lock(&mutex_);
-    // A picture under another media filter, or at another size under one, is superseded: a
-    // filter dragged through forty values, or a dotted card decoded at each width its grid
-    // passed through, leaves one frame. One an Image still shows stays.
     if (!filteredOf.isEmpty()) {
         const QString stem = filteredOf + QLatin1Char('|');
         auto filtered = [&](const QString& k) {
@@ -340,11 +344,11 @@ qint64 ThumbImageProvider::dropUnused(const QSet<QString>& keepUrls, qint64 keep
     qint64 freed = 0, kept = 0;
     QList<QString> stay;
     stay.reserve(lru_.size());
-    for (const QString& key : std::as_const(lru_)) {   // most recently used first
+    for (const QString& key : std::as_const(lru_)) {
         const QImage& img = cache_[key];
         const qint64 cost = costOf(img);
         const QString url = key.left(key.lastIndexOf(QLatin1Char('|')));
-        const bool shown = !img.isDetached();          // an Image holds it too
+        const bool shown = !img.isDetached();
         const bool library = keepUrls.contains(url) && kept + cost <= keepBytes;
         if (shown || library) {
             if (library && !shown) kept += cost;
@@ -366,21 +370,30 @@ ThumbImageProvider::Stats ThumbImageProvider::stats() const {
 
 QQuickImageResponse* ThumbImageProvider::requestImageResponse(const QString& id,
                                                               const QSize& requestedSize) {
-    // The id is the url, percent-decoded by the engine before it lands here; "grey:" before it
-    // asks for the frame in greyscale, "tint:RRGGBB-RRGGBB:" mapped between two colours (the
-    // theme's artTone)
-    // "mf/<code>/" before it: the theme's media filter, Theme.mediaCode()'s string
+    static const QString src = QStringLiteral("src/");
+    QString source;
+    QStringView rest(id);
+    if (id.startsWith(src)) {
+        const qsizetype end = id.indexOf(QLatin1Char('/'), src.size());
+        if (end > src.size()) {
+            source = id.mid(src.size(), end - src.size());
+            rest = rest.mid(end + 1);
+        }
+    }
+    const QString body = rest.toString();
     static const QString media = QStringLiteral("mf/");
-    if (id.startsWith(media)) {
-        const qsizetype end = id.indexOf(QLatin1Char('/'), media.size());
-        if (end > 0) return new ThumbResponse(this, id.mid(end + 1), requestedSize,
-                                              QLatin1Char('f') + id.mid(media.size(), end - media.size()));
+    if (body.startsWith(media)) {
+        const qsizetype end = body.indexOf(QLatin1Char('/'), media.size());
+        if (end > 0) return new ThumbResponse(this, body.mid(end + 1), requestedSize,
+                                              QLatin1Char('f') + body.mid(media.size(), end - media.size()), source);
     }
     static const QString grey = QStringLiteral("grey:"), tint = QStringLiteral("tint:");
-    if (id.startsWith(grey)) return new ThumbResponse(this, id.mid(grey.size()), requestedSize, QStringLiteral("g"));
-    if (id.startsWith(tint) && id.size() > 19 && id.at(11) == QLatin1Char('-') && id.at(18) == QLatin1Char(':'))
-        return new ThumbResponse(this, id.mid(19), requestedSize, QLatin1Char('t') + id.mid(5, 6) + id.mid(12, 6));
-    return new ThumbResponse(this, id, requestedSize, QString());
+    if (body.startsWith(grey))
+        return new ThumbResponse(this, body.mid(grey.size()), requestedSize, QStringLiteral("g"), source);
+    if (body.startsWith(tint) && body.size() > 19 && body.at(11) == QLatin1Char('-') && body.at(18) == QLatin1Char(':'))
+        return new ThumbResponse(this, body.mid(19), requestedSize, QLatin1Char('t') + body.mid(5, 6) + body.mid(12, 6),
+                                 source);
+    return new ThumbResponse(this, body, requestedSize, QString(), source);
 }
 
 #include "ThumbImageProvider.moc"

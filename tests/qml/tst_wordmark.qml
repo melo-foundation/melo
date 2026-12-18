@@ -4,10 +4,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// The main window's wordmark on Swiss from the narrowest window up:
-// its full cap height while its room holds it, then shrunk to the room, never hidden; it clears the keys;
-// the account name gives way first.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner -import tests/qml/stubs -input tests/qml/tst_wordmark.qml
 Item {
     width: 900; height: 100
     TitleBar { id: title; width: 900; showAccount: true }
@@ -26,7 +22,6 @@ Item {
             const r = new XMLHttpRequest()
             r.open("GET", Qt.resolvedUrl("../../src/qml/themes/" + id + "/theme.json"), false)
             r.send()
-            // themes that do not ship are absent from a shipped tree
             if (!r.responseText && ["raw", "signal", "concrete-raw", "swiss"].indexOf(id) >= 0) skip(id + " is not in this tree")
             const s = JSON.parse(r.responseText).settings
             for (const k in s) { if (!(k in saved)) saved[k] = Theme.ts[k]; Theme.ts[k] = s[k] }

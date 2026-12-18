@@ -18,8 +18,6 @@
 #include "ThemeFormat.h"
 #include "ThemeStore.h"
 
-// Every theme on disk resolves to its golden palette. A real ThemeStore over a
-// temp MELO_CONFIG_DIR per fixture folder.
 class TestThemeTree : public QObject {
     Q_OBJECT
 
@@ -27,7 +25,6 @@ class TestThemeTree : public QObject {
         QFile f(path);
         return f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject{};
     }
-    // every listed theme's palette as the store emits it, by id
     static QJsonObject dumpDir(const QString& from) {
         QTemporaryDir dir;
         if (!dir.isValid()) return {};
@@ -43,13 +40,11 @@ class TestThemeTree : public QObject {
             const QString id = v.toMap().value("id").toString();
             store.setActive(id);
             if (store.activeId() != id) continue;
-            // worn as it is, no theme reads as Edited
             if (store.dirty()) out["edited:" + id] = true;
             out[id] = QJsonObject::fromVariantMap(legacyOnly(store.palette()));
         }
         return out;
     }
-    // the keys today's QML reads: everything but the tree's own
     static QVariantMap legacyOnly(QVariantMap p) {
         for (auto it = p.begin(); it != p.end();) {
             if (it.key().contains('@') || it.key().contains("::")) it = p.erase(it); else ++it;
@@ -57,11 +52,9 @@ class TestThemeTree : public QObject {
         return p;
     }
     static QString fixtures() { return QStringLiteral(MELO_SOURCE_DIR "/tests/fixtures"); }
-    // user themes and their goldens are optional: a fixture folder may lack them
     static QString userThemes() { return fixtures() + "/themes-user"; }
     static QString privateGoldens() { return fixtures() + "/themes-user-golden"; }
     static bool haveUserThemes() { return QDir(userThemes()).exists(); }
-    // a golden is the shipped file plus its extra half where that exists
     static QJsonObject readGolden(const QString& name) {
         QJsonObject g = read(fixtures() + "/" + name);
         const QJsonObject p = read(privateGoldens() + "/" + name);
@@ -79,7 +72,6 @@ class TestThemeTree : public QObject {
         QFile f(path);
         return f.open(QIODevice::WriteOnly) && f.write(QJsonDocument(o).toJson(QJsonDocument::Indented)) > 0;
     }
-    // a user theme's entry, or its edited: twin, belongs in the extra half
     static bool isUserTheme(QString id) {
         id.remove(QRegularExpression(QStringLiteral("^(edited:|user/)")));
         return QFile::exists(userThemes() + "/" + id + ".json");
@@ -108,13 +100,11 @@ private slots:
         const QJsonObject golden = readGolden(QStringLiteral("themetree-golden.json"));
         QVERIFY(!golden.isEmpty());
         int themes = 0;
-        // the curated set is checked where it exists
         const bool curated = QDir(QStringLiteral(MELO_SOURCE_DIR "/resources/themes/curated")).exists();
         for (const QString& set : {QStringLiteral("user"), QStringLiteral("curated")}) {
             if (set == QLatin1String("curated") && !curated) continue;
             QJsonObject g = golden[set].toObject();
             const QJsonObject n = now[set].toObject();
-            // retired built-ins: everyRetiredLookResolvesAsBefore
             for (const QJsonObject& b : legacyBuiltIns()) {
                 g.remove(b["id"].toString());
                 g.remove("edited:" + b["id"].toString());
@@ -122,7 +112,6 @@ private slots:
             QCOMPARE(n.keys(), g.keys());
             for (const QString& id : g.keys()) {
                 const QJsonObject gp = g[id].toObject(), np = n[id].toObject();
-                // the golden is what format 12 drew: each role by the chain of its day
                 for (const QString& role : ThemeFormat::legacyRoles()) {
                     const QJsonValue was = ThemeFormat::drawnEntry(gp, role, true), is = ThemeFormat::drawnEntry(np, role);
                     if (was != is)
@@ -138,9 +127,6 @@ private slots:
         QVERIFY(themes > (curated ? 80 : 60));
     }
 
-    // Each retired built-in, worn as Modern with its colours, transparency, mode
-    // and Amount, resolves to its golden palette and reads as no edit. Midnight
-    // Stars has no Modern look: its own definition, as a user theme, is held to it.
     void everyRetiredLookResolvesAsBefore() {
         const QJsonObject golden = readGolden(QStringLiteral("themetree-golden.json"))["user"].toObject();
         QVERIFY(!golden.isEmpty());
@@ -160,7 +146,6 @@ private slots:
         SettingsStore settings(&sidecar);
         ThemeStore store(&settings);
         store.addBundledThemes(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes"));
-        // id, colour preset, transparency preset, mode: tst_thememodern's table
         const struct { const char* id; const char* colours; const char* glass; const char* mode; } looks[] = {
             {"system", "system", "solid", "dark"}, {"dark-default", "dark", "frosted", "dark"},
             {"midnight-blue", "midnight", "frosted", "dark"}, {"rose", "rose", "frosted", "dark"},
@@ -171,7 +156,6 @@ private slots:
             {"light-glass", "light", "frosted", "light"}, {"light-blue-glass", "light-blue", "frosted", "light"},
             {"light-transparent", "light", "clear", "light"},
         };
-        // one colour however it is spelled: #rrggbb is #ffrrggbb
         const std::function<QJsonValue(const QJsonValue&)> norm = [&](const QJsonValue& v) -> QJsonValue {
             if (v.isString()) {
                 const QColor c(v.toString());
@@ -192,7 +176,6 @@ private slots:
         const auto same = [&](const QJsonValue& a, const QJsonValue& b) { return norm(a) == norm(b); };
         const auto compare = [&](const QString& id) {
             QJsonObject gp = golden[id].toObject();
-            // only System follows the desktop: a retired look's desktop accent draws its fallback, #cc3333
             if (id != QLatin1String("system"))
                 for (auto it = gp.begin(); it != gp.end(); ++it)
                     if (it.value().isString())
@@ -200,15 +183,11 @@ private slots:
             QVERIFY2(!gp.isEmpty(), qPrintable(id));
             const QJsonObject np = QJsonObject::fromVariantMap(legacyOnly(store.palette()));
             for (const QString& role : ThemeFormat::legacyRoles()) {
-                // a light look's words over art are the dark looks' light ink, and on Clear their
-                // outline is 0.85, not text's (tst_thememodern)
                 if (role == QLatin1String("textOverArt")
                     && (id.startsWith(QLatin1String("light")) || id.endsWith(QLatin1String("-transparent")))) continue;
-                // the roles the next Modern's picks restyle (tst_thememodern)
                 if (id != QLatin1String("midnight-stars") && kNextModernTaken.contains(role)) continue;
                 QJsonValue was = ThemeFormat::drawnEntry(gp, role, true);
                 const QJsonValue is = ThemeFormat::drawnEntry(np, role);
-                // Modern Clear draws no outline effect on text or the roles that inherit from it
                 if (id.endsWith(QLatin1String("-transparent")) && was.isObject()
                     && was.toObject().value(QStringLiteral("effect")).toObject().value(QStringLiteral("kind")).toString() == QLatin1String("outline")
                     && was.toObject().size() == 2 && was.toObject().contains(QStringLiteral("colour")))
@@ -217,7 +196,6 @@ private slots:
                          QString::fromUtf8(QJsonDocument(QJsonArray{was}).toJson(QJsonDocument::Compact)),
                          QString::fromUtf8(QJsonDocument(QJsonArray{is}).toJson(QJsonDocument::Compact)))));
             }
-            // worn as it is, no look reads as Edited
             QVERIFY2(!golden.contains("edited:" + id) && !store.dirty(), qPrintable(id));
         };
         int checked = 0;
@@ -246,7 +224,6 @@ private slots:
         QCOMPARE(++checked, 16);
     }
 
-    // the cost of a palette change with every colour of a user theme on one tint
     void cpuTintCost() {
         if (!haveUserThemes()) QSKIP("no tests/fixtures/themes-user");
         const QJsonObject t = read(userThemes() + "/custom-royale-noir.json");
@@ -272,9 +249,6 @@ private slots:
         qInfo("Royale - Noir, %d places on one moved tint: %.2f ms a change; none tinted %.2f ms", places, tinted, plain);
     }
 
-    // Suggest tints over every real theme: nothing moves, at most five, each a
-    // hue its places have; moving one moves only its own; the title bar is never
-    // Ground; a coloured line on a tint's hue follows it
     void suggestedTintsAreLosslessAndSane() {
         int themes = 0, placed = 0;
         QStringList shown;
@@ -298,7 +272,6 @@ private slots:
                                                               + " was " + QJsonDocument(QJsonArray{b[key]}).toJson(QJsonDocument::Compact)));
                     QCOMPARE(a.keys(), b.keys());
                 }
-                // each tint is within 45° of every place on it, and no place is a grey on a coloured tint
                 for (auto it = out.constBegin(); it != out.constEnd(); ++it) {
                     const int k = ThemeFormat::slotCount(it.value());
                     const QStringList lits = ThemeFormat::literalsOf(it.value());
@@ -315,8 +288,6 @@ private slots:
                         } else QVERIFY2(p.C <= 0.05, qPrintable(n + " " + it.key()));
                     }
                 }
-                // every suggested tint is a colour its places are: some place sits within
-                // 0.03 of it in hue and chroma (no #00fff3 from a teal-grey theme)
                 for (const QJsonValue& v : tints) {
                     const QString id = v.toObject()["id"].toString();
                     const ThemeFormat::Lch t = ThemeFormat::lchOf(m.value(id).colour);
@@ -332,7 +303,6 @@ private slots:
                     }
                     QVERIFY2(best < 0.03, qPrintable(n + " " + v.toObject()["name"].toString() + " " + v.toObject()["colour"].toString()));
                 }
-                // the Accent tint moved moves only Accent places
                 for (const QJsonValue& v : tints) {
                     if (v.toObject()["name"] != QLatin1String("Accent")) continue;
                     ThemeFormat::TintMap moved = m;
@@ -341,7 +311,6 @@ private slots:
                     for (const QString& key : a.keys())
                         if (a[key] != b[key]) QVERIFY2(ThemeFormat::tintsOf(out[key]).contains(v.toObject()["id"].toString()), qPrintable(n + " " + key));
                 }
-                // a coloured line, knob or edge within reach of a coloured tint follows one
                 for (auto it = out.constBegin(); it != out.constEnd(); ++it) {
                     const QString c = ThemeFormat::roleClass(it.key().section(QLatin1Char('@'), 0, 0));
                     if (!it.key().contains(QLatin1String("::")) && c != QLatin1String("Lines") && c != QLatin1String("Knobs")) continue;
@@ -378,13 +347,12 @@ private slots:
         const QJsonObject out = ThemeFormat::resolveTree(raw, {});
         QCOMPARE(out["card"].toString(), QStringLiteral("#204060"));
         QCOMPARE(out["window"].toString(), QStringLiteral("#101010"));
-        QCOMPARE(out["button"].toString(), QStringLiteral("#204060"));   // through Surface.Control
-        QVERIFY(!out.contains("text"));                                  // another class
-        QVERIFY(!out.contains("title"));                                  // follows chrome in QML
+        QCOMPARE(out["button"].toString(), QStringLiteral("#204060"));
+        QVERIFY(!out.contains("text"));
+        QVERIFY(!out.contains("title"));
         QCOMPARE(out["chrome"].toString(), QStringLiteral("#204060"));
     }
 
-    // a theme's own key: drawn as it is; naming a kind, scopes reach it and a bare one draws the kind's
     void ownKeysFollowTheirKind() {
         const QJsonObject raw{{"button", "#112233"}, {"Surface@player", "#aa0000"}, {"button@card", "#00aa00"},
                               {"own.bare", QJsonObject{{"kind", "Surface.Control.Button"}}},
@@ -396,8 +364,8 @@ private slots:
         QCOMPARE(out["own.bare@player"].toString(), QStringLiteral("#aa0000"));
         QCOMPARE(out["own.bare@card"].toString(), QStringLiteral("#00aa00"));
         QCOMPARE(out["own.set"].toObject(), (QJsonObject{{"colour", "#445566"}}));
-        QCOMPARE(out["own.set@player"].toString(), QStringLiteral("#aa0000"));   // a scoped group reaches it
-        QCOMPARE(out["own.set@card"].toString(), QStringLiteral("#00aa00"));     // and a scoped role: the scope is narrower
+        QCOMPARE(out["own.set@player"].toString(), QStringLiteral("#aa0000"));
+        QCOMPARE(out["own.set@card"].toString(), QStringLiteral("#00aa00"));
         QCOMPARE(out["own.plain"].toString(), QStringLiteral("#778899"));
         QVERIFY(!out.contains("own.plain@player"));
         QCOMPARE(out["own.lost"].toObject(), (QJsonObject{{"colour", "#010203"}}));
@@ -408,7 +376,6 @@ private slots:
         for (const QString& r : ThemeFormat::legacyRoles()) QVERIFY2(!ThemeFormat::isOwnKey(r), qPrintable(r));
     }
 
-    // a layer naming a kind draws that role's entry as its own scope has it, at the layer's opacity
     void aLayerDrawsTheRoleItNames() {
         const QJsonObject raw{{"button", "#112233"}, {"text", "#ffffff"}, {"button@player", "#440000"},
                               {"buttonHover", QJsonObject{{"layers", QJsonArray{
@@ -424,27 +391,21 @@ private slots:
         const QJsonArray h = out["buttonHover"].toObject()["layers"].toArray();
         QCOMPARE(h.size(), 2);
         QCOMPARE(h[0].toObject()["colour"].toString(), QStringLiteral("#112233"));
-        QCOMPARE(h[0].toObject()["@kind"].toString(), QStringLiteral("Surface.Control.Button"));   // said, not followed
+        QCOMPARE(h[0].toObject()["@kind"].toString(), QStringLiteral("Surface.Control.Button"));
         QVERIFY(!h[0].toObject().contains("kind"));
         QCOMPARE(h[1].toObject()["colour"].toString(), QStringLiteral("#ffffff"));
         QCOMPARE(h[1].toObject()["opacity"].toDouble(), 0.08);
-        // the scope's button, not the unscoped one
         const QJsonArray hp = out["buttonHover@player"].toObject()["layers"].toArray();
         QCOMPARE(hp[0].toObject()["colour"].toString(), QStringLiteral("#440000"));
-        // a whole entry may be one reference
         QCOMPARE(out["hover@row"].toObject()["colour"].toString(), QStringLiteral("#ffffff"));
         QCOMPARE(out["hover@row"].toObject()["opacity"].toDouble(), 0.08);
-        // an unset role draws its default; a role naming itself draws nothing for that layer
         const QJsonArray ch = out["cardHover"].toObject()["layers"].toArray();
         QCOMPARE(ch.size(), 1);
         QCOMPARE(ch[0].toObject()["colour"].toString(), QStringLiteral("#1a1a1a"));
-        // a kind that is no role leaves the entry as it was
         QCOMPARE(out["selected"].toObject()["colour"].toString(), QStringLiteral("#010203"));
-        // a flat palette resolves its references too
         const QJsonObject flat = ThemeFormat::resolveTree(QJsonObject{{"button", "#123456"},
             {"buttonHover", QJsonObject{{"kind", "button"}, {"opacity", 0.5}}}}, {});
         QCOMPARE(flat["buttonHover"].toObject()["colour"].toString(), QStringLiteral("#123456"));
-        // a referenced stack is drawn whole, each layer at the reference's opacity
         const QJsonObject st = ThemeFormat::resolveTree(QJsonObject{
             {"card", QJsonObject{{"layers", QJsonArray{"#000000", QJsonObject{{"colour", "#ffffff"}, {"opacity", 0.5}}}}}},
             {"cardHover", QJsonObject{{"layers", QJsonArray{QJsonObject{{"kind", "card"}, {"opacity", 0.5}}}}}}}, {});
@@ -454,7 +415,6 @@ private slots:
         QCOMPARE(sl[1].toObject()["opacity"].toDouble(), 0.25);
     }
 
-    // in a scope, a role that leads back to the entry draws as it does outside the scope
     void aScopedSelfReferenceDrawsOneScopeOut() {
         const QJsonObject raw{{"button", "#112233"}, {"text", "#ffffff"}, {"buttonHover", "#334455"},
                               {"button@player", "#00000000"},
@@ -468,25 +428,19 @@ private slots:
                                   QJsonObject{{"kind", "cardHover"}}, QJsonObject{{"kind", "text"}, {"opacity", 0.1}}}}}}};
         const QJsonObject out = ThemeFormat::resolveTree(raw, {});
         QCOMPARE(out["buttonHover@player"].toObject()["colour"].toString(), QStringLiteral("#334455"));
-        // a held button follows the scope's hover, which follows the theme's
         QCOMPARE(out["buttonPress@player"].toObject()["colour"].toString(), QStringLiteral("#334455"));
-        // a role unset outside the scope draws its chain there
         QCOMPARE(out["buttonActive@player"].toObject()["colour"].toString(), QStringLiteral("#112233"));
         QCOMPARE(out["buttonActive@player"].toObject()["opacity"].toDouble(), 0.5);
-        // the entry it draws resolves its own references outside the scope too
         QCOMPARE(out["tabFace@tabs"].toObject()["colour"].toString(), QStringLiteral("#112233"));
         QCOMPARE(out["tabFace@tabs"].toObject()["opacity"].toDouble(), 0.5);
-        // a layer of a stack
         const QJsonArray ch = out["cardHover@row"].toObject()["layers"].toArray();
         QCOMPARE(ch.size(), 2);
         QCOMPARE(ch[0].toObject()["colour"].toString(), QStringLiteral("#505050"));
-        // unscoped, a role naming itself still draws nothing
         const QJsonObject self = ThemeFormat::resolveTree(QJsonObject{{"button", "#112233"},
             {"buttonHover", QJsonObject{{"layers", QJsonArray{QJsonObject{{"kind", "buttonHover"}}, "#ff0000"}}}}}, {});
         QCOMPARE(self["buttonHover"].toObject()["layers"].toArray().size(), 1);
     }
 
-    // a scoped self-reference with an effect field resolves to the outer colour with the effect
     void aScopedSelfReferenceWithEffectKeepsTheEffect() {
         QJsonObject effect;
         effect["kind"] = "underline";
@@ -505,8 +459,6 @@ private slots:
         QCOMPARE(out["titleGlyphHover@title.search"].toObject()["effect"].toObject()["kind"].toString(), QStringLiteral("underline"));
     }
 
-    // the Flat buttons recipe (docs/theme-format.md): the clear player button leaves the bar's
-    // rails, placeholders and fields their own face; without the self-references they go clear
     void theFlatRecipeKeepsTheRails() {
         QJsonObject raw{{"button", "#112233"}, {"text", "#ffffff"}, {"sliderTrack", "#445566"},
                         {"button@player", "#00000000"}, {"buttonHover@player", QJsonObject{{"kind", "buttonHover"}}}};
@@ -527,7 +479,6 @@ private slots:
         QCOMPARE(colour(out, "button@player"), QStringLiteral("#00000000"));
     }
 
-    // a drawn reference written back keeps its edit and its layers
     void aDrawnReferenceWrittenBackStays() {
         const QJsonObject raw{{"button", "#112233"}, {"text", "#ffffff"},
                               {"card", QJsonObject{{"layers", QJsonArray{"#000000", "#40ffffff"}}}},
@@ -546,11 +497,10 @@ private slots:
         const QJsonArray h = again["buttonHover"].toObject()["layers"].toArray();
         QCOMPARE(h.size(), 2);
         QCOMPARE(h[1].toObject()["colour"].toString(), QStringLiteral("#ff0000"));
-        QCOMPARE(again["cardHover"].toObject()["layers"].toArray().size(), 2);   // not spliced again
+        QCOMPARE(again["cardHover"].toObject()["layers"].toArray().size(), 2);
         QCOMPARE(ThemeFormat::resolveTree(again, {})["cardHover"], again["cardHover"]);
     }
 
-    // a role added after format 13 joins kNewerParents (ThemeTree.cpp), or every built-in's tile key moves
     void everyRoleSinceFormat13IsNewer() {
         static const char* kFormat13[] = {
             "button", "buttonHover", "buttonPress", "buttonActive", "input", "checkBox", "checkBoxOn", "checkBoxOnHover",
@@ -581,12 +531,11 @@ private slots:
         QCOMPARE(now, was);
     }
 
-    // a role added to the tree is not in what a tile key hashes, unless the theme names it
     void aNewerRoleLeavesAnUnsetThemesKey() {
         const QJsonObject raw{{"button@player", "#440000"}, {"card@card", "#101010"}, {"hover@row", "#202020"},
                               {"cardSelected", "#303030"}};
         const QJsonObject out = ThemeFormat::resolveTree(raw, {});
-        QVERIFY(out.contains("buttonActiveHover@player"));   // drawn: Theme.scoped reads it
+        QVERIFY(out.contains("buttonActiveHover@player"));
         QVERIFY(out.contains("hoverPress@row"));
         const QStringList drop = ThemeFormat::unsetNewerKeys(out.keys(), raw);
         for (const QString& k : out.keys()) {
@@ -603,20 +552,17 @@ private slots:
         QVERIFY(d2.contains("hoverPress@row"));
     }
 
-    // a stack of plain colours draws as one colour: its layers kept, the colour under @flat
     void aPlainStackIsOneColour() {
         const QJsonValue stack = QJsonObject{{"layers", QJsonArray{"#000000",
             QJsonObject{{"colour", "#ffffff"}, {"opacity", 0.5}}}}};
         const QJsonObject f = ThemeFormat::flatStack(stack).toObject();
         QCOMPARE(f["layers"].toArray().size(), 2);
         QCOMPARE(f["@flat"].toString(), QStringLiteral("#808080"));
-        // translucent over translucent
         const QJsonObject t = ThemeFormat::flatStack(QJsonObject{{"layers", QJsonArray{"#80ff0000",
             QJsonObject{{"colour", "#0000ff"}, {"opacity", 0.5}}}}}).toObject();
         const ThemeFormat::Rgb c = ThemeFormat::parseHex(t["@flat"].toString());
         QVERIFY(qAbs(c.a - 0.75) < 0.01);
         QVERIFY(qAbs(c.r - 1.0 / 3) < 0.01 && qAbs(c.b - 2.0 / 3) < 0.01);
-        // anything a colour cannot say keeps the stack drawn as a stack
         for (const QJsonValue& l : {QJsonValue(QJsonObject{{"colour", "#ffffff"}, {"blend", "multiply"}}),
                                      QJsonValue(QJsonObject{{"colour", "#ffffff"}, {"source", "opal"}}),
                                      QJsonValue(QJsonObject{{"source", "pixelate"}}),
@@ -628,7 +574,6 @@ private slots:
         }
         const QJsonValue blended = QJsonObject{{"layers", QJsonArray{"#000000", "#ffffff"}}, {"blend", "multiply"}};
         QCOMPARE(ThemeFormat::flatStack(blended), blended);
-        // a stale @flat goes once the stack is no longer plain; a single colour is left alone
         const QJsonValue stale = QJsonObject{{"layers", QJsonArray{"#000000", QJsonObject{{"source", "opal"}}}}, {"@flat", "#123456"}};
         QVERIFY(!ThemeFormat::flatStack(stale).toObject().contains("@flat"));
         QCOMPARE(ThemeFormat::flatStack(QJsonValue("#123456")), QJsonValue("#123456"));
@@ -641,16 +586,14 @@ private slots:
         QCOMPARE(inPlayer.key, QStringLiteral("button@player"));
         const ThemeFormat::Hit inPage = ThemeFormat::resolveScoped(raw, "button", {"page", "window"}, {});
         QCOMPARE(inPage.key, QStringLiteral("button"));
-        // a hover face in the player is the button's until the scope says its own
         QCOMPARE(ThemeFormat::resolveScoped(raw, "buttonHover", {"player"}, {}).key, QStringLiteral("button@player"));
         const QJsonObject out = ThemeFormat::resolveTree(raw, {});
         QCOMPARE(out["button@player"].toString(), QStringLiteral("#aa0000"));
-        QCOMPARE(out["input@player"].toString(), QStringLiteral("#aa0000"));   // a Button's child
+        QCOMPARE(out["input@player"].toString(), QStringLiteral("#aa0000"));
         QCOMPARE(out["button"].toString(), QStringLiteral("#111111"));
         QVERIFY(out["@scoped"].toBool());
     }
 
-    // a scope's hover or selected is the row's and the list's: a button is not under them
     void aScopesHoverIsNotAButtons() {
         const QJsonObject raw{{"hover", "#202020"}, {"selected", "#303030"}, {"buttonHover", "#00aa00"},
                               {"hover@row", "#aa0000"}, {"selected@row", "#bb0000"}};
@@ -661,29 +604,25 @@ private slots:
             QVERIFY2(!out.contains(r), r);
         QCOMPARE(ThemeFormat::resolveScoped(raw, "buttonHover", {"row"}, {}).key, QStringLiteral("buttonHover"));
     }
-    // The narrower scope wins: a scope's key reaches every role under it, set unscoped or not.
-    // Within one scope the nearer node wins.
     void theNarrowerScopeWins() {
         const QJsonObject raw{{"button", "#111111"}, {"buttonActive", "#00ff00"}, {"tabFace", "#222222"},
                               {"button@row", "#aa0000"}, {"buttonHover@row", "#bb0000"}, {"Surface@queue", "#dd0000"},
                               {"button@queue", "#ee0000"}};
         const QJsonObject out = ThemeFormat::resolveTree(raw, {});
-        QCOMPARE(out["buttonActive@row"].toString(), QStringLiteral("#aa0000"));   // the scope's button, over the unscoped state
+        QCOMPARE(out["buttonActive@row"].toString(), QStringLiteral("#aa0000"));
         QCOMPARE(out["tabFace@row"].toString(), QStringLiteral("#aa0000"));
-        QCOMPARE(out["tabFaceHover@row"].toString(), QStringLiteral("#bb0000"));   // in the scope: the state of the part above
-        QCOMPARE(out["buttonPress@row"].toString(), QStringLiteral("#bb0000"));    // press tries hover first
-        QCOMPARE(out["tabFace@queue"].toString(), QStringLiteral("#ee0000"));      // the nearer node in one scope
-        QCOMPARE(out["card@queue"].toString(), QStringLiteral("#dd0000"));         // the group reaches the rest
-        // innermost first
+        QCOMPARE(out["tabFaceHover@row"].toString(), QStringLiteral("#bb0000"));
+        QCOMPARE(out["buttonPress@row"].toString(), QStringLiteral("#bb0000"));
+        QCOMPARE(out["tabFace@queue"].toString(), QStringLiteral("#ee0000"));
+        QCOMPARE(out["card@queue"].toString(), QStringLiteral("#dd0000"));
         QCOMPARE(ThemeFormat::resolveScoped(raw, "tabFace", {"row", "queue"}, {}).key, QStringLiteral("button@row"));
         QCOMPARE(ThemeFormat::resolveScoped(raw, "tabFace", {"queue", "row"}, {}).key, QStringLiteral("button@queue"));
         QCOMPARE(ThemeFormat::resolveScoped(raw, "card", {"row", "queue"}, {}).key, QStringLiteral("Surface@queue"));
         QCOMPARE(ThemeFormat::resolveScoped(raw, "tabFace", {"page"}, {}).key, QStringLiteral("tabFace"));
     }
 
-    // a card under the pointer is the card until a theme gives it a face, in a scope and for its edge
     void aStateFollowsItsPart() {
-        QCOMPARE(ThemeFormat::legacyParent("cardHover"), QStringLiteral("hover"));   // format 13 and older
+        QCOMPARE(ThemeFormat::legacyParent("cardHover"), QStringLiteral("hover"));
         QCOMPARE(ThemeFormat::roleParent("cardHover"), QStringLiteral("card"));
         QCOMPARE(ThemeFormat::nodeOf("cardHover"), QStringLiteral("Surface.Card:hover"));
         const QJsonObject raw{{"hover", "#202020"}, {"card", "#101010"}, {"card@queue", "#aa0000"}, {"card::edge", "#00aa00"}};
@@ -691,12 +630,14 @@ private slots:
         const QJsonObject out = ThemeFormat::resolveTree(raw, {});
         QCOMPARE(out["cardHover@queue"].toString(), QStringLiteral("#aa0000"));
         QCOMPARE(out["cardHover::edge"].toString(), QStringLiteral("#00aa00"));
-        QVERIFY(!out.contains("cardHover"));   // unset: QML follows the chain to card
+        QVERIFY(!out.contains("cardHover"));
         QCOMPARE(ThemeFormat::kindChain("tabFacePress"),
                  (QStringList{"tabFacePress", "tabFaceHover", "tabFace", "buttonPress", "buttonHover", "button", "Surface.Control", "Surface"}));
         QCOMPARE(ThemeFormat::kindChain("checkBoxOnHover"),
                  (QStringList{"checkBoxOnHover", "checkBoxOn", "checkBoxHover", "checkBox", "input", "buttonHover", "button",
                               "Surface.Control", "Surface"}));
+        QCOMPARE(ThemeFormat::kindChain("menuSkeleton"),
+                 (QStringList{"menuSkeleton", "skeleton", "button", "Surface.Control", "Surface"}));
         QCOMPARE(ThemeFormat::kindChain("titleGlyphHover"), (QStringList{"titleGlyphHover", "titleGlyph", "textDim", "Ink"}));
         QCOMPARE(ThemeFormat::kindChain("highlight"), (QStringList{"highlight", "accent", "Accent"}));
         QCOMPARE(ThemeFormat::kindChain("segmentActive"), (QStringList{"segmentActive", "accent", "Accent"}));
@@ -709,17 +650,14 @@ private slots:
             QCOMPARE(r["settingsRow::edge"].toString(), QStringLiteral("#303840"));
         }
         QCOMPARE(ThemeFormat::kindChain("lyricRest"), (QStringList{"lyricRest", "textDim", "Ink"}));
-        // a text field's lines and selection: the focus line is the accent until set, the rest none
         QCOMPARE(ThemeFormat::kindChain("inputLine"), (QStringList{"inputLine", "Line"}));
         QCOMPARE(ThemeFormat::kindChain("inputFocusLine"), (QStringList{"inputFocusLine", "accent", "Accent"}));
         QCOMPARE(ThemeFormat::kindChain("selection"), (QStringList{"selection", "Accent"}));
         QCOMPARE(ThemeFormat::kindChain("textOnSelection"), (QStringList{"textOnSelection", "Ink"}));
-        // the focus line is newer than format 13: a theme that does not name it keeps its tile key
         QVERIFY(ThemeFormat::isNewerRole("inputFocusLine"));
         QCOMPARE(ThemeFormat::unsetNewerKeys({"accent", "inputFocusLine", "inputFocusLine@channel"}, QJsonObject{{"accent", "#cc3333"}}),
                  (QStringList{"inputFocusLine", "inputFocusLine@channel"}));
         QVERIFY(ThemeFormat::unsetNewerKeys({"inputFocusLine"}, QJsonObject{{"inputFocusLine@title", "#ffffff"}}).isEmpty());
-        // the focus ring: a Line of its own; unset it resolves to nothing
         QCOMPARE(ThemeFormat::kindChain("focusRing"), (QStringList{"focusRing", "Line"}));
         {
             const QJsonObject none = ThemeFormat::resolveTree(QJsonObject{{"border", "#101010"}}, {});
@@ -730,7 +668,6 @@ private slots:
         }
     }
 
-    // a primary button follows the accent in a scope, as unscoped
     void primaryFollowsTheAccentInAScope() {
         const QJsonObject raw{{"accent", "#cc3333"}, {"accent@subs.find", "#202020"},
                               {"textOnAccent@subs.find", "#eeeeee"}};
@@ -740,7 +677,6 @@ private slots:
         QCOMPARE(ThemeFormat::nodeOf("primaryFacePress"), QStringLiteral("Accent.Colour.Primary:press"));
         QCOMPARE(ThemeFormat::kindChain("primaryFacePress"),
                  (QStringList{"primaryFacePress", "primaryFaceHover", "primaryFace", "accentPress", "accentHover", "accent", "Accent"}));
-        // the group reaches every accent in a scope
         const QJsonObject grp{{"accent", "#cc3333"}, {"sliderFill", "#445566"}, {"Accent@eq", "#00aa00"}};
         QCOMPARE(ThemeFormat::resolveTree(grp, {})["sliderFill@eq"].toString(), QStringLiteral("#00aa00"));
     }
@@ -754,7 +690,7 @@ private slots:
         QCOMPARE(int(std::lround(d.g * 255)), int(std::lround(d.b * 255)));
         QCOMPARE(out["border"].toString(), QStringLiteral("#3a4260"));
         QVERIFY(!out.contains("border@card"));
-        QVERIFY(out.contains("windowBorder@dialog"));   // the whole Line class
+        QVERIFY(out.contains("windowBorder@dialog"));
     }
 
     void scopeTintStaysInItsScope() {
@@ -768,8 +704,8 @@ private slots:
         QCOMPARE(out["player"].toString(), QStringLiteral("#202a40"));
         QVERIFY(out.contains("player@player"));
         QVERIFY(out["player@player"].toString() != QStringLiteral("#202a40"));
-        QVERIFY(out.contains("card@player"));             // a card inside the player takes it too
-        QVERIFY(!out.contains("text@player"));            // follows no tint
+        QVERIFY(out.contains("card@player"));
+        QVERIFY(!out.contains("text@player"));
         QVERIFY(!out.contains("card@card"));
     }
 
@@ -783,7 +719,6 @@ private slots:
         QVERIFY(out["@parts"].toBool());
     }
 
-    // ::shadow: parsed and clamped, through the kind tree, states and scopes
     static QJsonObject shadow(double dx, double dy, double blur, double spread, const QString& colour) {
         return QJsonObject{{"layers", QJsonArray{QJsonObject{{"dx", dx}, {"dy", dy}, {"blur", blur},
                                                               {"spread", spread}, {"colour", colour}}}}};
@@ -799,13 +734,11 @@ private slots:
         QCOMPARE(ls[0].toObject()["dy"].toDouble(), 2.0);
         QCOMPARE(ls[0].toObject()["blur"].toDouble(), 4.0);
         QCOMPARE(ls[0].toObject()["colour"].toString(), QStringLiteral("#24000000"));
-        // a state falls back to rest
         QCOMPARE(out["cardHover::shadow"], out["card::shadow"]);
         QCOMPARE(out["cardSelected::shadow"], out["card::shadow"]);
         QVERIFY(!out.contains("button::shadow"));
         QVERIFY(out["@shadows"].toBool());
         QVERIFY(out["@parts"].toBool());
-        // none set: no marker
         QVERIFY(!ThemeFormat::resolveTree({{"card", "#101010"}, {"card::edge", "#202020"}}, {}).contains("@shadows"));
     }
     void shadowsClamp() {
@@ -826,7 +759,6 @@ private slots:
         QCOMPARE(d["dx"].toDouble(), 0.0);
         QCOMPARE(d["blur"].toDouble(), 0.0);
         QCOMPARE(d["colour"].toString(), QStringLiteral("#00000000"));
-        // no layers: no shadow
         QCOMPARE(layerCount(out, "dialog::shadow"), 0);
     }
     void shadowNullEndsInheritance() {
@@ -836,7 +768,6 @@ private slots:
         QCOMPARE(layerCount(out, "cardSelected::shadow"), 1);
         QVERIFY(out.contains("cardHover::shadow"));
         QCOMPARE(layerCount(out, "cardHover::shadow"), 0);
-        // a scope's null ends it there only
         const QJsonObject sc = ThemeFormat::resolveTree({{"Surface::shadow", shadow(0, 1, 2, 0, "#30000000")},
                                                          {"card::shadow@home", QJsonValue(QJsonValue::Null)}}, {});
         QCOMPARE(layerCount(sc, "card::shadow"), 1);
@@ -861,7 +792,6 @@ private slots:
         QCOMPARE(out["card::shadow"].toObject()["layers"].toArray()[0].toObject()["colour"].toString(), want);
         QVERIFY(want != QStringLiteral("#40000000"));
     }
-    // an edge's width: whole pixels 1 … 8, through states and scopes; none written stays none
     void edgeWidthIsClamped() {
         const auto e = [](const QJsonValue& w) {
             QJsonObject o{{"colour", "#000000"}};
@@ -885,7 +815,6 @@ private slots:
         QCOMPARE(out["card::edge"].toObject()["colour"].toString(), QStringLiteral("#000000"));
     }
 
-    // a toggle's and a slider's ::edge is the part's own: button's or Knob's never reaches it
     void controlEdgesAreTheirOwn() {
         const QJsonObject raw{{"button::edge", "#111111"}, {"Knob::edge", "#222222"}, {"button::edge@settings", "#333333"}};
         QJsonObject out = ThemeFormat::resolveTree(raw, {});
@@ -900,21 +829,18 @@ private slots:
         out = ThemeFormat::resolveTree(own, {});
         QCOMPARE(out["toggleOff::edge"].toString(), QStringLiteral("#444444"));
         QVERIFY(!out.contains("toggleOn::edge"));
-        QCOMPARE(out["volumeTrack::edge"].toString(), QStringLiteral("#555555"));   // the volume rail is a slider's
-        // the volume's own edge wins over the slider's
+        QCOMPARE(out["volumeTrack::edge"].toString(), QStringLiteral("#555555"));
         const QJsonObject vol{{"sliderTrack::edge", "#555555"}, {"volumeTrack::edge", "#777777"}, {"sliderKnob::edge", "#888888"}};
         const QJsonObject vout = ThemeFormat::resolveTree(vol, {});
         QCOMPARE(vout["volumeTrack::edge"].toString(), QStringLiteral("#777777"));
         QCOMPARE(vout["sliderTrack::edge"].toString(), QStringLiteral("#555555"));
         QCOMPARE(vout["volumeKnob::edge"].toString(), QStringLiteral("#888888"));
         QCOMPARE(out["sliderKnob::edge@settings"].toString(), QStringLiteral("#666666"));
-        // a format 13 file with button's edge pins none onto them
         const QJsonObject theme{{"version", 13}, {"palette", QJsonObject{{"button", "#101010"}, {"button::edge", "#111111"}}}};
         QStringList pinned;
         ThemeFormat::pinRoleTree(theme, &pinned);
         for (const QString& k : pinned) QVERIFY2(!k.startsWith("toggleO") && !k.startsWith("slider"), qPrintable(k));
     }
-    // the header rule draws only where the palette names it: the Line group and border do not fill it in
     void theHeaderRuleIsOwnOnly() {
         const QJsonObject raw{{"Line", "#111111"}, {"Line@header", "#222222"}, {"border@page", "#333333"}};
         const QJsonObject out = ThemeFormat::resolveTree(raw, {});
@@ -944,7 +870,6 @@ private slots:
         QCOMPARE(ThemeFormat::drawnEntry(pal, "toggleKnobOff").toString(), QStringLiteral("#eeeeee"));
         QCOMPARE(ThemeFormat::drawnEntry(pal, "scrim").toString(), QStringLiteral("#80000000"));
     }
-    // One table: ThemeRoles.inc is roles.js, and Theme.qml keeps no list of its own.
     void theTableIsOne() {
         QFile f(QStringLiteral(MELO_SOURCE_DIR "/src/qml/style/roles.js"));
         QVERIFY(f.open(QIODevice::ReadOnly));
@@ -969,7 +894,6 @@ private slots:
         for (const char* gone : {"roleParents: ({", "entryParents: ({", "inkParents", "surfaceRoles: [", "inkRoles: [", "roleFallback: ({", "inkFallback"})
             QVERIFY2(!theme.contains(QLatin1String(gone)), gone);
     }
-    // every role under one of five groups, a node's name its parent's and its own word, no cycle
     void theTreeIsATree() {
         const QJsonObject parents = ThemeFormat::nodeParents();
         const QStringList roots{"Surface", "Ink", "Line", "Knob", "Accent"};
@@ -990,13 +914,10 @@ private slots:
                      qPrintable(node + " under " + up));
             QCOMPARE(ThemeFormat::canonicalKey(node), id);
         }
-        // a name of formats 11 to 13 still reads as its role
         QCOMPARE(ThemeFormat::canonicalKey("Surface.Control.TitleButton"), QStringLiteral("titleButton"));
         QCOMPARE(ThemeFormat::canonicalKey("Ink.OnHover"), QStringLiteral("textOnHover"));
-        QCOMPARE(ThemeFormat::canonicalKey("Accent"), QStringLiteral("Accent"));   // the group
+        QCOMPARE(ThemeFormat::canonicalKey("Accent"), QStringLiteral("Accent"));
     }
-    // A format 13 file drawn by its chain and the same file pinned and drawn by the tree: the same,
-    // unscoped and in every scope it writes; and a pinned file needs no pin.
     void aPinnedFileDrawsAsItDid() {
         const QJsonObject theme{{"version", 13},
             {"palette", QJsonObject{{"button", "#111111"}, {"hover", "#222222"}, {"selected", "#333333"}, {"card", "#444444"},
@@ -1014,9 +935,9 @@ private slots:
                               "textDimOnSelected", "primaryFaceHover", "tabFace@row"})
             QVERIFY2(pinned.contains(QLatin1String(k)), k);
         QCOMPARE(is["buttonHover"].toString(), QStringLiteral("#222222"));
-        QCOMPARE(is["textDimOnSelected"].toString(), QStringLiteral("#ffcc00"));   // the second parent it had
-        QCOMPARE(is["tabFace@row"].toString(), QStringLiteral("#191919"));         // the scope did not reach it
-        QCOMPARE(is["tabFaceHover@row"].toString(), QStringLiteral("#0000aa"));    // and its hover was the scope's
+        QCOMPARE(is["textDimOnSelected"].toString(), QStringLiteral("#ffcc00"));
+        QCOMPARE(is["tabFace@row"].toString(), QStringLiteral("#191919"));
+        QCOMPARE(is["tabFaceHover@row"].toString(), QStringLiteral("#0000aa"));
         const QJsonObject wop = theme["settings"].toObject()["opacity"].toObject();
         const QJsonObject nop = now["settings"].toObject()["opacity"].toObject();
         for (const QString& r : ThemeFormat::legacyRoles()) {
@@ -1028,13 +949,11 @@ private slots:
         QJsonObject stamped = now;
         ThemeFormat::pinRoleTree(stamped, &again);
         QVERIFY2(again.isEmpty(), qPrintable(again.join(' ')));
-        // without reach, a scope's key is left to reach what it now reaches
         QStringList some;
         ThemeFormat::pinRoleTree(theme, &some, false);
         QVERIFY(!some.contains("tabFace@row"));
         QVERIFY(some.contains("buttonHover"));
     }
-    // each built-in is pinned: read by the chain of format 13 it draws the same
     void theBuiltInsNeedNoPin() {
         for (const char* id : {"modern", "gel", "hifi"}) {
             QFile f(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes/%1/theme.json").arg(QLatin1String(id)));
@@ -1046,23 +965,16 @@ private slots:
             QVERIFY2(pinned.isEmpty(), qPrintable(QLatin1String(id) + QLatin1Char(' ') + pinned.join(' ')));
         }
     }
-    // opacity: a set role is solid unless the map names it; opacityInherit gives it the nearest named above it
     void opacityFollowsTheTreeWhereAThemeAsks() {
         const QJsonObject pal{{"button", "#111111"}, {"tabFace", "#222222"}, {"hover", "#333333"}};
         const QJsonObject op{{"button", 0.5}};
         QCOMPARE(ThemeFormat::roleOpacity(pal, op, "tabFace", false), 1.0);
         QCOMPARE(ThemeFormat::roleOpacity(pal, op, "tabFace", true), 0.5);
-        QCOMPARE(ThemeFormat::roleOpacity(pal, op, "tabFaceHover", false), 1.0);   // unset: up to the role it draws
+        QCOMPARE(ThemeFormat::roleOpacity(pal, op, "tabFaceHover", false), 1.0);
         QCOMPARE(ThemeFormat::roleOpacity(pal, op, "buttonHover", false), 0.5);
         QCOMPARE(ThemeFormat::roleOpacity(pal, op, "hover", true), 1.0);
     }
 
-    // A store over one theme: a tint made from a colour, places assigned
-    // (nothing moves), the tint moved (its places move, nothing else), undo,
-    // Save to v11 and back, delete (places keep their colour).
-    // Take parts…: another theme's colours and font shown on the worn one,
-    // put back on Cancel, kept as one undo step on Apply; its tints come with
-    // its colours, renamed where the worn theme has the id
     void takePartsFromAnotherTheme() {
         QTemporaryDir dir;
         QDir().mkpath(dir.path() + "/themes");
@@ -1092,7 +1004,7 @@ private slots:
         store.previewTakeParts("other", {"palette", "type"});
         QCOMPARE(store.palette()["window"].toString(), QStringLiteral("#eeeeee"));
         QCOMPARE(store.settings()["font"].toString(), QStringLiteral("Noto Sans"));
-        QVERIFY(!store.canUndo());                                 // a look, not an edit
+        QVERIFY(!store.canUndo());
         store.endTakeParts(false, "other", {"palette", "type"});
         QCOMPARE(store.palette(), before);
         QCOMPARE(store.settings()["font"], beforeSettings["font"]);
@@ -1103,10 +1015,10 @@ private slots:
         QCOMPARE(store.activeId(), QStringLiteral("worn"));
         QCOMPARE(store.palette()["window"].toString(), QStringLiteral("#eeeeee"));
         QCOMPARE(store.palette()["accent"].toString().toLower(), QStringLiteral("#b08d57"));
-        QVERIFY(store.palette().contains("text@card"));            // its scoped values come too
+        QVERIFY(store.palette().contains("text@card"));
         QVERIFY(!store.palette().contains("deckTop") || store.palette()["deckTop"] != before["deckTop"]);
         QCOMPARE(store.settings()["font"].toString(), QStringLiteral("Noto Sans"));
-        QCOMPARE(store.tints().size(), 2);                         // both tints, the taken one renamed
+        QCOMPARE(store.tints().size(), 2);
         QStringList ids;
         for (const QVariant& t : store.tints()) ids << t.toMap()["id"].toString();
         QVERIFY(ids.contains("t1") && ids.size() == 2 && ids[0] != ids[1]);
@@ -1135,26 +1047,25 @@ private slots:
         SettingsStore settings(&sidecar);
         ThemeStore store(&settings);
         store.setActive("mine");
-        QCOMPARE(store.tints().size(), 0);                 // a theme starts with the tints its author made
+        QCOMPARE(store.tints().size(), 0);
         const QVariantMap before = store.palette();
         const QString a = store.addTint("#c9a227");
         QCOMPARE(store.tints()[0].toMap()["name"].toString(), QStringLiteral("A"));
         QCOMPARE(store.palette(), before);
-        // four places, one of them a stop inside a fill
         store.assignNodeTint("accent", "", "", a);
         store.assignNodeTint("scrubber", "", "", a);
         store.assignNodeTint("border", "", "", a);
         store.assignNodeTint("player", "", "", a, 2);
-        QCOMPARE(store.palette(), before);                 // assigning moves nothing
+        QCOMPARE(store.palette(), before);
         QCOMPARE(store.tints()[0].toMap()["places"].toInt(), 4);
         store.setTint(a, "#3c7ab0");
         QVERIFY(store.palette()["accent"] != before["accent"]);
         QVERIFY(store.palette()["scrubber"] != before["scrubber"]);
-        QVERIFY(store.palette()["accent"] != store.palette()["scrubber"]);   // still distinct
+        QVERIFY(store.palette()["accent"] != store.palette()["scrubber"]);
         QCOMPARE(store.palette()["card"], before["card"]);
         QCOMPARE(store.palette()["text"], before["text"]);
         const QVariantList layers = store.palette()["player"].toMap()["layers"].toList();
-        QCOMPARE(layers[0].toString(), QStringLiteral("#20304a"));                      // the stack's other slots stay
+        QCOMPARE(layers[0].toString(), QStringLiteral("#20304a"));
         QVERIFY(layers[1].toMap()["params"].toMap()["colours"].toList()[0].toString() != QStringLiteral("#c9a227"));
         QCOMPARE(layers[1].toMap()["params"].toMap()["colours"].toList()[1].toString(), QStringLiteral("#806010"));
         const QVariantMap moved = store.palette();
@@ -1162,7 +1073,6 @@ private slots:
         QCOMPARE(store.palette(), before);
         store.redo();
         QCOMPARE(store.palette(), moved);
-        // a place's own offset
         store.setNodeOffsets("accent", "", "", 0, QVariantMap{{"l", -0.1}});
         QVERIFY(store.palette()["accent"] != moved["accent"]);
         store.undo();
@@ -1178,9 +1088,8 @@ private slots:
         QCOMPARE(store.tints()[0].toMap()["name"].toString(), QStringLiteral("Brass"));
         store.deleteTint(a);
         QCOMPARE(store.tints().size(), 0);
-        QCOMPARE(store.palette(), moved);                  // its places keep what they draw
+        QCOMPARE(store.palette(), moved);
         store.discard();
-        // a scoped node: the player's face set, and nothing else moves
         store.setNodeColour("Surface", "player", "", "#402030");
         QVERIFY(store.palette().contains("player@player"));
         QVERIFY(store.palette().contains("button@player"));
@@ -1188,7 +1097,6 @@ private slots:
         QCOMPARE(store.nodeValue("Surface", "player", "")["from"].toString(), QStringLiteral("Surface@player"));
         store.resetNode("Surface", "player", "");
         QVERIFY(!store.palette().contains("player@player"));
-        // Titles in Cards writes Ink.Text@card; Reset returns to Ink.Text
         const QStringList chain{"card", "page", "window"};
         store.setNodeColour("Ink.Text", "card", "", "#ff3d7f", chain);
         QCOMPARE(store.nodeValue("Ink.Text", "card", "", chain)["from"].toString(), QStringLiteral("text@card"));
@@ -1196,7 +1104,6 @@ private slots:
         store.resetNode("Ink.Text", "card", "");
         QCOMPARE(store.nodeValue("Ink.Text", "card", "", chain)["from"].toString(), QStringLiteral("text"));
         QVERIFY(!store.dirty());
-        // one instance: only the minimise button's face; its neighbours keep theirs
         const QStringList minChain{"title.minimize", "title", "window"};
         store.setNodeColour("Surface.Control.TitleButton", "title.minimize", "", "#c02040", minChain);
         QCOMPARE(store.palette()["titleButton@title.minimize"].toString(), QStringLiteral("#c02040"));
@@ -1206,7 +1113,6 @@ private slots:
                  QStringLiteral("titleButton@title.minimize"));
         store.resetNode("Surface.Control.TitleButton", "title.minimize", "");
         QVERIFY(!store.dirty());
-        // the title bar's buttons and its close, written together; one undo takes both back
         const int steps = store.editCount();
         store.setNodeColour("Surface.Control.TitleButton+Surface.Control.Close", "", "", "#20c040");
         QCOMPARE(store.palette()["titleButton"].toString(), QStringLiteral("#20c040"));
@@ -1217,8 +1123,6 @@ private slots:
         QCOMPARE(store.palette()["titleButton"], moved["titleButton"]);
     }
 
-    // A colour set at a reach shows on the thing picked: once title.account has its own
-    // title-bar ink, default writes leave it and cover writes change it in one undo step
     void aReachCoversThePickedThingsScopes() {
         if (!shippedTheme("brutalissimo")) QSKIP("not in this tree");
         QTemporaryDir dir;
@@ -1230,16 +1134,13 @@ private slots:
         store.setActive("brutalissimo");
         const QStringList chain{"title.account", "title", "window"};
         const QString kind = "Ink.Dim.OnTitle";
-        // the shipped account name follows the title bar's text: nothing to ask about, an everywhere write reaches it
         QVERIFY(store.ownInside(kind, "", "", chain).isEmpty());
         store.setNodeColour(kind, "", "", "#123456", chain, 0, false);
         QCOMPARE(store.nodeValue(kind, "title.account", "", chain)["colour"].toString(), QStringLiteral("#123456"));
         store.undo();
-        // given a colour of its own, the account is asked about
         store.setNodeColour(kind, "title.account", "", "#00ff00", chain);
         const QString was = QStringLiteral("#00ff00");
         QCOMPARE(store.nodeValue(kind, "title.account", "", chain)["colour"].toString(), was);
-        // ownInside lists title.account for everywhere and for title, nothing for title.account
         const QVariantList ownEverywhere = store.ownInside(kind, "", "", chain);
         QCOMPARE(ownEverywhere.size(), 1);
         QCOMPARE(ownEverywhere[0].toMap()["scope"].toString(), QStringLiteral("title.account"));
@@ -1248,22 +1149,18 @@ private slots:
         QCOMPARE(ownTitle[0].toMap()["scope"].toString(), QStringLiteral("title.account"));
         const QVariantList ownAccount = store.ownInside(kind, "title.account", "", chain);
         QCOMPARE(ownAccount.size(), 0);
-        // default write leaves the account's own colour
         store.setNodeColour(kind, "", "", "#ffffff", chain, 0, false);
         QCOMPARE(store.nodeValue(kind, "title.account", "", chain)["colour"].toString(), was);
         QCOMPARE(store.nodeValue(kind, "", "", chain)["colour"].toString(), QStringLiteral("#ffffff"));
         store.undo();
-        // cover write changes it, one undo step
         store.setNodeColour(kind, "", "", "#ffffff", chain, 0, true);
         QCOMPARE(store.nodeValue(kind, "title.account", "", chain)["colour"].toString(), QStringLiteral("#ffffff"));
         QCOMPARE(store.nodeValue(kind, "", "", chain)["colour"].toString(), QStringLiteral("#ffffff"));
         store.undo();
         QCOMPARE(store.nodeValue(kind, "title.account", "", chain)["colour"].toString(), was);
-        // in the title bar: cover changes the account inside it
         store.setNodeColour(kind, "title", "", "#ff0000", chain, 0, true);
         QCOMPARE(store.nodeValue(kind, "title.account", "", chain)["colour"].toString(), QStringLiteral("#ff0000"));
         store.undo();
-        // the account alone: nothing outside it moves
         const QString title = store.nodeValue(kind, "", "", chain)["colour"].toString();
         store.setNodeColour(kind, "title.account", "", "#0000ff", chain);
         QCOMPARE(store.nodeValue(kind, "", "", chain)["colour"].toString(), title);
@@ -1272,9 +1169,6 @@ private slots:
         QVERIFY(!store.dirty());
     }
 
-    // A lever step on a tint's layers (numbers in their params alone) publishes no palette: the
-    // store says tintLevers and the fills take the numbers. Anything else, and the next resolve,
-    // goes through the palette and ends the step first.
     void aLeverStepOnATintsLayersPublishesNoPalette() {
         QTemporaryDir dir;
         QDir().mkpath(dir.path() + "/themes");
@@ -1298,14 +1192,12 @@ private slots:
                                 QVariantMap{{"source", "dither"}, {"params", QVariantMap{{"size", 1}, {"pal", QVariantList{"#262323"}}}}}};
         };
         store.setTintLayers(p, layers(0, "place"));
-        // each expanded layer says which of the tint's it is
         const QVariantList cl = store.palette()["card"].toMap()["layers"].toList();
         QCOMPARE(cl.size(), 2);
         QCOMPARE(cl[0].toMap()["@at"].toInt(), 0);
         QCOMPARE(cl[1].toMap()["@at"].toInt(), 1);
         QSignalSpy levers(&store, &ThemeStore::tintLevers), moved(&store, &ThemeStore::paletteChanged);
         const QVariantMap before = store.palette();
-        // a lever: the angle, and an option that was at its default
         QVariantList step = layers(40, "place");
         QVariantMap d = step[1].toMap(), dp = d["params"].toMap();
         dp["strength"] = 1.5; d["params"] = dp; step[1] = d;
@@ -1315,17 +1207,14 @@ private slots:
         QCOMPARE(levers[0][1].toList()[0].toMap()["params"].toMap()["angle"].toDouble(), 40.0);
         QCOMPARE(moved.size(), 0);
         QCOMPARE(store.palette(), before);
-        // the tint's window previews through previewTintEdit: the same step
         store.previewTintEdit(p, QVariantMap{{"layers", layers(80, "place")}});
         QCOMPARE(levers.size(), 2);
         QCOMPARE(moved.size(), 0);
-        // a colour is no lever: the step ends, then the palette moves
         store.previewTintLayers(p, layers(80, "#ff0000"));
         QCOMPARE(levers.size(), 3);
         QVERIFY(levers[2][0].toString().isEmpty());
         QCOMPARE(moved.size(), 1);
         QCOMPARE(store.palette()["card"].toMap()["layers"].toList()[0].toMap()["params"].toMap()["angle"].toDouble(), 80.0);
-        // nor is another kind, a layer more, or another key of the tint with it
         store.previewTintLayers(p, layers(80, "#ff0000", "comic"));
         QCOMPARE(moved.size(), 2);
         store.previewTintLayers(p, QVariantList{layers(80, "#ff0000", "comic")[0]});
@@ -1333,7 +1222,6 @@ private slots:
         store.previewTintEdit(p, QVariantMap{{"layers", QVariantList{layers(10, "#ff0000", "comic")[0]}}, {"position", "over"}});
         QCOMPARE(moved.size(), 4);
         QCOMPARE(levers.size(), 3);
-        // a step, then the commit: the palette holds the numbers
         store.previewTintEdit(p, QVariantMap{{"layers", QVariantList{layers(25, "#ff0000", "comic")[0]}}, {"position", "over"}});
         QCOMPARE(levers.size(), 4);
         store.setTintEdit(p, QVariantMap{{"layers", QVariantList{layers(25, "#ff0000", "comic")[0]}}, {"position", "over"}});
@@ -1342,8 +1230,6 @@ private slots:
         QCOMPARE(after.last().toMap()["params"].toMap()["angle"].toDouble(), 25.0);
     }
 
-    // a tint's layers, Apply and Position from the store: each writes its key, the
-    // default removes it, one undo step each; a place opts out on its ref
     void tintLayersFromTheStore() {
         QTemporaryDir dir;
         QDir().mkpath(dir.path() + "/themes");
@@ -1371,7 +1257,7 @@ private slots:
         QCOMPARE(cl.size(), 1);
         QCOMPARE(cl[0].toMap()["source"].toString(), QStringLiteral("comic"));
         QCOMPARE(cl[0].toMap()["colour"].toString(), QStringLiteral("#e6e6e6"));
-        QCOMPARE(store.palette()["text"].toMap()["layers"].toList().size(), 1);   // words take it too
+        QCOMPARE(store.palette()["text"].toMap()["layers"].toList().size(), 1);
         store.undo();
         QVERIFY(!tint().contains("layers"));
         QCOMPARE(store.palette()["card"], before["card"]);
@@ -1384,7 +1270,6 @@ private slots:
         QCOMPARE(store.palette()["card"].toMap()["layers"].toList().size(), 2);
         store.setTintPosition(p, "replace");
         QVERIFY(!tint().contains("position"));
-        // a place's opt-out, and Always over it
         store.setNodeTintLayers("card", "", "", 0, false);
         QVERIFY(!store.palette()["card"].toMap().contains("layers"));
         QCOMPARE(store.nodeValue("card", "", "").value("entry").toMap()["tint"].toMap()["layers"].toBool(), false);
@@ -1392,14 +1277,11 @@ private slots:
         QCOMPARE(store.palette()["card"].toMap()["layers"].toList().size(), 1);
         store.setNodeTintLayers("card", "", "", 0, true);
         QVERIFY(!store.nodeValue("card", "", "").value("entry").toMap()["tint"].toMap().contains("layers"));
-        // a preview draws, writes nothing
         store.previewTintLayers(p, QVariantList{QVariantMap{{"source", "opal"}}});
         QCOMPARE(store.palette()["card"].toMap()["layers"].toList()[0].toMap()["source"].toString(), QStringLiteral("opal"));
         QCOMPARE(tint()["layers"].toList()[0].toMap()["source"].toString(), QStringLiteral("comic"));
     }
 
-    // the tint's picker: a preview of colour, layers and apply writes nothing; OK writes all
-    // three as one step, and one undo takes all three back
     void tintEditIsOneStep() {
         QTemporaryDir dir;
         QDir().mkpath(dir.path() + "/themes");
@@ -1433,8 +1315,6 @@ private slots:
         QVERIFY(!store.palette()["card"].toMap().contains("layers"));
     }
 
-    // A picker's preview of a value draws exactly what OK on it draws: node,
-    // tint, tint edit, tint layers and All colours, on the built-ins that edit most
     void previewDrawsWhatCommitDraws_data() {
         QTest::addColumn<QString>("theme");
         for (const char* t : {"modern", "swiss", "raw"}) QTest::newRow(t) << QString::fromLatin1(t);
@@ -1471,7 +1351,6 @@ private slots:
         const auto json = [](const QVariant& v) {
             return QString::fromUtf8(QJsonDocument(QJsonArray{QJsonValue::fromVariant(v)}).toJson(QJsonDocument::Compact));
         };
-        // one picker tick, two values alternating
         if (qEnvironmentVariableIsSet("MELO_PREVIEW_BENCH")) {
             const QList<std::function<void(int)>> ticks{
                 [&](int i) { store.previewNode("cardHover", "menu", "", -1, i % 2 ? stack : QVariantMap{{"colour", "#123456"}}); },
@@ -1489,7 +1368,7 @@ private slots:
                 for (int i = 0; i < n; ++i) ticks[k](i);
                 qInfo("preview tick %s %s: %.2f ms", qPrintable(theme), names[k], t.nsecsElapsed() / 1e6 / n);
             }
-            store.previewNode("cardHover", "menu", "", -1, QVariant());   // the picker's cancel
+            store.previewNode("cardHover", "menu", "", -1, QVariant());
         }
         for (const Pair& pr : pairs) {
             const QVariantMap before = store.palette();
@@ -1507,7 +1386,6 @@ private slots:
             QCOMPARE(store.palette(), before);
         }
     }
-    // Undo puts the stored settings back exactly: a key that was absent stays absent
     void undoRestoresTheStoredKeys() {
         QTemporaryDir dir;
         qputenv("MELO_CONFIG_DIR", dir.path().toLocal8Bit());
@@ -1525,7 +1403,6 @@ private slots:
         QVERIFY(!settings.uiHas("layoutOverrides"));
     }
 
-    // a Natural prism: stored as such through OK, drawn in prism's own colours at the place
     void naturalTintLayerRoundTrips() {
         QTemporaryDir dir;
         QDir().mkpath(dir.path() + "/themes");
@@ -1555,8 +1432,6 @@ private slots:
         QVERIFY(!drawn["params"].toMap().contains("colours"));
     }
 
-    // All colours: every slot moves, tinted or not; Reset is the theme exactly;
-    // assigning under it moves nothing; Save writes it as "shift" and it loads back
     void allColoursShift() {
         QTemporaryDir dir;
         QDir().mkpath(dir.path() + "/themes");
@@ -1583,30 +1458,26 @@ private slots:
         const QVariantMap tinted = store.palette();
         store.setAllShift(0, 1, 120);
         QVERIFY(!store.allShift().isEmpty());
-        QCOMPARE(store.tints().size(), 1);                        // All colours is no tint
+        QCOMPARE(store.tints().size(), 1);
         const QVariantMap turned = store.palette();
-        QVERIFY(turned["accent"] != tinted["accent"]);           // a tinted slot
-        QVERIFY(turned["card"] != before["card"]);               // a plain one
-        QCOMPARE(turned["text"], before["text"]);                 // a grey
+        QVERIFY(turned["accent"] != tinted["accent"]);
+        QVERIFY(turned["card"] != before["card"]);
+        QCOMPARE(turned["text"], before["text"]);
         const QVariantList layers = turned["player"].toMap()["layers"].toList();
         QVERIFY(layers[0].toString() != QStringLiteral("#20304a"));
         QVERIFY(layers[1].toMap()["params"].toMap()["colours"].toList()[1].toString() != QStringLiteral("#806010"));
-        // a slot assigned under the shift keeps what it draws
         store.assignNodeTint("border", "", "", a);
         QCOMPARE(store.palette()["border"], turned["border"]);
-        // a preview draws, writes nothing
         store.previewAllShift(0.1, 1, 0);
         QVERIFY(store.palette()["card"] != turned["card"]);
         store.setAllShift(0, 1, 120);
         QCOMPARE(store.palette()["card"], turned["card"]);
-        // Save writes "shift" beside the tints, and the theme loads with it
         QVERIFY(store.saveActive());
         const QJsonObject saved = read(dir.path() + "/themes/mine.json");
         QCOMPARE(saved["shift"].toObject()["h"].toDouble(), 120.0);
         QCOMPARE(saved["tints"].toArray().size(), 1);
         QVERIFY(!store.dirty());
         QCOMPARE(store.palette()["card"], turned["card"]);
-        // Reset: the colours exactly as they were
         store.setAllShift(0, 1, 0);
         QCOMPARE(store.palette()["card"], before["card"]);
         QCOMPARE(store.palette()["accent"], tinted["accent"]);
@@ -1616,8 +1487,6 @@ private slots:
         QCOMPARE(store.palette()["card"], turned["card"]);
     }
 
-    // every colour literal a resolved theme draws: palette slots and settings
-    // alike, the tint definitions (@ keys) and own-pixel layers left out
     static void literalsIn(const QJsonValue& v, QSet<QString>& out) {
         if (v.isString()) {
             const QString s = v.toString();
@@ -1637,8 +1506,6 @@ private slots:
         literalsIn(QJsonValue::fromVariant(store.drawnSetting("windowFrame")), out);
         return out;
     }
-    // All colours reaches every colour each theme melo ships draws, wherever
-    // it is kept (a frame band's own colour lives in the settings)
     void allShiftReachesEveryColour() {
         QTemporaryDir dir;
         QDir().mkpath(dir.path() + "/themes");
@@ -1667,7 +1534,7 @@ private slots:
             const QSet<QString> after = drawn(store);
             for (const QString& c : before) {
                 const QString to = ThemeFormat::toHex(ThemeFormat::shiftColour(ThemeFormat::parseHex(c), turn)).toLower();
-                if (to == c || moved.contains(c)) continue;   // a grey, or another colour's shift
+                if (to == c || moved.contains(c)) continue;
                 QVERIFY2(!after.contains(c), qPrintable(id + ": " + c + " escapes the shift"));
             }
             store.setAllShift(0, 1, 0);
@@ -1676,8 +1543,6 @@ private slots:
         QVERIFY(checked > 10);
     }
 
-    // "Library tab only" writes the Library tab's own key: saved under its scope,
-    // loaded back, and the Home tab keeps the theme's; an older file's element key loads as it was
     void oneTabAloneSavesAndLoads() {
         QTemporaryDir dir;
         QDir().mkpath(dir.path() + "/themes");
@@ -1727,15 +1592,47 @@ private slots:
         QCOMPARE(ThemeFormat::flattenScopes(pal, scopes), flat);
     }
 
-    // Every built-in colour x transparency preset, and a sample of user themes, draws
-    // its golden settings.
+    void aNewerRoleTheFileLeftTakesItsParentsOpacity() {
+        if (!haveUserThemes()) QSKIP("no user themes in this tree");
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QDir().mkpath(dir.path() + "/themes");
+        QVERIFY(QFile::copy(userThemes() + "/melo-frost.json", dir.path() + "/themes/melo-frost.json"));
+        qputenv("MELO_CONFIG_DIR", dir.path().toLocal8Bit());
+        SidecarService sidecar;
+        SettingsStore settings(&sidecar);
+        ThemeStore store(&settings);
+        store.setActive(QStringLiteral("melo-frost"));
+        QCOMPARE(store.activeId(), QStringLiteral("melo-frost"));
+        const QVariantMap op = store.settings().value("opacity").toMap();
+        QVERIFY(op.contains("skeleton"));
+        QCOMPARE(op.value("menuSkeleton").toDouble(), op.value("skeleton").toDouble());
+        QVERIFY(op.value("menuSkeleton").toDouble() < 1.0);
+    }
+
+    void aNewerRolesOwnOpacityDraws() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("MELO_CONFIG_DIR", dir.path().toLocal8Bit());
+        SidecarService sidecar;
+        SettingsStore settings(&sidecar);
+        ThemeStore store(&settings);
+        store.addBundledThemes(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes"));
+        store.setActive(QStringLiteral("raw"));
+        if (store.activeId() != QLatin1String("raw")) QSKIP("Raw is not in this tree");
+        QVERIFY(!store.palette().contains("menuSkeleton"));
+        QVariantMap op = store.settings().value("opacity").toMap();
+        op["menuSkeleton"] = 0.4;
+        store.setThemeSetting(QStringLiteral("opacity"), op);
+        QCOMPARE(store.settings().value("opacity").toMap().value("menuSkeleton").toDouble(), 0.4);
+    }
+
     void everyPresetDrawsItsSettings() {
         if (!QFile::exists(fixtures() + "/drawn-settings-golden.json") && !qEnvironmentVariableIsSet("MELO_GOLDEN_WRITE"))
             QSKIP("no drawn-settings golden in this tree");
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         QDir().mkpath(dir.path() + "/themes");
-        // the user themes worn here are the ones the golden's private half names
         QStringList users;
         for (const QString& k : read(privateGoldens() + "/drawn-settings-golden.json").keys())
             if (k.startsWith(QLatin1String("user/"))) users << k.mid(5);
@@ -1757,7 +1654,6 @@ private slots:
             if (glass.isEmpty()) glass << QString();
             for (const QVariant& v : store.colourPresets()) {
                 const QVariantMap c = v.toMap();
-                // a desktop preset is drawn in Dark, as the Dark row picks it
                 const QString mode = c.value("mode").toString() == QLatin1String("light") ? "light" : "dark";
                 for (const QString& g : glass) {
                     store.setColourMode(mode);
@@ -1783,7 +1679,6 @@ private slots:
             QSKIP("golden written");
         }
         QJsonObject golden = readGolden(QStringLiteral("drawn-settings-golden.json"));
-        // a built-in not in this tree draws nothing to compare
         for (const QString& k : golden.keys())
             if (!k.startsWith(QLatin1String("user/")) && !shippedTheme(k.section(QLatin1Char('/'), 0, 0))) golden.remove(k);
         if (!haveUserThemes())

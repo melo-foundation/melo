@@ -40,7 +40,6 @@ void ZsyncJob::fail(Failure why, const QString& detail) {
     emit failed(why, detail);
 }
 
-// no exception leaves a slot: a failed allocation fails the job
 void ZsyncJob::start() {
     try {
         begin();
@@ -60,7 +59,6 @@ void ZsyncJob::begin() {
     for (char h : have_) got += h;
     emit scanned(got, c_.blockCount());
 
-    // the missing blocks, merged across small gaps and split to a bounded size
     const qint64 maxBlocks = qMax<qint64>(1, kMaxRequestBytes / c_.blocksize);
     for (auto [a, b] : zsync::missingRanges(have_, kMergeGap)) {
         for (qint64 s = a; s <= b; s += maxBlocks) {
@@ -69,7 +67,7 @@ void ZsyncJob::begin() {
             total_ += qMin(c_.length, c_.blockStart(e + 1)) - c_.blockStart(s);
         }
     }
-    std::reverse(queue_.begin(), queue_.end());   // popped from the back, in file order
+    std::reverse(queue_.begin(), queue_.end());
     emit progress(0, total_);
     nam_ = new QNetworkAccessManager(this);
     nam_->setRedirectPolicy(QNetworkRequest::NoLessSafeRedirectPolicy);
@@ -102,7 +100,7 @@ void ZsyncJob::onData(Fetch* f) {
     if (done_) return;
     if (!f->checked) {
         const int status = f->reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        if (status == 200) return startWhole(f->reply);   // the server ignores Range: take the file whole
+        if (status == 200) return startWhole(f->reply);
         if (status != 206) return fail(Network, QStringLiteral("HTTP %1").arg(status));
         static const QRegularExpression cr(QStringLiteral("^bytes (\\d+)-"));
         const auto m = cr.match(QString::fromLatin1(f->reply->rawHeader("Content-Range")));
@@ -112,7 +110,6 @@ void ZsyncJob::onData(Fetch* f) {
     }
     const QByteArray chunk = f->reply->readAll();
     f->received += chunk.size();
-    // never more than was asked for
     if (f->received > qMin(c_.length, c_.blockStart(f->last + 1)) - c_.blockStart(f->first))
         return fail(Network, QStringLiteral("response longer than its range"));
     f->buf += chunk;
@@ -165,7 +162,6 @@ void ZsyncJob::startWhole(QNetworkReply* r) {
     whole_ = r;
     connect(whole_, &QNetworkReply::readyRead, this, &ZsyncJob::wholeData);
     connect(whole_, &QNetworkReply::finished, this, &ZsyncJob::wholeDone);
-    // the reply may be over already: its finished signal is the one being handled
     if (whole_->isFinished()) QMetaObject::invokeMethod(this, &ZsyncJob::wholeDone, Qt::QueuedConnection);
     else QMetaObject::invokeMethod(this, &ZsyncJob::wholeData, Qt::QueuedConnection);
 }
@@ -201,7 +197,6 @@ void ZsyncJob::finish() {
     const QByteArray got = sha.result().toHex();
     if (got != c_.sha1)
         return fail(Damaged, QStringLiteral("SHA-1 %1, expected %2").arg(QString::fromLatin1(got), QString::fromLatin1(c_.sha1)));
-    // on disk before anything renames it, and run the way the old one was
     if (::fsync(int(out_.handle())) != 0) return fail(Write, QString::fromLocal8Bit(std::strerror(errno)));
     if (!out_.setPermissions(QFileInfo(source_).permissions())) return fail(Write, out_.errorString());
     out_.close();

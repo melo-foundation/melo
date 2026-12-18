@@ -14,7 +14,6 @@ private slots:
         int raised = 0;
         server.onOpen = [&got](const QString& u) { got << u; };
         server.onRaise = [&raised, &got](const QByteArray&) { ++raised; got << QStringLiteral("raise"); };
-        // the launch runs in a process of its own; a thread keeps this event loop free to answer
         QThread* t = QThread::create([name] {
             meloRaiseRunning(name, 0, { QStringLiteral("file:///C:/Music/a b.mp3"), QStringLiteral("file:///home/u/c.flac") });
         });

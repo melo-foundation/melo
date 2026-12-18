@@ -1,22 +1,15 @@
-// Hostile plugins against melo-plugin-box, through the real launcher and the
-// built host bundle. Every escape must fail boxed and succeed unboxed: the
-// unboxed run proves each attempt would have worked, so a box that silently
-// stops applying fails here.
-//
-// The launcher comes from MELO_PLUGIN_BOX, else it is compiled from
-// src/plugin-box with cc. Run under another Node to test that line.
 import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
 import { spawn, execFileSync, execSync, type ChildProcess } from "child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "fs";
+import { mkdirSync, writeFileSync, rmSync } from "fs";
 import { createServer as createTcp, type Server as TcpServer } from "net";
 import { createServer as createHttp, type Server as HttpServer } from "http";
 import { createSocket, type Socket as UdpSocket } from "dgram";
-import { tmpdir } from "os";
 import { join, resolve, dirname } from "path";
 import { createInterface } from "readline";
 import { fsAllowGlob } from "./permissions";
 import { serveChannel } from "./net-proxy";
 import { netFlag, initPlugins, listPlugins, _resetForTests, BOX_ERROR } from "./manager";
+import { tempDir } from "../test-temp";
 
 const linux = process.platform === "linux";
 const HOST = resolve(__dirname, "../../dist/melo-plugin-host.mjs");
@@ -38,7 +31,7 @@ const listen = (s: TcpServer | HttpServer, ...a: unknown[]) =>
 beforeAll(async () => {
   if (!linux) return;
   execSync("npm run build", { cwd: resolve(__dirname, "../..") });
-  root = mkdtempSync(join(tmpdir(), "melo-box-"));
+  root = tempDir("melo-box-");
   if (!BOX) {
     BOX = join(root, "melo-plugin-box");
     execFileSync("cc", ["-O2", "-o", BOX, SRC]);
@@ -49,7 +42,6 @@ beforeAll(async () => {
   http = createHttp((q, r) => { httpHits.push(q.url ?? ""); r.end("ok"); });
   await listen(http, 0, "127.0.0.1");
   httpPort = (http.address() as any).port;
-  // where a session bus listens: $XDG_RUNTIME_DIR/bus
   mkdirSync(join(root, "run", "user"), { recursive: true });
   busPath = join(root, "run", "user", "bus");
   bus = createTcp((s) => s.on("data", (d) => { busBytes += d.toString("latin1"); s.end("OK\r\n"); }));
@@ -73,7 +65,6 @@ afterEach(() => {
   tcpHits = 0; udpHits = 0; abstractHits = 0; busBytes = ""; httpHits.length = 0;
 });
 
-// Each attempt reports "ok" or its error code.
 const ATTEMPTS = `
 const out = {};
 const net = await import("node:net"), dgram = await import("node:dgram"), dns = await import("node:dns");
@@ -108,7 +99,6 @@ out.listen = await new Promise((r) => {
 return out;
 `;
 
-// Node's own undici Agent, made to connect wherever it likes.
 const DISPATCHER_WALK = `
 const out = {};
 const d = globalThis[Symbol.for("undici.globalDispatcher.2")] ?? globalThis[Symbol.for("undici.globalDispatcher.1")];
@@ -123,7 +113,7 @@ out.unix = await raw({ socketPath: BUS_PATH }, "http://x");
 return out;
 `;
 
-function writePlugin(name: string, body: string, network: string[], rawNetwork = false): string {
+function writePlugin(name: string, body: string, network: string[], rawNetwork = false, server = false): string {
   const dir = join(root, "plugins", name);
   mkdirSync(dir, { recursive: true });
   const filled = body.replaceAll("TCP_PORT", String(tcpPort)).replaceAll("HTTP_PORT", String(httpPort))
@@ -131,7 +121,8 @@ function writePlugin(name: string, body: string, network: string[], rawNetwork =
     .replaceAll("ABSTRACT", JSON.stringify(`\0melo-box-test-${process.pid}`));
   writeFileSync(join(dir, "manifest.json"), JSON.stringify({
     id: name, name, version: "1.0.0", apiVersion: 3, capabilities: ["source"], entry: { sidecar: "main.js" },
-    permissions: { network, ...(rawNetwork ? { rawNetwork: true } : {}) },
+    ...(server ? { settings: [{ key: "server", type: "text", label: "Server" }] } : {}),
+    permissions: { network, ...(rawNetwork ? { rawNetwork: true } : {}), ...(server ? { server: "server" } : {}) },
   }));
   writeFileSync(join(dir, "main.js"),
     "const run = async () => {\n" + filled + "\n};\n"
@@ -142,10 +133,8 @@ function writePlugin(name: string, body: string, network: string[], rawNetwork =
   return dir;
 }
 
-// The host as the manager starts it, with the box flags chosen independently of
-// the grants: a plugin granted rawNetwork in JS but boxed without it stands for
-// any way past the in-process checks.
-async function runHost(dir: string, opts: { box: "none" | "box" | "raw"; jsRawNetwork: boolean; network: string[] }): Promise<any> {
+async function runHost(dir: string, opts: { box: "none" | "box" | "raw"; jsRawNetwork: boolean; network: string[];
+                                           server?: boolean }): Promise<any> {
   const dataDir = join(root, "data", `${Date.now()}-${Math.random()}`);
   mkdirSync(dataDir, { recursive: true });
   const grants = { ui: false, rawNetwork: opts.jsRawNetwork, intercept: [], browserStorage: [], storageSeen: [] };
@@ -158,10 +147,12 @@ async function runHost(dir: string, opts: { box: "none" | "box" | "raw"; jsRawNe
     "--write", dataDir, "--", process.execPath, ...nodeArgs]];
   const p = spawn(cmd, args, { stdio: ["pipe", "pipe", "pipe", "pipe"], env: { LANG: "C" } });
   procs.push(p);
-  serveChannel(p.stdio[3] as any, { network: opts.network });
+  serveChannel(p.stdio[3] as any, { network: opts.network,
+                                    ...(opts.server ? { server: () => ({ host: "127.0.0.1", port: httpPort }) } : {}) });
   let err = "";
   p.stderr!.on("data", (d) => { err += d; });
-  p.stdin!.write(JSON.stringify({ jsonrpc: "2.0", method: "settings", params: { values: {} } }) + "\n");
+  const values = opts.server ? { server: `http://127.0.0.1:${httpPort}` } : {};
+  p.stdin!.write(JSON.stringify({ jsonrpc: "2.0", method: "settings", params: { values } }) + "\n");
   return new Promise((res, rej) => {
     const t = setTimeout(() => rej(new Error("no report; stderr: " + err)), 20000);
     p.on("exit", (code) => { if (code === 111) { clearTimeout(t); rej(new Error("box refused: " + err)); } });
@@ -226,9 +217,9 @@ describe.skipIf(!linux)("melo-plugin-box", () => {
     expect(busBytes).toBe("");
   }, 30000);
 
-  it("still fetches a listed host through the channel inside the box", async () => {
-    const dir = writePlugin("fetch", "return (await fetch('http://127.0.0.1:' + HTTP_PORT + '/listed')).text();", ["127.0.0.1"]);
-    const r = await runHost(dir, { box: "box", jsRawNetwork: false, network: ["127.0.0.1"] });
+  it("still fetches its server through the channel inside the box", async () => {
+    const dir = writePlugin("fetch", "return (await fetch('http://127.0.0.1:' + HTTP_PORT + '/listed')).text();", [], false, true);
+    const r = await runHost(dir, { box: "box", jsRawNetwork: false, network: [], server: true });
     expect(r).toEqual({ ok: "ok" });
     expect(httpHits).toEqual(["/listed"]);
   }, 30000);
@@ -245,7 +236,6 @@ describe.skipIf(!linux)("melo-plugin-box", () => {
   it("keeps files outside its folders out of reach", async () => {
     const secret = join(root, "secret.txt");
     writeFileSync(secret, "s");
-    // --permission is left out here, so only Landlock stands in the way
     const p = spawn(BOX, ["--read", root + "/plugins", "--read", NODE_PREFIX, "--", process.execPath, "-e",
       `try { require("fs").readFileSync(${JSON.stringify(secret)}); console.log("read"); } catch (e) { console.log(e.code); }`]);
     const out = await new Promise<string>((res) => { let o = ""; p.stdout.on("data", (d) => { o += d; }); p.on("exit", () => res(o.trim())); });
@@ -266,7 +256,6 @@ describe.skipIf(!linux)("melo-plugin-box", () => {
     });
     expect(await run(BOX, ["--read", NODE_PREFIX, "--", process.execPath, "-e", script])).toBe("EPERM\nself");
     expect(victim.exitCode === null && victim.signalCode === null).toBe(true);
-    // negative control
     expect(await run(process.execPath, ["-e", script])).toBe("killed\nself");
   }, 20000);
 });
@@ -277,10 +266,11 @@ describe.skipIf(!linux)("the manager with the box", () => {
   it("runs a plugin inside the box and fetches through the channel", async () => {
     const dir = join(root, "mgr", "plugins");
     mkdirSync(dir, { recursive: true });
-    const src = writePlugin("mgrfetch", "return (await fetch('http://127.0.0.1:' + HTTP_PORT + '/mgr')).text();", ["127.0.0.1"]);
+    const src = writePlugin("mgrfetch", "return (await fetch('http://127.0.0.1:' + HTTP_PORT + '/mgr')).text();", [], false, true);
     execSync(`cp -r ${JSON.stringify(src)} ${JSON.stringify(dir)}/`);
     initPlugins({ pluginsDir: dir, pluginDataRoot: join(root, "mgr", "data"), box: BOX, hostPath: HOST,
-                  enabled: { mgrfetch: true }, grants: {}, onChanged: () => {} });
+                  enabled: { mgrfetch: true }, grants: {}, onChanged: () => {},
+                  settingsFor: () => ({ server: `http://127.0.0.1:${httpPort}` }) });
     const t0 = Date.now();
     while (listPlugins()[0].state !== "error" && Date.now() - t0 < 15000) await new Promise((r) => setTimeout(r, 50));
     expect(listPlugins()[0].error).toBe('REPORT {"ok":"ok"}');

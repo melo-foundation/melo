@@ -1,21 +1,12 @@
 import QtQuick
 
-// Large-radius background blur. MultiEffect's blur is a fixed pyramid whose reach
-// saturates (Qt documents the useful range up to 64), and blurring a downscaled
-// texture pops at each integer downscale step. Dual Kawase halves the image per
-// pass with five bilinear taps (eight on the way up), so the chain costs at most
-// 4/3 of the first pass and `offset` is continuous within a depth.
 Item {
     id: root
 
     property Item sourceItem: null
-    property real radius: 0          // px, in the source's own coordinates
+    property real radius: 0
     readonly property bool active: radius > 0.5 && sourceItem !== null
 
-    // Depth is limited by what the blur can hide: each level halves resolution, so a
-    // level is allowed only once the blur spans four of its texels (2^d source pixels
-    // each); earlier, the result reads as neither sharp nor blurred. BackgroundLayer
-    // blurs with MultiEffect up to 64px, so this only sees wider blurs.
     readonly property int depth: {
         if (!active) return 0
         let d = 0
@@ -23,32 +14,19 @@ Item {
         return d
     }
 
-    // Chain reach is about offset * (2^(depth+1) - 1), each pass's half-texel step
-    // doubling in source pixels. The depth rule keeps offset within ~1.5-5, where
-    // Kawase looks right: below ~1 the taps collapse, far above it the ring shows.
     readonly property real offset:
         Math.max(0.6, Math.min(5.5, radius / (Math.pow(2, depth + 1) - 1)))
 
-    // The chain is written out rather than generated: each stage's source is
-    // the previous stage's texture, which a Repeater cannot express. Stages
-    // deeper than `depth` still render but nothing reads them.
-
-    // --- level 0: the source at full size -------------------------------
     ShaderEffectSource {
         id: l0
         anchors.fill: parent
-        // sourceItem null when idle: a ShaderEffectSource renders its source
-        // into an FBO whether or not anything draws the result, so leaving the
-        // chain wired up would run five passes to display nothing.
         sourceItem: root.active ? root.sourceItem : null
-        // The picture draws itself only when there is no chain drawing it.
         hideSource: root.active
         live: true
         visible: false
         recursive: false
     }
 
-    // Down chain. Each ShaderEffect is wrapped in a source of half the size.
     ShaderEffect {
         id: d1e; visible: false
         width: Math.max(1, Math.round(root.width / 2)); height: Math.max(1, Math.round(root.height / 2))
@@ -99,7 +77,6 @@ Item {
     ShaderEffectSource { id: d5; visible: false; sourceItem: root.active ? d5e : null; live: true
                          width: d5e.width; height: d5e.height; hideSource: true }
 
-    // The deepest texture this radius asked for. Everything below is unwound.
     readonly property var deepest: root.depth >= 5 ? d5
                                  : root.depth === 4 ? d4
                                  : root.depth === 3 ? d3
@@ -116,8 +93,6 @@ Item {
                                    : root.depth === 2 ? d2.height
                                    : root.depth === 1 ? d1.height : Math.max(1, root.height)
 
-    // Up chain: one pass back for each one down, ending at full size. Written
-    // as a single widening pass per level, sources chosen by depth.
     ShaderEffect {
         id: u4e; visible: false
         width: Math.max(1, Math.round(root.width / 16)); height: Math.max(1, Math.round(root.height / 16))
@@ -166,7 +141,6 @@ Item {
     ShaderEffectSource { id: u1; visible: false; sourceItem: root.active ? u1e : null; live: true
                          width: u1e.width; height: u1e.height; hideSource: true }
 
-    // The visible result, full size.
     ShaderEffect {
         id: out0
         anchors.fill: parent

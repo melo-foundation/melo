@@ -2,11 +2,8 @@ import QtQuick
 import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
+import "../../src/qml/components/likes.js" as L
 
-// Right-click stack regression test: focused TextInput + the z:940
-// focus-clear overlay + a row MouseArea + the real ContextMenu component.
-// Guards the visibility-deadlock bug (layer bound to child's read-back
-// visibility could never open).
 Item {
     id: root
     width: 400; height: 300
@@ -60,7 +57,6 @@ Item {
         }
     }
 
-    // the focus-clear overlay from Main.qml, verbatim behavior
     MouseArea {
         anchors.fill: parent
         z: 940
@@ -74,7 +70,6 @@ Item {
         }
     }
 
-    // stands in for UiActivity.windowPressed, which qmltestrunner does not have
     QtObject { id: pressSource; signal windowPressed(var window) }
     MouseArea {
         anchors.fill: parent
@@ -94,8 +89,6 @@ Item {
             wait(30)
             verify(root.lastOpen.x > 0, "row handler ran: " + root.lastOpen)
             verify(cm.visible, "menu opened (no focus in play)")
-            // the menu is a separate popup window; click the first item
-            // (Play) directly on the popup's box: margins 4 + row 0 mid (~14)
             mouseClick(cm.menuItem, cm.menuItem.width / 2, 4 + 14, Qt.LeftButton)
             wait(30)
             verify(root.actFired, "action fired")
@@ -104,8 +97,6 @@ Item {
 
         function test_b_rightclick_while_input_focused() {
             root.actFired = false
-            // test A showed the popup window; make sure the host window is
-            // active again so the input can take focus (offscreen multi-window)
             if (root.Window.window) root.Window.window.requestActivate()
             wait(30)
             mouseClick(input, 5, 5, Qt.LeftButton)
@@ -118,8 +109,6 @@ Item {
             verify(cm.visible, "menu opened despite overlay")
         }
 
-        // menu open on row 1 -> ONE right-click on row 2 must reopen it
-        // there (the menuLayer fall-through contract)
         function test_c_reopen_on_other_row() {
             cm.close()
             wait(30)
@@ -133,7 +122,6 @@ Item {
             compare(root.lastRow, 2)
         }
 
-        // a bound shortcut shows at its row's right; a row with none shows nothing there, and the menu widens for it
         function test_g_keys_beside_the_label() {
             cm.close()
             cm.open(10, 10, [{ label: "Remove", keys: "Delete", act: () => {} }, { label: "Rename", act: () => {} }])
@@ -146,11 +134,9 @@ Item {
             verify(cm.fitWidth([{ label: lab, keys: "Delete" }]) > cm.fitWidth([{ label: lab }]))
             cm.close()
         }
-        // rows with and without keys, reopened with other keys, lay out without a binding loop
         function test_h_keys_without_a_binding_loop() {
             failOnWarning(/Binding loop/)
             cm.close()
-            // rows built while the menu's box is hidden, then shown
             cm.menuItem.visible = false
             cm.open(10, 10, [{ label: "Rename", act: () => {} }, { label: "Remove", keys: "Delete", act: () => {} }])
             wait(30)
@@ -166,7 +152,29 @@ Item {
             verify(keys !== null && keys.width > 0, "the keys show")
             cm.close()
         }
-        // a right-click menu gets the window's extra entry; a picker opened by a button does not
+        function test_i_a_liked_songs_row_unlikes() {
+            cm.close()
+            const t = { id: "sc:12345", source: "soundcloud" }
+            const stored = { "soundcloud:sc:12345": "LIKE" }
+            const calls = []
+            cm.open(10, 10, L.menu(t, L.ratingOf({}, L.keyOf(t), "", null, stored), (id, r, tr) => calls.push([id, r, tr]), true))
+            const texts = [], rows = []
+            function walk(it) {
+                if (it.objectName === "menuRow") { rows.push(it); for (const c of it.children) collect(c) }
+                else for (const c of it.children) walk(c)
+            }
+            function collect(it) { if (it.text !== undefined && it.text.length && it.objectName === "") texts.push(it.text); for (const c of it.children) collect(c) }
+            walk(cm.menuItem)
+            compare(texts[0], "Remove like")
+            wait(30)
+            mouseClick(rows[0], rows[0].width / 2, rows[0].height - 6, Qt.LeftButton)
+            wait(30)
+            compare(calls.length, 1)
+            compare(calls[0][0], "soundcloud:sc:12345")
+            compare(calls[0][1], "INDIFFERENT")
+            compare(calls[0][2], t)
+            verify(!cm.visible)
+        }
         function test_f_picker_has_no_extra() {
             cm.close()
             cm.extraAct = () => ({ label: "Edit appearance", act: () => {} })
@@ -179,7 +187,6 @@ Item {
             cm.extraAct = null
         }
 
-        // a press anywhere else in the window closes it, and reaches what is there
         function test_d_press_outside_closes() {
             mouseClick(row, 20, 20, Qt.RightButton)
             wait(30)
@@ -190,8 +197,6 @@ Item {
             wait(30)
             verify(!cm.visible, "a press elsewhere closes it")
         }
-        // the entry under the pointer takes textOnHover; the separators menuRule (both follow
-        // text and border until a theme sets them)
         function test_e_hover_ink_and_rule() {
             compare(Theme.roleParents.menuRule, "border")
             compare(Theme.menuRule, Theme.border)

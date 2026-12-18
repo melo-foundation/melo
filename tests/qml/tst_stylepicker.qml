@@ -4,9 +4,6 @@ import "../../src/qml"
 import "../../src/qml/components"
 import "../../src/qml/components/appearance"
 
-// A style row's one control: the head reads the style in use, its list has
-// each style with a picture, the one in use ticked, then the row's actions
-// under a rule; the arrows and Enter pick, a group's name is skipped.
 Item {
     id: root
     width: 400; height: 300
@@ -58,7 +55,6 @@ Item {
         function test_the_list_fits_its_longest_label() {
             sp.clicked()
             verify(findChild(dm.contentItem, "menuPicture"))
-            // the widest row's label is not elided
             const t = findAll(dm.contentItem, x => x.text === "A much longer preset name")[0]
             verify(t)
             tryVerify(() => t.width >= t.implicitWidth - 0.5, 1000, "label " + t.width + " of " + t.implicitWidth)
@@ -73,13 +69,12 @@ Item {
             compare(root.chose, "p2")
             verify(!dm.visible)
             sp.clicked()
-            compare(dm.hi, 2)          // the ticked one
+            compare(dm.hi, 2)
             dm.step(1)
             dm.activate(dm.hi)
             compare(root.did, "save")
         }
 
-        // as tall as the cap allows: whole, no scrolling
         function test_a_list_that_fits_opens_whole() {
             const n = Math.floor(dm.maxH / dm.heightOf({ picture: "variant:palette:p" }))
             const rows = []
@@ -101,7 +96,6 @@ Item {
         }
         function rowsOf() { return findAll(dm.contentItem, x => x.objectName === "menuRow") }
 
-        // backgrounds are three tiles a row, the label under the picture
         function test_backgrounds_are_a_grid() {
             dm.openAt(root.Window.window, 0, 40, backgrounds(13), null)
             verify(dm.tiles)
@@ -130,7 +124,6 @@ Item {
             keyClick(Qt.Key_Down); compare(dm.hi, 11)
         }
 
-        // theme pictures, other styles and plain rows stay one column
         function test_other_lists_stay_a_column() {
             const lists = [[{ label: "Dark", picture: "dark", act: () => {} }, { label: "Light", picture: "light", act: () => {} },
                             { label: "Noir", picture: "noir", act: () => {} }, { label: "Aqua", picture: "aqua", act: () => {} }],

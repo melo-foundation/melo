@@ -1,9 +1,6 @@
 import QtQuick
 import ".."
 
-// While click-through is on, the window's one spot that still takes the
-// pointer: a lock that shows on hover and turns the mode off. Theme.lockStyle
-// is its look: the glyph alone, a title-bar button, a pill or a tab.
 Item {
     id: badge
     readonly property string themeScope: "window.unlock"
@@ -26,7 +23,7 @@ Item {
             anchors.centerIn: parent
             name: "lock"; size: Theme.glyph(14); ink: "textDim"
         }
-        IconButton {   // the window buttons' face, size and ink
+        IconButton {
             visible: badge.look === "button"
             anchors.centerIn: parent
             name: "lock"; size: Theme.glyph(13)
@@ -36,7 +33,7 @@ Item {
             hovered: true
             frameWidth: Theme.titleBtn; frameHeight: Theme.titleBtnH
         }
-        Rectangle {    // the visualizer gear's pill, or a tab off the top edge
+        Rectangle {
             visible: badge.look === "pill" || badge.look === "tab"
             anchors.fill: parent
             radius: Theme.pill(height / 2)

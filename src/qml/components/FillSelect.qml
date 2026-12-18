@@ -2,32 +2,20 @@ import QtQuick
 import QtQuick.Window
 import ".."
 
-// The fill for one layer, in its own window: every kind (melo's and plugins')
-// drawn live in that layer's colour and levers. Picking applies at once and the
-// window stays open, so each kind shows on the real surface behind it.
 MeloWindow {
     id: sel
     property var picker: null
     title: "melo fill"
     heading: "Fill"
-    flags: Qt.Dialog | Qt.FramelessWindowHint   // a child window: above its parent, no taskbar entry
+    flags: Qt.Dialog | Qt.FramelessWindowHint
     minimumWidth: Theme.sp(300)
     minimumHeight: Theme.ctl(180)
 
-    // Only the filters the fill list can answer. A kind declares whether it
-    // reads the shape and whether it takes a palette; nothing says which ones
-    // "animate", because every one of them does above speed 0.
     property bool onlyShape: false
     property bool onlyPalette: false
     property bool onlyFilter: false
-    // A filter needs something under it, and the bottom layer has nothing
-    // under it inside the stack — so none are offered there.
     readonly property bool filtersApply: picker !== null && (picker.layerAt > 0 || picker.filtersOnly)
-    // ...and a gallery narrowed to filters would be EMPTY there, with the chip
-    // that narrowed it hidden — so the chip lets go when the layer does.
     onFiltersApplyChanged: if (!filtersApply) onlyFilter = false
-    // Every kind the picker could show here, filters included: what the window is sized for,
-    // so narrowing with the chips or selecting another layer leaves it as it is
     readonly property int mostKinds: picker ? picker.sourceModes.length : 0
     readonly property var kinds: {
         const all = picker ? picker.sourceModes : []
@@ -43,9 +31,6 @@ MeloWindow {
         }
         return out
     }
-    // what a filter's tile filters: the layer under the selected one, as it
-    // is right now — the real thing, not a stand-in
-    // ...and in a stack of filters alone, the picture the picker shows them over, then the layers below
     readonly property var underLayers: !filtersApply ? []
         : picker.filtersOnly ? [picker.filterSample].concat(picker.layerEntries().slice(0, picker.layerAt))
         : [picker.layerEntries()[picker.layerAt - 1]]
@@ -53,8 +38,6 @@ MeloWindow {
 
     function openBeside() {
         applyGlass()
-        // beside the picker, not over it: the point is watching the picker
-        // change while flipping through kinds
         if (picker && picker.visible) {
             width = Math.max(minimumWidth, Math.round(Theme.sp(460)))
             height = Math.max(minimumHeight, Math.round(chromeHeight + fillBody.mostWanted + pad + padB))
@@ -64,14 +47,11 @@ MeloWindow {
         visible = true
         requestActivate()
     }
-    // the picker going away takes this with it: a fill selector with nothing
-    // to select for is a window nobody can dismiss meaningfully
     Connections {
         target: sel.visible && sel.picker ? sel.picker : null
         function onVisibleChanged() { if (!sel.picker.visible) sel.visible = false }
     }
 
-    // the body's edge: the tool-window inset, `pad` the vertical one for the height sums
     readonly property real pad: Theme.inset("tool", "top")
     readonly property real padB: Theme.inset("tool", "bottom")
     readonly property real gap: Theme.gap(6)
@@ -91,8 +71,6 @@ MeloWindow {
             objectName: "fillFilters"
             width: parent.width
             spacing: Theme.gap(4)
-            // each filter is on or off on its own: a toggle key where the theme's
-            // toggles are one segmented strip
             component Chip: SelectTab {
                 signal toggled()
                 property bool on: false
@@ -120,8 +98,21 @@ MeloWindow {
             anchors.top: filters.bottom
             anchors.topMargin: sel.gap
             width: parent.width
-            columns: Math.max(4, Math.floor((width + Theme.gap(4))
-                / (Math.max(Theme.ctl(sel.compact ? 42 : 48), Theme.fs(9) * (sel.compact ? 4.6 : 5.3)) + Theme.gap(4))))
+            readonly property real widestLabel: {
+                let w = 0
+                for (const t of labelProbe.children) if (t.text !== undefined) w = Math.max(w, Math.ceil(t.implicitWidth))
+                return w
+            }
+            Item {
+                id: labelProbe
+                visible: false; width: 0; height: 0
+                Repeater {
+                    model: sel.kinds
+                    InkText { required property string modelData; text: Theme.sourceName(modelData); font { pixelSize: Theme.fs(9); family: Theme.fontFamily } }
+                }
+            }
+            columns: Math.max(1, Math.floor((width + Theme.gap(4))
+                / (Math.max(Theme.ctl(sel.compact ? 42 : 48), Theme.fs(9) * (sel.compact ? 4.6 : 5.3), widestLabel + Theme.gap(2)) + Theme.gap(4))))
             columnSpacing: Theme.gap(4); rowSpacing: Theme.gap(3)
             readonly property int rowCount: Math.ceil(sel.kinds.length / columns)
             readonly property real wantedHeight: heightFor(sel.kinds.length)
@@ -146,8 +137,6 @@ MeloWindow {
                             visible: tile.kind === "colour"
                             color: sel.picker ? sel.picker.colour1 : "transparent"
                         }
-                        // adaptive has no look of its own: what it would do to a
-                        // mid grey and to white, side by side
                         Row {
                             anchors.fill: parent
                             visible: tile.kind === "adaptive"
@@ -158,8 +147,6 @@ MeloWindow {
                                         color: sel.picker ? Theme.adapt(Qt.rgba(1, 1, 1, 1),
                                             Qt.vector4d(sel.picker.adHue, sel.picker.adLum, sel.picker.adSat, 1)) : "transparent" }
                         }
-                        // A rectangle alone hides what a shape-aware style
-                        // does. Show a rounded block AND a letter with a hole.
                         Item {
                             width: 0; height: 0; clip: true
                             Loader {
@@ -221,20 +208,14 @@ MeloWindow {
                     }
                     MouseArea {
                         anchors.fill: parent
-                        // applied at once, and this stays open: the point of a
-                        // gallery is comparing, which means seeing each one on
-                        // the surface it is actually for
                         onClicked: if (sel.picker) { sel.picker.sourceMode = tile.kind; sel.picker.livePreview() }
                     }
                 }
             }
         }
-        // what the grid needs, so the window can be sized to it
         readonly property real wanted: filters.height + sel.gap + grid.wantedHeight
         readonly property real mostWanted: Math.max(wanted, filters.height + sel.gap + grid.heightFor(sel.mostKinds))
     }
-    // one size while open: fitted as it opens, following the first layout only (the grid's
-    // columns come from a width that lands a polish later)
     property bool settling: false
     Timer { id: settleEnd; interval: 300; onTriggered: sel.settling = false }
     onVisibleChanged: if (visible) { settling = true; settleEnd.restart(); fitHeight() }

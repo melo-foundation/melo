@@ -3,10 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// A slider, a toggle and a tab are themed. Each part is a role a theme can
-// paint and a size it can set; the defaults are a 4px rail, a 12px knob and a
-// 36×20 toggle.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_controls.qml
 Item {
     width: 400; height: 200
 
@@ -39,7 +35,6 @@ Item {
             compare(part(sld, "sliderKnob").width, 12)
             compare(part(sld, "sliderKnob").height, 12)
             compare(part(sld, "sliderKnob").radius, 6)
-            // half the track is filled at the middle of the range
             compare(part(sld, "sliderFill").width, 75)
         }
 
@@ -50,7 +45,6 @@ Item {
             set("sliderKnobSize", 20)
             compare(part(sld, "sliderKnob").width, 20)
             compare(part(sld, "sliderKnob").radius, 10)
-            // pixels at ×1 control scale: the control size moves them
             set("controlScale", 2)
             compare(part(sld, "sliderTrack").height, 16)
             compare(part(sld, "sliderKnob").width, 40)
@@ -89,7 +83,6 @@ Item {
             compare(part(sld, "sliderKnob").radius, 6, "the knob keeps its own shape")
         }
 
-        // a track thinner than its knob, centred on it (Breeze: 18 over 12)
         function test_the_toggle_track_and_knob_take_their_own_sizes() {
             set("toggleTrackHeight", 12); set("toggleKnobSize", 18)
             compare(tog.width, 36); compare(tog.height, 12)
@@ -129,7 +122,6 @@ Item {
             set("toggleTrackHeight", 12); set("toggleKnobSize", 18); set("toggleStyle", "checkbox")
             compare(tog.width, 20); compare(tog.height, 20)
         }
-        // the knob's on and off faces follow toggleKnob until set
         function test_the_knob_has_an_on_and_an_off_face() {
             const knob = part(tog, "toggleKnob")
             const before = Object.assign({}, Theme.p)
@@ -146,7 +138,6 @@ Item {
             for (const k in Theme.p) delete Theme.p[k]
             Object.assign(Theme.p, before); Theme.pChanged(); wait(20)
         }
-        // each part's own ::edge rings it; none is built while unset
         function test_toggle_and_slider_parts_take_their_own_edges() {
             const track = part(sld, "sliderTrack"), fill = part(sld, "sliderFill"), knob = part(sld, "sliderKnob")
             for (const s of [tog, track, knob]) { compare(s.borderWidth, 0); compare(s.borderRole, "") }
@@ -180,9 +171,6 @@ Item {
             verify(!bar.background.visible)
             fuzzyCompare(thumb.opacity, 0.35, 0.01)
             set("scrollbars", "slider"); set("sliderTrackHeight", 8); set("sliderKnobSize", 14)
-            // A scrollbar has its own parts, which follow the slider's until
-            // a theme gives them their own — a volume thumb cut as a small
-            // capsule is not what a page-long scrollbar wants to be.
             compare(thumb.role, "scrollbarThumb")
             compare(bar.background.role, "scrollbarTrack"); verify(bar.background.visible)
             compare(Theme.roleColour("scrollbarThumb"), Theme.roleColour("sliderKnob"),
@@ -193,7 +181,6 @@ Item {
             compare(bar.background.x, bar.leftPadding + 3, "centred in the knob's width")
             compare(Theme.scrollGutter, 2 + 14 + 2)
             tryCompare(thumb, "opacity", 1)
-            // a knob narrower than the rail is still the knob's width
             set("sliderTrackHeight", 16); set("sliderKnobSize", 10)
             compare(thumb.width, 10, "not stretched to the rail")
             compare(thumb.x, 3, "centred in the rail's width")
@@ -249,13 +236,11 @@ Item {
             const knob = part(tog, "toggleKnob")
             tryCompare(knob, "x", 2)
             tog.checked = true
-            tryCompare(knob, "x", tog.width - knob.width - 2)   // it slides
+            tryCompare(knob, "x", tog.width - knob.width - 2)
             tog.checked = false
             wait(150)
         }
 
-        // The roles are what a theme paints. A track is a button face, a
-        // fill is the accent, and each follows until a theme says otherwise.
         function test_every_part_names_a_role() {
             compare(part(sld, "sliderTrack").role, "sliderTrack")
             compare(part(sld, "sliderFill").role, "sliderFill")
@@ -268,8 +253,6 @@ Item {
             tog.checked = false; wait(20)
         }
 
-        // A checkbox is a toggleHeight square with its own four faces, an
-        // outline and a check drawn in the checkMark ink.
         function test_a_checkbox_takes_its_faces_and_sizes() {
             set("toggleStyle", "checkbox")
             compare(tog.width, 20); compare(tog.height, 20)
@@ -299,15 +282,24 @@ Item {
             compare(face.radius, 10, "no rounder than a circle")
             set("checkboxBorder", 0)
             compare(face.borderWidth, 0)
-            // the check glyph is the check until a theme draws its own
             compare(Theme.glyphOf("checkBox").paths, Theme.glyphDefaults.check.paths)
             verify(Theme.glyphNames.indexOf("checkBox") >= 0)
             set("glyphs", { checkBox: { fill: false, paths: ["M4 4L20 20"] } })
             compare(Theme.glyphOf("checkBox").paths, ["M4 4L20 20"])
             unset("glyphs")
         }
-        // the inner ring is classic's second band: none unless the palette names it,
-        // and on a snapped box it is as many whole device pixels as the outline
+        function test_a_disabled_checkbox_takes_its_disabled_face() {
+            set("toggleStyle", "checkbox")
+            const face = part(tog, "checkBoxFace")
+            tog.enabled = false; wait(20)
+            try {
+                compare(face.role, "checkBoxDisabled")
+                tog.checked = true; mouseMove(tog, 5, 5); wait(20)
+                compare(face.role, "checkBoxDisabled")
+                compare(Theme.roleColour("checkBoxDisabled"), Theme.roleColour("checkBox"))
+            } finally { tog.enabled = true; tog.checked = false; mouseMove(tog, tog.width + 300, 150); wait(20) }
+            compare(face.role, "checkBox")
+        }
         function test_the_inner_ring_is_absent_until_set() {
             set("toggleStyle", "checkbox")
             const face = part(tog, "checkBoxFace"), inner = part(face, "checkBoxInner")
@@ -327,7 +319,6 @@ Item {
             verify(!inner.visible, "no outline, no inner ring")
             inner.set = Qt.binding(() => Theme.p.checkBoxInner !== undefined); GridUi.dpr = 1; wait(20)
         }
-        // on the device grid: whole device pixels for the box, its outline and its check
         function test_a_checkbox_sits_on_the_device_grid() {
             set("toggleStyle", "checkbox"); set("toggleHeight", 13)
             const face = part(tog, "checkBoxFace"), mark = part(face, "checkMark")
@@ -350,7 +341,6 @@ Item {
             pal.checkMark = "#445566"
             compare(Theme.inkFrom(pal, {}, "checkMark").colour.toString(), "#445566")
         }
-        // a role two steps from the one set follows it, entry and opacity
         function test_a_checkbox_face_follows_up_the_chain() {
             const pal = { button: "#202020", input: "#303030" }
             compare(Theme.roleFrom(pal, {}, "checkBoxOnHover").colour.toString(), "#303030")
@@ -361,8 +351,6 @@ Item {
             compare(Theme.roleFrom(pal, {}, "checkBoxHover").colour.toString(), "#303030")
         }
 
-        // A tab in the button style has a button's look through faces of its
-        // own: off at rest, hover under the pointer, on when it is chosen.
         function test_a_button_tab_takes_a_buttons_faces() {
             compare(tab.role, "tabFace")
             compare(tab.borderWidth, 1)
@@ -371,7 +359,6 @@ Item {
             compare(tab.role, "tabFaceHover")
             compare(tab.borderRole, "borderStrong")
             tab.active = true
-            // chosen already: the pointer changes neither face nor border until a theme sets one
             compare(tab.role, "tabFaceActiveHover")
             compare(tab.color, Theme.roleColour("tabFaceActive"))
             compare(tab.borderRole, "border")
@@ -388,7 +375,6 @@ Item {
             tab.pressed = false; tab.active = false
         }
 
-        // a tab's faces are a button's until a theme sets them
         function test_tab_faces_follow_the_buttons() {
             const pal = { button: "#202020", buttonActive: "#404040" }
             compare(Theme.roleFrom(pal, {}, "tabFace").colour.toString(), "#202020")
@@ -398,7 +384,6 @@ Item {
             compare(Theme.roleFrom(pal, {}, "button").colour.toString(), "#202020")
         }
 
-        // a round button's faces are a button's until a theme sets them
         function test_round_faces_follow_the_buttons() {
             const pal = { button: "#202020", buttonHover: "#303030" }
             compare(Theme.roleFrom(pal, {}, "roundFace").colour.toString(), "#202020")
@@ -414,7 +399,6 @@ Item {
             compare(Theme.roleFrom(pal, {}, "button").colour.toString(), "#202020")
         }
 
-        // a primary button's faces and words are the accent's until a theme sets them
         function test_primary_faces_follow_the_accent() {
             const pal = { accent: "#cc3333", accentHover: "#dd4444", textOnAccent: "#101010" }
             compare(Theme.roleFrom(pal, {}, "primaryFace").colour.toString(), "#cc3333")
@@ -431,7 +415,6 @@ Item {
             compare(Theme.inkFrom(pal, {}, "textOnAccent").colour.toString(), "#101010")
         }
 
-        // an icon toggle's faces are a button's until a theme sets them
         function test_icon_faces_follow_the_buttons() {
             const pal = { button: "#202020", buttonHover: "#303030", buttonPress: "#404040", buttonActive: "#505050" }
             compare(Theme.roleFrom(pal, {}, "iconFace").colour.toString(), "#202020")
@@ -443,7 +426,6 @@ Item {
             compare(Theme.roleFrom(pal, {}, "buttonActive").colour.toString(), "#505050")
         }
 
-        // marks, links and the new dot follow the badge, the highlight and the accent until set
         function test_marks_links_and_dots_follow_their_parents() {
             const pal = { accent: "#cc3333", badge: "#050404", badgeInk: "#ffb444" }
             compare(Theme.roleFrom(pal, {}, "mark").colour.toString(), "#050404")
@@ -461,7 +443,6 @@ Item {
             compare(Theme.inkFrom(pal, {}, "highlight").colour.toString(), "#00aa00")
         }
 
-        // and the other styles are untouched by it
         function test_the_older_styles_frame_nothing() {
             for (const s of ["filled", "pill", "underline", "segment"]) {
                 tab.style = s

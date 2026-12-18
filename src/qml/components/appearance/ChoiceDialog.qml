@@ -2,11 +2,6 @@ import QtQuick
 import ".."
 import "../.."
 
-// An in-window modal for the draft: a message and any number of buttons,
-// or a name to type. ask(msg, labels, cb(index)); prompt(msg, initial,
-// cb(text|null)); promptMode(msg, initial, mode, cb(text|null, mode)) adds
-// Light/Dark; error(msg) shows under the field and keeps it open.
-// Escape and an outside click choose the last button (Cancel).
 Item {
     id: dlg
     readonly property string themeScope: "dialog"
@@ -18,9 +13,9 @@ Item {
 
     property string message
     property var labels: []
-    property bool asking: false   // a name field
+    property bool asking: false
     property string problem: ""
-    property string mode: ""      // light or dark: a Mode row under the name
+    property string mode: ""
     property var cb: null
 
     function ask(msg, ls, callback) {
@@ -69,6 +64,7 @@ Item {
         Keys.onEnterPressed: dlg.accept()
         Keys.onEscapePressed: dlg.cancel()
         MouseArea { anchors.fill: parent }
+        FocusTrap { scope: panel }
         Column {
             id: col
             anchors.verticalCenter: parent.verticalCenter

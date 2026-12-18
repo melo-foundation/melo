@@ -2,30 +2,31 @@
 #include <QObject>
 #include <QProcess>
 #include <QElapsedTimer>
+#include <QProcessEnvironment>
+#include <functional>
 #include "NdjsonFramer.h"
 
-// Owns the sidecar child process: spawn (node + bundle path resolution), NDJSON
-// line reassembly, stderr forwarding, restart policy (max 3 restarts / 60s).
 class SidecarProcess : public QObject {
     Q_OBJECT
 public:
+    static inline std::function<void(QProcessEnvironment&)> envHook;
     explicit SidecarProcess(QObject* parent = nullptr);
     ~SidecarProcess() override;
 
     void start();
     void stop();
     bool running() const;
-    void sendLine(const QByteArray& jsonLine);   // appends '\n'
+    void sendLine(const QByteArray& jsonLine);
 
 signals:
-    void lineReceived(const QByteArray& line);   // one complete JSON message
-    void started();                              // process (re)started — needs initialize
+    void lineReceived(const QByteArray& line);
+    void started();
     void permanentlyFailed(const QString& reason);
-    void nodeMissing();                          // no usable node (>=22.22.2) anywhere — bootstrap needed
-    void exited();                               // the process is gone; a restart may follow
+    void nodeMissing();
+    void exited();
 
 private:
-    static bool nodeVersionSupported(const QString& version);   // "v22.22.2"
+    static bool nodeVersionSupported(const QString& version);
     static QString nodeVersion(const QString& node);
 
 private:

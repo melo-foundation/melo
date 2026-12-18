@@ -4,9 +4,6 @@ import "../../src/qml"
 import "../../src/qml/components"
 import "../../src/qml/components/nowplaying"
 
-// Now playing's words: synced lyrics take the lyric inks, which are text's and
-// textDim's until a theme sets them; the facts are an element scope of their own.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_npinks.qml
 Item {
     id: root
     width: 600; height: 400

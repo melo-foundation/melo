@@ -12,12 +12,10 @@
 #include "../../src/core/SelfLaunch.h"
 #include "melotestbin.h"
 
-// `melo --splash` (Splash.h): up until melo says its window shows, or melo is
-// gone, and never longer.
 class TstSplash : public QObject {
     Q_OBJECT
-    QTemporaryDir config_;   // never the user's: the splash reads <config>/splash.json
-    QString err_;            // the last firstFrame()'s stderr
+    QTemporaryDir config_;
+    QString err_;
 
     QProcessEnvironment env() const {
         QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
@@ -31,13 +29,11 @@ class TstSplash : public QObject {
         QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
         f.write(QJsonDocument(record).toJson());
     }
-    // the frame the splash would paint first, or a null image when it shows nothing
     QImage firstFrame(bool gpu = false, const QString& screenScale = {}) {
         const QString out = config_.path() + QStringLiteral("/first.png");
         QFile::remove(out);
         QProcess p;
         QProcessEnvironment e = env();
-        // a 4K screen at that display scale
         if (!screenScale.isEmpty()) {
             const QString cfg = config_.path() + QStringLiteral("/screen.json");
             QFile f(cfg);
@@ -45,11 +41,9 @@ class TstSplash : public QObject {
                 f.write(QJsonDocument(QJsonObject{{"screens", QJsonArray{QJsonObject{{"name", "s"}, {"x", 0}, {"y", 0},
                     {"width", 3840}, {"height", 2160}, {"logicalDpi", 96}, {"logicalBaseDpi", 96},
                     {"dpr", screenScale.toDouble()}}}}}).toJson());
-            // relative: the platform argument splits on ':', so "C:/..." would end at the drive letter
             e.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("offscreen:configfile=screen.json"));
             p.setWorkingDirectory(config_.path());
         }
-        // offscreen, Qt Quick renders only when told to use the RHI
         if (gpu) { e.insert(QStringLiteral("QT_QUICK_BACKEND"), QStringLiteral("rhi")); e.insert(QStringLiteral("QSG_RHI_BACKEND"), QStringLiteral("opengl")); }
         p.setProcessEnvironment(e);
         p.start(meloTestBin(QStringLiteral(MELO_BIN)), {QStringLiteral("--splash"), QStringLiteral("--first=") + out});
@@ -57,7 +51,6 @@ class TstSplash : public QObject {
         err_ = QString::fromUtf8(p.readAllStandardError());
         return QImage(out).convertToFormat(QImage::Format_ARGB32);
     }
-    // the splash refuses software GL (llvmpipe) and needs GL at all: CI has neither
     bool cannotRender(const QImage& first) const {
         return first.isNull() && err_.contains(QStringLiteral("cannot render"));
     }
@@ -70,7 +63,6 @@ class TstSplash : public QObject {
 private slots:
     void initTestCase() { QVERIFY(config_.isValid()); }
 
-    // the worn theme's splash (SplashChoice.h) is the first thing on screen
     void showsTheThemesPicture() {
         QImage pic(96, 40, QImage::Format_ARGB32);
         pic.fill(QColor(20, 200, 90));
@@ -79,7 +71,6 @@ private slots:
         choose({{"show", "theme"}, {"image", path}});
         QCOMPARE(firstFrame(), pic);
     }
-    // the window takes the size: a picture at half its pixels times scale, a look 560x200 times it
     void takesTheSize() {
         QImage pic(200, 80, QImage::Format_ARGB32);
         pic.fill(QColor(20, 200, 90));
@@ -95,7 +86,6 @@ private slots:
         QVERIFY(!firstFrame().isNull());
         QVERIFY2(err_.contains("size 560x200"), qPrintable(err_));
     }
-    // a literal size is logical px: 560 x 200 at display scale 2 covers 1120 x 400 device px
     void takesALiteralSize() {
         QImage pic(300, 50, QImage::Format_ARGB32);
         pic.fill(QColor(200, 120, 40));
@@ -110,7 +100,6 @@ private slots:
         QVERIFY(!firstFrame().isNull());
         QVERIFY2(err_.contains("size 420x150"), qPrintable(err_));
     }
-    // Actual pixels and device px: one picture px to a device px, and a size after the display scale
     void takesDevicePixels() {
         QImage pic(1120, 400, QImage::Format_ARGB32);
         pic.fill(QColor(40, 160, 220));
@@ -132,19 +121,15 @@ private slots:
         QVERIFY(!still.isNull());
         QCOMPARE(firstFrame(), still);
     }
-    // a look of the theme's own with no still yet: its own first frame, rendered before showing
     void showsTheThemesOwnLook() {
         choose({{"show", "theme"}, {"look", QJsonObject{{"cut", true}, {"parts", QJsonObject{{"tile", "#e04030"}}}}},
                 {"still", config_.path() + QStringLiteral("/none.png")}});
         const QImage first = firstFrame(true);
         if (cannotRender(first)) QSKIP("no hardware OpenGL: the splash renders no theme look here");
         QVERIFY2(!first.isNull(), qPrintable(err_));
-        // the tile's red, not one of melo's looks
         const QColor c = first.pixelColor(first.width() / 10, first.height() / 2);
         QVERIFY2(c.red() > 200 && c.green() < 100 && c.blue() < 100, qPrintable(c.name()));
     }
-    // An animated picture: its first frame is the first thing shown, then it plays.
-    // Its log: "picture moves: <n> frames" once decoded, "picture frame 2 of <n>" on the first step.
     void playsAnAnimatedPicture_data() {
         QTest::addColumn<QString>("file");
         QTest::addColumn<int>("frames");
@@ -182,7 +167,6 @@ private slots:
         out += p.readAll();
         QVERIFY2(out.contains(moves) && out.contains(stepped), out.constData());
     }
-    // a still picture never plays
     void aStillPictureStaysStill() {
         QImage pic(40, 20, QImage::Format_ARGB32);
         pic.fill(Qt::yellow);
@@ -202,13 +186,12 @@ private slots:
         QVERIFY(p.waitForFinished(5000));
         QVERIFY(!p.readAll().contains("picture moves"));
     }
-    // A theme's own mask: only the parts with one draw, in its own shape, with melo's fills.
     void drawsTheThemesOwnMask() {
         QImage mask(1120, 400, QImage::Format_ARGB32);
         mask.fill(Qt::transparent);
         {
             QPainter g(&mask);
-            g.fillRect(QRect(0, 0, 560, 400), Qt::white);   // the left half only
+            g.fillRect(QRect(0, 0, 560, 400), Qt::white);
         }
         const QString path = config_.path() + QStringLiteral("/mask.png");
         QVERIFY(mask.save(path));
@@ -222,7 +205,6 @@ private slots:
         const QColor left = first.pixelColor(first.width() / 4, first.height() / 2);
         const QColor right = first.pixelColor(first.width() * 3 / 4, first.height() / 2);
         QVERIFY2(left.blue() > 180 && left.red() < 80, qPrintable(left.name(QColor::HexArgb)));
-        // no wordmark (it has no mask) and nothing outside the mask
         QVERIFY2(right.alpha() < 10, qPrintable(right.name(QColor::HexArgb)));
     }
     void showsNothingWhenOff() {
@@ -257,7 +239,7 @@ private slots:
         QProcess p;
         startSplash(p);
         QTest::qWait(500);
-        p.closeWriteChannel();   // what melo exiting does to the pipe
+        p.closeWriteChannel();
         QVERIFY(p.waitForFinished(3000));
         QCOMPARE(p.exitCode(), 0);
     }
@@ -278,7 +260,6 @@ private slots:
         }
         QCOMPARE(selfLaunchPath(real, root.path()), launcher);
         QCOMPARE(selfLaunchPath(real, QString()), real);
-        // no launcher beside it: melo's own file
         QCOMPARE(selfLaunchPath(real, root.path() + QStringLiteral("/elsewhere")), real);
     }
 };

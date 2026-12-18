@@ -1,6 +1,3 @@
-// Which videos hold a PO token minted ahead: the queue's current and next tracks
-// as Qt sends them, and on Memory Low the library's 1,000 most recently played.
-
 import { existsSync, readFileSync } from "fs";
 import { join } from "path";
 import { dataDir } from "./env";
@@ -9,7 +6,6 @@ import { getLibrary, getDownloadedUrl } from "./library";
 import { libraryTokensWanted, setTokensAhead } from "./potoken";
 
 const LIBRARY_AHEAD = 1000;
-// more than LIBRARY_AHEAD: plays of tracks outside the library share the list
 const PLAYED_KEPT = 2000;
 const YT_ID = /^[A-Za-z0-9_-]{11}$/;
 
@@ -35,12 +31,11 @@ function notePlayed(id: string): void {
   if (saveTimer) return;
   saveTimer = setTimeout(() => {
     saveTimer = null;
-    try { writeFileAtomic(playedPath(), JSON.stringify(played)); } catch { /* kept in memory */ }
+    try { writeFileAtomic(playedPath(), JSON.stringify(played)); } catch { }
   }, 5000);
   saveTimer.unref();
 }
 
-/** Library tracks that stream from YouTube: most recently played first, then most recently added. */
 export function libraryAhead(limit = LIBRARY_AHEAD): string[] {
   const tracks = getLibrary().tracks.filter((t) => YT_ID.test(t.id) && !getDownloadedUrl(t.id));
   const inLib = new Set(tracks.map((t) => t.id));
@@ -55,19 +50,16 @@ export function libraryAhead(limit = LIBRARY_AHEAD): string[] {
 
 let queueIds: string[] = [];
 
-/** Qt's queue: the playing track's id first, then what follows it. */
 export function queueAhead(ids: unknown, current: unknown): void {
   queueIds = Array.isArray(ids) ? ids.filter((x): x is string => typeof x === "string" && YT_ID.test(x)) : [];
   if (typeof current === "string" && YT_ID.test(current)) notePlayed(current);
   refreshTokensAhead();
 }
 
-/** The wanted set again: the queue changed, or the library or the memory level did. */
 export function refreshTokensAhead(): void {
-  setTokensAhead(libraryTokensWanted() ? [...queueIds, ...libraryAhead()] : queueIds);
+  setTokensAhead(queueIds, libraryTokensWanted() ? libraryAhead() : []);
 }
 
-/** @internal */
 export function resetTokensAheadForTest(): void {
   played = null; queueIds = [];
   if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }

@@ -2,33 +2,25 @@ import QtQuick
 import QtTest
 import "../../src/qml/components/barkeys.js" as Keys
 
-// What a bar cell is called. The renderer tells an edit from a replacement
-// with these, and the arranger addresses the cell it is editing with them, so
-// the two must agree — a cell keyed one way and picked another can only be
-// reached by where it happens to sit.
 TestCase {
     name: "BarKeys"
 
-    // a duplicate given a fresh id on load is still its button
     function test_a_fresh_id_keeps_its_button() {
         compare(Keys.buttonId({ type: "button", id: "eq#2" }), "eq")
         compare(Keys.cellLabel({ type: "button", id: "eq#2" }, null), "EQ")
         compare(Keys.elementKey({ type: "button", id: "eq#2" }), "button:eq")
     }
     function test_a_cells_key_is_its_kind_not_its_document() {
-        // the same cell through an edit
         compare(Keys.cellKey({ type: "thumb", width: 48, height: 28 }),
                 Keys.cellKey({ type: "thumb", width: 64, height: 37 }))
         compare(Keys.cellKey({ type: "title", lines: 2 }),
                 Keys.cellKey({ type: "title", lines: 1 }))
-        // different kinds are different cells
         verify(Keys.cellKey({ type: "elapsed" }) !== Keys.cellKey({ type: "total" }))
     }
 
     function test_a_button_is_named_by_its_command() {
         compare(Keys.cellKey({ type: "button", id: "eq" }), "button:eq")
         verify(Keys.cellKey({ type: "button", id: "eq" }) !== Keys.cellKey({ type: "button", id: "queue" }))
-        // a size knob does not rename it
         compare(Keys.cellKey({ type: "button", id: "eq" }),
                 Keys.cellKey({ type: "button", id: "eq", size: 24 }))
     }
@@ -38,10 +30,9 @@ TestCase {
                         { type: "spacer", w: 16 }, { type: "spacer", w: 8 } ]
         const k = Keys.cellKeys(cells)
         compare(k.length, 4)
-        verify(k[0] !== k[2])              // two of one width, told apart
+        verify(k[0] !== k[2])
         compare(k[2], k[0] + "#2")
         verify(k[3] !== k[0] && k[3] !== k[2])
-        // every key in a row is unique, which is what the diff relies on
         compare((new Set(k)).size, 4)
     }
 
@@ -52,7 +43,6 @@ TestCase {
 
     function test_the_disc_is_one_element_but_two_cells() {
         compare(Keys.elementKey({ type: "playdisc" }), Keys.elementKey({ type: "play" }))
-        // a title without its artist is its own shelf element
         verify(Keys.elementKey({ type: "title", artist: "none" }) !== Keys.elementKey({ type: "title" }))
         compare(Keys.elementKey({ type: "title", artist: "inline" }), Keys.elementKey({ type: "title" }))
         verify(Keys.cellKey({ type: "playdisc" }) !== Keys.cellKey({ type: "play" }))
@@ -71,20 +61,16 @@ TestCase {
         compare(Keys.cellKey(a), "panel:[next|play]")
         compare(Keys.cellKey({ type: "panel", items: [ { type: "next" }, { type: "play" } ] }), Keys.cellKey(a), "in any order")
         compare(Keys.cellKey({ type: "panel", items: [ { type: "play" } ] }) === Keys.cellKey(a), false)
-        // swapped, each pick follows its container
         const root = { items: [ a, b ] }
         const pa = Keys.pickAt(root, [0]), pb = Keys.pickAt(root, [1])
         root.items.reverse()
         compare(Keys.pathOfPick(root, pa), [1])
         compare(Keys.pathOfPick(root, pb), [0])
-        // a nested container's list is its own: [stack[a, play]] is not [stack[a], play]
         verify(Keys.cellKey({ type: "panel", items: [ { type: "panel", items: [ { type: "time" }, { type: "play" } ] } ] })
                !== Keys.cellKey({ type: "panel", items: [ { type: "panel", items: [ { type: "time" } ] }, { type: "play" } ] }))
-        // two that hold the same are numbered apart
         compare(Keys.cellKeys([ a, Object.assign({}, a) ]), ["panel:[next|play]", "panel:[next|play]#2"])
     }
 
-    // a bar: play, a stack holding [thumb, a stack holding [spacer, title, spacer]], eq
     function tree() {
         return { height: 77, items: [ { type: "play" },
                  { type: "panel", dir: "down", items: [ { type: "thumb" },
@@ -117,7 +103,6 @@ TestCase {
     function test_a_pick_survives_a_reorder() {
         const root = tree()
         const pick = Keys.pickAt(root, [1, 1, 1])
-        // the outer stack moved to the front, the title moved first in its own, the thumb edited
         const moved = tree()
         const stack = moved.items.splice(1, 1)[0]
         moved.items.unshift(stack)
@@ -133,7 +118,6 @@ TestCase {
         const pick = Keys.pickAt(root, [1, 1, 1])
         root.items[1].items[1].items.splice(1, 1)
         compare(Keys.pathOfPick(root, pick), null)
-        // its container gone
         compare(Keys.pathOfPick({ items: [ { type: "play" } ] }, pick), null)
         compare(Keys.pathOfPick(root, "item:not json"), null)
         compare(Keys.pathOfPick(root, "cell:[]"), null)
@@ -152,7 +136,6 @@ TestCase {
         compare(Keys.nextPick([], "a", 1), "")
     }
 
-    // the count by the pick: where it is in the list Tab cycles
     function test_tab_count_is_n_of_m() {
         const picks = ["a", "b", "c"]
         compare(Keys.stackCount(picks, "a"), "1 of 3")

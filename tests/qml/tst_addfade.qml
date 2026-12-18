@@ -2,8 +2,6 @@ import QtQuick
 import QtTest
 import "../../src/qml/components"
 
-// Rows added just before a resize land where the new width puts them; Home's
-// rows grow at 760px as the window maximises on launch.
 Item {
     id: root
     width: 498; height: 494
@@ -105,8 +103,6 @@ Item {
             verify(added.opacity < 1)
             tryCompare(added, "opacity", 1, 1000)
         }
-        // The cause: a running add transition holds rows at the old width's place.
-        // When this fails, Qt moves them itself and AddFade can go.
         function test_plainTransitionStrandsRows() {
             root.plain = true
             grow()

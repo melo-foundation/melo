@@ -1,7 +1,4 @@
 #pragma once
-// Ostromoukhov's variable error-diffusion coefficients, by input level 0..255: the shares sent
-// right, down-left and down (V. Ostromoukhov, "A Simple and Efficient Error-Diffusion
-// Algorithm", SIGGRAPH 2001, as tabulated in the author's varcoeffED.c)
 namespace mediafilter {
 inline constexpr unsigned short kOstromoukhov[256][3] = {
     {13, 0, 5}, {13, 0, 5}, {21, 0, 10}, {7, 0, 4}, {8, 0, 5}, {47, 3, 28}, {23, 3, 13}, {15, 3, 8},
@@ -37,4 +34,4 @@ inline constexpr unsigned short kOstromoukhov[256][3] = {
     {489, 256, 191}, {123, 62, 49}, {165, 80, 67}, {249, 116, 103}, {501, 224, 211}, {7, 3, 3}, {43, 15, 20}, {22, 6, 11},
     {15, 3, 8}, {23, 3, 13}, {47, 3, 28}, {8, 0, 5}, {7, 0, 4}, {21, 0, 10}, {13, 0, 5}, {13, 0, 5},
 };
-}  // namespace mediafilter
+}

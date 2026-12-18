@@ -1,10 +1,3 @@
-// yt-dlp lifecycle: seed into a user-writable dir on first run, update once a
-// day while melo runs, at once on a failure that looks like stale extraction, and
-// when the user switches channel. YouTube breaks extraction
-// regularly; updates must not require app releases. Every binary installed here
-// matches a SHA2-256SUMS entry signed by yt-dlp's pinned release key, and the
-// one it replaced stays beside it until the new one passes its self-test.
-
 import { createHash } from "crypto";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "fs";
 import { dirname } from "path";
@@ -15,11 +8,10 @@ import { loadSettings } from "./settings";
 import { log, notify } from "./rpc";
 import { bundledLibDir, hostIsMusl, runYtdlp, type RunOptions, type RunResult } from "./ytdlp-proc";
 import { FIREFOX_JAR, withFirefoxJar } from "./firefox-jar";
+import { withGuestJar } from "./guest-cookies";
 
 const UPDATE_INTERVAL_MS = 24 * 60 * 60 * 1000;
-// how often a running melo looks at the daily throttle
 const UPDATE_TICK_MS = 60 * 60 * 1000;
-// a run of failing tracks starts one evidence check, not one each
 const EVIDENCE_GAP_MS = 60 * 60 * 1000;
 
 function touch(bin: string): void {
@@ -27,7 +19,6 @@ function touch(bin: string): void {
   utimesSync(bin, now, now);
 }
 
-/** Ensure the binary exists at env.ytdlpPath; seed from seedPath if provided. */
 export function ensureYtdlp(seedPath?: string): boolean {
   const dest = getEnv().ytdlpPath;
   if (existsSync(dest)) return true;
@@ -45,8 +36,6 @@ export { hostIsMusl };
 
 let muslHost: boolean | undefined;
 
-/** Release asset name for this platform (yt-dlp publishes per-OS binaries). The
- *  anylinux AppImage takes the glibc build, on its own glibc where the host cannot run it (ytdlp-proc.ts). */
 export function ytdlpAssetName(platform: NodeJS.Platform = process.platform,
                                musl: () => boolean = () => (muslHost ??= hostIsMusl()),
                                bundled: () => boolean = () => bundledLibDir() !== null): string {
@@ -59,8 +48,6 @@ function releaseRepo(channel: string): string {
   return channel === "nightly" ? "yt-dlp/yt-dlp-nightly-builds" : "yt-dlp/yt-dlp";
 }
 
-/** Release URL for a channel's file (the binary by default), in release `tag` or the latest.
- *  Nightly lives in its own repo. */
 export function ytdlpReleaseUrl(channel: string, file: string = ytdlpAssetName(), tag?: string): string {
   const at = tag ? `download/${tag}` : "latest/download";
   return `https://github.com/${releaseRepo(channel)}/releases/${at}/${file}`;
@@ -69,12 +56,10 @@ export function ytdlpReleaseUrl(channel: string, file: string = ytdlpAssetName()
 interface Trust { armoredKey: string; fingerprint: string; checkElf: boolean }
 let trust: Trust = { armoredKey: YTDLP_PUBLIC_KEY, fingerprint: YTDLP_KEY_FINGERPRINT, checkElf: true };
 
-/** Tests only: swap the pinned key for a generated one and allow script binaries. */
 export function setYtdlpTrustForTests(t: Trust): void {
   trust = t;
 }
 
-/** A verification failure, as opposed to a network one: retrying will not fix it. */
 class Refused extends Error {}
 
 async function fetchBytes(url: string, timeoutMs: number): Promise<Buffer> {
@@ -87,8 +72,6 @@ type Progress = (received: number, total: number) => void;
 
 const PROGRESS_INTERVAL_MS = 250;
 
-/** fetchBytes that reads the body as it arrives and reports it at most every
- *  PROGRESS_INTERVAL_MS, plus once at the end. total is 0 without Content-Length. */
 async function fetchStreamed(url: string, timeoutMs: number, onProgress: Progress): Promise<Buffer> {
   const res = await fetch(url, { redirect: "follow", signal: AbortSignal.timeout(timeoutMs) });
   if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
@@ -112,8 +95,6 @@ async function fetchStreamed(url: string, timeoutMs: number, onProgress: Progres
 
 const sha256 = (buf: Buffer): string => createHash("sha256").update(buf).digest("hex");
 
-/** The asset's sha256 from the channel's SHA2-256SUMS, trusted only after its
- *  detached signature verifies against the pinned key. */
 async function verifiedHash(channel: string, tag: string): Promise<string> {
   const [sums, sig] = await Promise.all([
     fetchBytes(ytdlpReleaseUrl(channel, "SHA2-256SUMS", tag), 30000),
@@ -144,20 +125,16 @@ async function verifiedHash(channel: string, tag: string): Promise<string> {
   throw new Refused(`SHA2-256SUMS has no entry for ${asset}`);
 }
 
-// Windows runs executables by extension, so the staging copy keeps .exe.
 function partPath(dest: string): string {
   return process.platform === "win32" ? dest.replace(/\.exe$/i, "") + ".part.exe" : dest + ".part";
 }
 
 const ELF_MAGIC = Buffer.from([0x7f, 0x45, 0x4c, 0x46]);
 
-/** The binary an update replaced, kept for rollback. */
 export function previousPath(dest: string = getEnv().ytdlpPath): string {
   return process.platform === "win32" ? dest.replace(/\.exe$/i, "") + ".prev.exe" : dest + ".prev";
 }
 
-/** What is wrong with the binary at `bin`, or "" when it passes: it names a
- *  version and loads its YouTube extractor. */
 export async function selfTest(bin: string): Promise<string> {
   try {
     const v = (await runYtdlp(bin, ["--version"], { timeout: 20000 })).stdout.trim();
@@ -175,8 +152,6 @@ async function versionAt(bin: string): Promise<string> {
   catch { return ""; }
 }
 
-/** Download to a staging file beside dest, check it, then rename it over dest,
- *  so dest only ever holds a verified binary. Never an older build than the installed one, unless `older`. */
 async function installVerified(channel: string, tag: string, expected: string, older: boolean,
                                onProgress?: Progress): Promise<void> {
   const dest = getEnv().ytdlpPath;
@@ -191,8 +166,6 @@ async function installVerified(channel: string, tag: string, expected: string, o
   mkdirSync(dirname(dest), { recursive: true });
   const prev = previousPath(dest);
   const had = existsSync(dest);
-  // tested staged, so a failing build never replaces the old one, then in place,
-  // where a failure rolls back
   try {
     writeFileSync(part, buf);
     chmodSync(part, 0o755);
@@ -217,19 +190,15 @@ async function installVerified(channel: string, tag: string, expected: string, o
   log(`[ytdlp] installed ${channel} build to ${dest} (${(buf.length / 1048576).toFixed(1)} MB)`);
 }
 
-// "updated": a new binary replaced the old; "ok": the installed one is current
 type Outcome = "ok" | "updated" | "refused" | "failed";
 const succeeded = (o: Outcome) => o === "ok" || o === "updated";
 
-/** Bring dest to the channel's verified release: nothing to do when the
- *  installed binary already hashes to the signed entry. */
 async function syncOnce(channel: string, older: boolean): Promise<Outcome> {
   const dest = getEnv().ytdlpPath;
   const firstRun = !existsSync(dest);
   if (firstRun) notify("ytdlp/status", { state: "downloading" });
   let outcome: Outcome;
   try {
-    // one release for the sums and the binary: latest can move between the two fetches
     const tag = await latestTag(channel);
     if (!tag) throw new Error(`no latest release tag for ${releaseRepo(channel)}`);
     const expected = await verifiedHash(channel, tag);
@@ -237,7 +206,6 @@ async function syncOnce(channel: string, older: boolean): Promise<Outcome> {
       log(`[ytdlp] ${channel} build is current`);
       outcome = "ok";
     } else {
-      // Progress is reported only for the first-run download, the one the UI shows.
       await installVerified(channel, tag, expected, older, firstRun
         ? (received, total) => notify("ytdlp/status", { state: "downloading", received, total })
         : undefined);
@@ -249,20 +217,14 @@ async function syncOnce(channel: string, older: boolean): Promise<Outcome> {
       ? `[ytdlp] update refused: ${(e as Error).message}`
       : `[ytdlp] download failed: ${String(e)}`);
   }
-  // A refusal will not clear up within the day, so it holds the throttle too;
-  // a network failure does not, and the next launch retries.
   if (outcome !== "failed" && existsSync(dest)) touch(dest);
   if (firstRun) notify("ytdlp/status", { state: succeeded(outcome) ? "" : "failed" });
   return outcome;
 }
 
 let pending: { channel: string; run: Promise<Outcome> } | null = null;
-// A refused first install leaves no binary to throttle on: without this every
-// caller would download it again (39 MB). updateNow tries again.
 const refused = new Set<string>();
 
-/** Concurrent calls for one channel share a run; a different channel waits
- *  for the current run, since both stage to the same .part file. */
 function sync(channel: string, older = false): Promise<Outcome> {
   if (pending?.channel === channel) return pending.run;
   const before = (pending?.run ?? Promise.resolve()).catch(() => undefined);
@@ -272,8 +234,6 @@ function sync(channel: string, older = false): Promise<Outcome> {
   return job.run;
 }
 
-/** The yt-dlp path once the binary exists. On a first run the download started
- *  by initialize may still be going; every caller waits on that one download. */
 export async function ytdlpReady(): Promise<string> {
   const bin = getEnv().ytdlpPath;
   if (existsSync(bin)) return bin;
@@ -285,23 +245,21 @@ export async function ytdlpReady(): Promise<string> {
   return bin;
 }
 
-/** Runs the installed yt-dlp (see ytdlp-proc.ts), waiting for a first-run
- *  download as ytdlpReady does. */
 export async function ytdlp(args: string[], opts: RunOptions = {}): Promise<RunResult> {
   const bin = await ytdlpReady();
-  const jar = withFirefoxJar(args);
-  // a jar run reads Firefox: gated and stopped with it like --cookies-from-browser
-  const reads = jar.args === args || !args.includes(FIREFOX_JAR) ? opts : { ...opts, cookieBrowser: "firefox" };
-  try { return await runYtdlp(bin, jar.args, reads); } finally { jar.done(); }
+  const guest = withGuestJar(args);
+  const jar = withFirefoxJar(guest.args);
+  const reads = jar.args === guest.args || !guest.args.includes(FIREFOX_JAR) ? opts : { ...opts, cookieBrowser: "firefox" };
+  let ok = false;
+  try { const out = await runYtdlp(bin, jar.args, reads); ok = true; return out; }
+  finally { jar.done(); guest.done(ok); }
 }
 
-/** First-run install from the official releases when no seed exists. */
 export async function downloadYtdlp(): Promise<boolean> {
   if (existsSync(getEnv().ytdlpPath)) return true;
   return succeeded(await sync(ytdlpChannel()));
 }
 
-/** Configured update channel; stable unless the user opted into nightly. */
 export function ytdlpChannel(): string {
   try {
     return loadSettings().ytdlpChannel === "nightly" ? "nightly" : "stable";
@@ -310,7 +268,6 @@ export function ytdlpChannel(): string {
   }
 }
 
-/** Daily update (mtime-throttled). Fire-and-forget from initialize. */
 export async function maybeUpdateYtdlp(): Promise<void> {
   const bin = getEnv().ytdlpPath;
   if (!existsSync(bin)) return;
@@ -320,7 +277,6 @@ export async function maybeUpdateYtdlp(): Promise<void> {
 }
 
 let ticker: NodeJS.Timeout | null = null;
-/** The daily check, for as long as melo runs. */
 export function startYtdlpUpdates(): void {
   if (ticker) return;
   ticker = setInterval(() => { void maybeUpdateYtdlp(); }, UPDATE_TICK_MS);
@@ -332,12 +288,8 @@ export function stopYtdlpUpdatesForTests(): void {
 }
 
 let lastEvidence = 0;
-/** For tests: let the next evidence check run at once. */
 export function resetEvidenceForTests(): void { lastEvidence = 0; }
 
-/** A failure that looks like stale extraction checks for a new build now, past the
- *  daily throttle. "updated": a new build is installed; "current": the installed
- *  one is the newest; "skipped": not stale, or checked within the hour. */
 export async function updateOnEvidence(message: string): Promise<"updated" | "current" | "skipped" | "failed"> {
   if (!looksStale(message) || !existsSync(getEnv().ytdlpPath)) return "skipped";
   if (Date.now() - lastEvidence < EVIDENCE_GAP_MS) return "skipped";
@@ -347,14 +299,12 @@ export async function updateOnEvidence(message: string): Promise<"updated" | "cu
   return o === "updated" ? "updated" : o === "ok" ? "current" : "failed";
 }
 
-/** Immediate update, used when the user switches channel: nightly back to stable installs an older build. */
 export async function updateNow(channel?: string): Promise<boolean> {
   const c = channel ?? ytdlpChannel();
   refused.delete(`${getEnv().ytdlpPath}\n${c}`);
   return succeeded(await sync(c, true));
 }
 
-/** The installed binary's --version, read once per build. */
 let versionOf: { mtimeMs: number; version: string } | null = null;
 export async function installedVersion(): Promise<string> {
   const bin = getEnv().ytdlpPath;
@@ -366,7 +316,6 @@ export async function installedVersion(): Promise<string> {
   return versionOf.version;
 }
 
-/** The channel's newest tag (2026.11.16, a nightly's 2026.11.16.232655), from where releases/latest redirects. */
 export async function latestTag(channel: string): Promise<string> {
   const res = await fetch(`https://github.com/${releaseRepo(channel)}/releases/latest`,
                           { redirect: "manual", signal: AbortSignal.timeout(15000) });
@@ -375,7 +324,6 @@ export async function latestTag(channel: string): Promise<string> {
 }
 export const latestNightly = (): Promise<string> => latestTag("nightly");
 
-/** a is newer than b, comparing dotted numbers; 2026.11.16.232655 is newer than 2026.11.16 */
 export function newerVersion(a: string, b: string): boolean {
   const x = a.split(".").map(Number), y = b.split(".").map(Number);
   for (let i = 0; i < Math.max(x.length, y.length); i++) {
@@ -385,7 +333,6 @@ export function newerVersion(a: string, b: string): boolean {
   return false;
 }
 
-/** The nightly tag when one is newer than the installed build, else "". */
 export async function newerNightly(): Promise<string> {
   try {
     const [tag, have] = await Promise.all([latestNightly(), installedVersion()]);

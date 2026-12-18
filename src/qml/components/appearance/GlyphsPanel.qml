@@ -3,11 +3,8 @@ import ".."
 import "../.."
 import "glyphgroups.js" as G
 
-// Every glyph of the theme as it draws them, grouped; the selected one's rows
-// under the grid. A file dropped on a cell imports it for that glyph.
 Flickable {
     id: gp
-    // the editor's ContextMenu
     property var menu: null
     objectName: "panel:glyphs"
     visible: ThemeEdit.panel === "glyphs"
@@ -20,20 +17,16 @@ Flickable {
     readonly property alias rows: glyphRows
     readonly property real cell: Theme.ctl(30)
 
-    // a cell taken leaves the search: Ctrl+Z is the theme's again
     function select(n) { glyphRows.commitText(); ThemeEdit.glyph = n; if (search.activeFocus) search.focus = false }
-    // a cell menu's entries: Built-in only for a glyph of the theme's own
     function menuActs(n) {
         const acts = [{ label: "Import…", act: () => glyphRows.startImport(n) }]
         if (glyphRows.hasOwn(n)) acts.push({ label: "Built-in", act: () => glyphRows.setGlyph(n, undefined) })
         return acts
     }
-    // the cell's menu at a point in the panel's window
     function openMenu(n, wx, wy) {
         gp.select(n)
         if (gp.menu) gp.menu.open(wx, wy, gp.menuActs(n), gp.Window.window)
     }
-    // a file dropped on a cell: that glyph, selected, imports it
     function dropOn(n, url) {
         gp.select(n)
         return glyphRows.importInto(n, String(url))
@@ -126,7 +119,6 @@ Flickable {
                                 width: 5; height: 5; radius: 2.5
                                 color: Theme.accent
                             }
-                            // the selection's ring; a file held over the cell rings it too
                             Rectangle {
                                 anchors.fill: parent
                                 anchors.margins: gcell.dropOver ? -2 : 0

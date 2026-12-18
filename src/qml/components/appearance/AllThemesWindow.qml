@@ -4,8 +4,6 @@ import ".."
 import "../.."
 import "themeprefs.js" as Prefs
 
-// Every theme in one place: find by name, narrow by light or dark, mine or
-// built in, see-through or not, favourites; a click wears it and the window stays.
 MeloWindow {
     id: all
     objectName: "allThemesWindow"
@@ -17,12 +15,11 @@ MeloWindow {
     minimumHeight: Theme.sp(320)
     property var hostWindow: null
     property string search: ""
-    property string tone: "all"        // all, light, dark
-    property string origin: "all"      // all, mine, builtIn
-    property string see: "all"         // all, glass
-    property string fav: "all"         // all, favourites
+    property string tone: "all"
+    property string origin: "all"
+    property string see: "all"
+    property string fav: "all"
     property string order: typeof Settings !== "undefined" ? String(Settings.uiGet("allThemesSort", "name")) : "name"
-    // what each theme is, read once per open: its window's lightness and alpha
     property var kinds: ({})
     function readKinds() {
         const out = ({})
@@ -57,7 +54,6 @@ MeloWindow {
         return Prefs.sorted(filtered, all.order, all.recents)
     }
 
-    // the Take parts panel for a theme, as its tile's menu opens it
     function takeParts(id) { take.begin(id) }
     function openBeside(host) {
         hostWindow = host
@@ -72,7 +68,6 @@ MeloWindow {
         openWindow()
         searchField.forceActiveFocus()
     }
-    // closed while parts are shown: as Cancel
     onVisibleChanged: if (!visible && take.visible) take.finish(false)
     onWidthChanged: if (visible) keep.restart()
     onHeightChanged: if (visible) keep.restart()
@@ -82,13 +77,11 @@ MeloWindow {
     }
     Timer { id: refocus; interval: 300; onTriggered: if (all.visible) all.requestActivate() }
 
-    // headerGrid: the search, the choices and the tiles are one grid ruled at gridRule, butting the frame
     readonly property bool grid: Theme.headerGrid
     readonly property real rule: Theme.gridRule
-    // a row of options, one chosen; in the grid each a cell sharing its rules
     component Choice: Row {
         id: ch
-        property var options: []        // [{ v, l }]
+        property var options: []
         property string value
         signal chose(string v)
         spacing: all.grid ? -all.rule : 0
@@ -112,18 +105,15 @@ MeloWindow {
         parent: all.body
         anchors.fill: parent
         anchors.margins: all.grid ? 0 : Theme.gap(10)
-        // in the grid the search cell's top rule is the title bar's black one
         anchors.topMargin: all.grid ? -all.rule : Theme.gap(10)
         Column {
             id: head
-            // over the tiles' top rules, which share its bottom one
             z: all.grid ? 1 : 0
             width: parent.width
             spacing: all.grid ? -all.rule : Theme.gap(8)
             InputField {
                 searchBox: true
                 textInput: searchField
-                // in the grid a cell from the title bar to the choices, under the frame at the sides
                 x: all.grid ? -all.rule : 0
                 width: parent.width + (all.grid ? 2 * all.rule : 0); height: Theme.ctl(28) + (all.grid ? 2 * all.rule : 0)
                 radius: Theme.radii.medium
@@ -140,7 +130,6 @@ MeloWindow {
                     onTextChanged: function() { all.search = searchField.text }
                     Keys.onEscapePressed: all.visible = false
                 }
-                // the placeholder step, where the ramp names one
                 InkText { x: Theme.gap(28) + (all.grid ? all.rule : 0); anchors.verticalCenter: parent.verticalCenter; visible: searchField.text.length === 0
                           text: "Search"; ink: "textFaint"
                           font { pixelSize: Theme.fs(12); family: Theme.fontFamily
@@ -150,7 +139,6 @@ MeloWindow {
             }
             Flow {
                 id: choices
-                // in the grid: the cells butt each other and the frame; its rules run the window's width
                 x: all.grid ? -all.rule : 0
                 width: parent.width + (all.grid ? all.rule : 0)
                 spacing: all.grid ? -all.rule : Theme.gap(12)
@@ -168,7 +156,6 @@ MeloWindow {
                          value: all.order; onChose: (v) => all.setOrder(v) }
             }
         }
-        // in the grid: the choices' row ruled under its whole width
         Rectangle { visible: all.grid; z: 2; x: -all.rule; y: head.height - all.rule
                     width: parent.width + 2 * all.rule; height: all.rule
                     color: Theme.roleColour(Theme.scoped("border", head)) }
@@ -176,8 +163,6 @@ MeloWindow {
             id: allGrid
             objectName: "allThemesGrid"
             anchors.top: head.bottom; anchors.topMargin: all.grid ? -all.rule : Theme.gap(10)
-            // the outer half-gaps outside the margins: tiles line up with the search field;
-            // in the grid the tiles are cells sharing their rules, the outer ones the frame's
             anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
             anchors.leftMargin: all.grid ? -all.rule : -gap / 2; anchors.rightMargin: all.grid ? 0 : -gap / 2
             ruled: all.grid ? all.rule : 0
@@ -188,14 +173,11 @@ MeloWindow {
             pinnable: true
             pins: all.favourites
             onPinToggled: (id) => Prefs.toggleFavourite(Settings, id)
-            // wearing a theme rebuilds the other windows' glass and can take
-            // the focus: this one keeps it, so typing and Esc stay here
             onPickRequested: (id) => { AppearanceDraft.pick(id, allChoice); refocus.restart() }
             onMenuRequested: (id, at, point) => {
                 const p = point ? at.mapToItem(null, point.x, point.y) : at.mapToItem(null, 0, at.height + 2)
                 const rows = AppearanceDraft.tileRows(id, allChoice, (t) => take.begin(t), all.favourites.indexOf(id) >= 0,
                                                       (t) => Prefs.toggleFavourite(Settings, t))
-                // wearing or taking moves the glass and can take the focus: this window keeps it
                 const keep = (r) => {
                     if (r.act) { const a = r.act; r.act = () => { a(); refocus.restart() } }
                     if (r.glyphAct) { const g = r.glyphAct; r.glyphAct = () => { g(); refocus.restart() } }
@@ -208,7 +190,6 @@ MeloWindow {
         EmptyNote { area: allGrid; visible: all.shownThemes.length === 0; text: "No themes"; size: 12; gutter: Theme.scrollGutter }
         ChoiceDialog { id: allChoice }
 
-        // ---- Take parts from a theme: chosen parts shown live on the worn one ----
         Rectangle {
             anchors.fill: parent
             visible: take.visible
@@ -221,9 +202,7 @@ MeloWindow {
             property string from: ""
             property var has: []
             property var chosen: []
-            // the parts of it edited, each with its revert glyph
             property var edited: []
-            // its colour presets, default first, and the one Colours takes; none under two
             property var palettes: []
             property string chosenPalette: ""
             visible: false
@@ -248,18 +227,15 @@ MeloWindow {
                 chosen = c
                 preview()
             }
-            // shown once the theme's pictures are decoded
             function preview() {
                 const f = from, t = taken()
                 AppearanceDraft.whenReady(f, "Previewing", () => ThemeBackend.previewTakeParts(f, t), "take")
             }
-            // picking a palette takes Colours in it
             function pickPalette(id) {
                 chosenPalette = id
                 if (chosen.indexOf("palette") < 0) toggle("palette", true)
                 else preview()
             }
-            // the preview ends, the part goes back, the preview is taken again over it
             function revert(part) {
                 AppearanceDraft.cancelReady()
                 ThemeBackend.endTakeParts(false, from, [])
@@ -311,8 +287,10 @@ MeloWindow {
                             size: Theme.glyph(11)
                             ink: revertHit.containsMouse ? "text" : "textSoft"
                             hovered: revertHit.containsMouse
+                            activeFocusOnTab: true
+                            onActivated: take.revert(partRow.modelData)
                             MouseArea { id: revertHit; anchors.fill: parent; hoverEnabled: true
-                                        onClicked: take.revert(partRow.modelData) }
+                                        onClicked: parent.activated() }
                         }
                         SelectHead {
                             id: paletteHead

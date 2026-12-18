@@ -1,11 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-// The Subscribe state a menu shows, and what its press does, for every
-// identity: one creator as YouTube Music names it (its Topic id) and as its
-// subscription stands (its OAC).
 const handlers = new Map<string, (p: any) => any>();
 vi.mock("./rpc", () => ({
   method: (n: string, fn: (p: any) => any) => { handlers.set(n, fn); },
@@ -44,8 +39,8 @@ import * as subs from "./subscriptions";
 import * as yt from "./yt-subscriptions";
 import { registerSubscriptionHandlers, linkRows, learnIds, setLinkNetForTest } from "./handlers/subscriptions";
 import type { LinkNet } from "./link-ids";
+import { tempDir } from "./test-temp";
 
-// the lookup as YouTube Music answers it: the artist's ids, nothing for anyone else
 const looked: string[] = [];
 const lookup = async (id: string) => {
   looked.push(id);
@@ -63,7 +58,7 @@ const press = async (on: boolean, target?: string) =>
   handlers.get(on ? "subs/subscribe" : "subs/unsubscribe")!({ channel: { id: TOPIC, name: "Artist" }, target });
 
 beforeEach(() => {
-  const dir = mkdtempSync(join(tmpdir(), "melo-subs-state-"));
+  const dir = tempDir("melo-subs-state-");
   setEnv({ dataDir: dir, musicDir: dir, ytdlpPath: "", osPrefersDark: false, appVersion: "test" });
   subs.forgetListsForTest();
   yt.forgetYoutubeListsForTest();
@@ -81,7 +76,6 @@ describe("a guest's own list", () => {
     await list();
     await linkRows(await list());
     expect(await state(TOPIC)).toBe(true);
-    // the list the menus read carries them too
     expect((await list())[0].ids).toEqual({ topic: TOPIC, artist: TOPIC });
   });
 
@@ -127,7 +121,7 @@ describe("signed in", () => {
 
   it("on the account only: subscribed under the Topic id once linked, and unsubscribes on YouTube", async () => {
     onYoutube();
-    expect(await state(TOPIC)).toBe(false);   // before its ids are learnt
+    expect(await state(TOPIC)).toBe(false);
     await linkRows(await list());
     expect(await state(TOPIC)).toBe(true);
     await press(false);
@@ -156,7 +150,6 @@ describe("signed in", () => {
 });
 
 describe("a song's creator", () => {
-  // a song names its artist by the Topic id, the list has the OAC with no other ids
   it("is looked up once when no row names it, and then reads subscribed", async () => {
     subs.importList("guest:A", JSON.stringify({ format: "melo-subscriptions", version: 1, channels: [{ id: OAC, name: "Artist" }] }));
     setLinkNetForTest(net());
@@ -164,7 +157,6 @@ describe("a song's creator", () => {
     await learnIds([TOPIC], subs.rowsFor(subs.identityOf("guest", "", "A"), null));
     expect(looked).toEqual([TOPIC]);
     expect(await state(TOPIC)).toBe(true);
-    // asked again: nothing more
     await handlers.get("subs/learn")!({ ids: [TOPIC] });
     expect(looked).toEqual([TOPIC]);
   });
@@ -197,8 +189,6 @@ describe("unsubscribe under learnt ids", () => {
     expect(await state(OAC)).toBe(false);
   });
 
-  // the every-account list changes only from its own row: an Unsubscribe of
-  // the account's or melo's copy leaves it, and the next one, of the every row, removes it
   it("an every-account copy stays until its own row is unsubscribed", async () => {
     subs.addChannel("guest:A", { id: OAC, name: "Artist" });
     subs.addChannel(subs.EVERY, { id: OAC, name: "Artist" });
@@ -226,7 +216,6 @@ describe("links.json", () => {
 
 describe("a row's name from its lookup", () => {
   const SATO = ch(30), SATO_TOPIC = ch(31);
-  // YouTube Music gives the romanisation in English, the own script when asked in Japanese
   const sato = (asks: Array<[string, string | undefined]>): LinkNet => net({
     lookup: async (id, hl) => {
       asks.push([id, hl]);
@@ -246,6 +235,17 @@ describe("a row's name from its lookup", () => {
     expect(clock - before).toBeGreaterThanOrEqual(5000);
     expect(subs.rowsFor(subs.identityOf("guest", "", "A"), null)[0].name).toBe("佐藤乃子");
     expect(subs.hasName(SATO)).toBe(true);
+  });
+
+  it("a channel's own-script name is its artist's original name", async () => {
+    subs.addChannel("guest:A", { id: SATO, name: "\u4f50\u85e4\u4e43\u5b50", ids: { topic: SATO_TOPIC } });
+    const got: Array<[string, string, string]> = [];
+    subs.onCreatorName((id, name, original) => got.push([id, name, original]));
+    setLinkNetForTest(sato([]));
+    await linkRows(subs.rowsFor(subs.identityOf("guest", "", "A"), null));
+    subs.setName([SATO], "\u4f50\u85e4\u4e43\u5b50", "ja");
+    subs.onCreatorName(null);
+    expect(got).toEqual([[SATO, "\u4f50\u85e4\u4e43\u5b50", "ja"]]);
   });
 
   it("a channel its list names in Latin takes the first answer: one request", async () => {

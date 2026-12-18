@@ -4,16 +4,12 @@ import "../../src/qml"
 import "../../src/qml/components"
 import "../../src/qml/views"
 
-// Home's feed outlives the page: a Home page destroyed leaves its rows, chips, continuation
-// and place in a HomeFeedStore, and the next Home page shows them without fetching.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_homefeedstore.qml
 Item {
     id: root
     width: 900; height: 600
 
     HomeFeedStore { id: feedStore }
     Component { id: homeComp; HomeView { anchors.fill: parent; layout: "grid"; store: feedStore } }
-    // a sidecar that counts what is asked of it and answers nothing
     QtObject { id: sidecar; property bool ready: false; property int calls: 0; function rpc(m, p, cb) { calls++ } }
 
     TestCase {
@@ -31,7 +27,6 @@ Item {
             hv.applyChips([{ text: "All", token: "", isSelected: false }, { text: "Music", token: "T-music", isSelected: true }])
             hv.activeChipToken = "T-music"
             waitForRendering(hv)
-            // its place: scrolled down
             let grid = null
             ;(function walk(it) { if (!grid && "cellWidth" in it && "reuseItems" in it && it.visible) grid = it; for (let i = 0; i < it.children.length; i++) walk(it.children[i]) })(hv)
             grid.contentY = 400
@@ -78,7 +73,6 @@ Item {
             const hv = createTemporaryObject(homeComp, root)
             hv.loadedOnce = true
             hv.handleBatch([row(1), row(2)], "")
-            // destroyed, it leaves its feed; then the identity or the source changes
             hv.destroy(); wait(20)
             verify(feedStore.saved !== null)
             feedStore.saved = Object.assign({}, feedStore.saved, { key: "someone else" })

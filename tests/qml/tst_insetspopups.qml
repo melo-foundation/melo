@@ -3,8 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// The popups read their edges from the theme: a menu's rows sit at the `menu`
-// inset, a field's text at the `field` one, per side.
 Item {
     id: root
     width: 400; height: 300
@@ -23,9 +21,6 @@ Item {
         }
         function cleanupTestCase() { Theme.held = false }
 
-        // NOT openAt(): it reaches for WindowCtl and MELO_FOCUS_DEBUG, which
-        // live in melo's binary and not in the test runner. The window's
-        // contents exist either way, which is all the edges need.
         function open() {
             menu.actions = [{ label: "One", act: () => {} }]
             const f = findChild(menu, "menuFlick")

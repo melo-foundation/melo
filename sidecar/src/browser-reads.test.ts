@@ -49,10 +49,10 @@ describe("reading a browser's store", () => {
     h.dump.mockRejectedValue(new KeyringError("kwallet-query failed with return code 1"));
     await expect(resolveCookies("browser", "chrome", "")).rejects.toBeInstanceOf(KeyringError);
     expect(browserUnread("chrome")).toBe(true);
-    forgetBrowser("chrome");   // an account menu opening
+    forgetBrowser("chrome");
     await expect(resolveCookies("browser", "chrome", "")).rejects.toBeInstanceOf(KeyringError);
     expect(h.dump).toHaveBeenCalledTimes(1);
-    retryBrowser("chrome");    // Use browser account
+    retryBrowser("chrome");
     h.dump.mockResolvedValue(jar);
     await resolveCookies("browser", "chrome", "");
     expect(browserUnread("chrome")).toBe(false);
@@ -61,11 +61,11 @@ describe("reading a browser's store", () => {
 
   it("a stream's keyring complaint marks the browser only when melo's read lacked the sign-in too", async () => {
     noteKeyringFailure("brave", "ERROR: failed to read from keyring");
-    expect(browserUnread("brave")).toBe(false);             // nothing read: not known
+    expect(browserUnread("brave")).toBe(false);
     h.dump.mockResolvedValue(jar);
     await resolveCookies("browser", "brave", "");
     noteKeyringFailure("brave", "ERROR: failed to read from keyring");
-    expect(browserUnread("brave")).toBe(false);             // signed in anyway
+    expect(browserUnread("brave")).toBe(false);
     forgetBrowser("brave");
     h.dump.mockResolvedValue([{ ...jar[0], name: "PREF" }]);
     await resolveCookies("browser", "brave", "");
@@ -73,7 +73,7 @@ describe("reading a browser's store", () => {
     expect(browserUnread("brave")).toBe(false);
     noteKeyringFailure("brave", "ERROR: failed to read from keyring");
     expect(browserUnread("brave")).toBe(true);
-    clearCookieCache();        // an identity switch
+    clearCookieCache();
     expect(browserUnread("brave")).toBe(false);
   });
 });

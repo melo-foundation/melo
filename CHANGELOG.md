@@ -1,30 +1,5 @@
 # Changelog
 
-## Alpha 5.2
-
-### Security Fixes
-
-**Security update.**
-
-- Fix a yt-dlp update installing an older yt-dlp
-- Fix a yt-dlp update checking its download against another release's checksums
-- Fix the nightly AppImage offering an older build
-- Fix Update on Windows opening a page that is not a melo release
-- Fix the dnf repository file skipping the repository signature check
-- Improve build security
-
-### Fixes
-
-- Fix a tag lookup overwriting a hand edit
-- Fix a tag lookup that finds nothing dropping the album, year and cover
-- Fix an early edit dropping an imported file's tags
-- Fix a track given another album keeping the old album's cover
-- Fix cookie copies staying on disk after a crash
-- Fix Send plays to YouTube taking effect only on the next song
-- Fix the window freezing while video turns on
-- Fix quitting leaving a silence scan running
-- Stop melo opening a library from a newer version
-
 ## Alpha 5.1
 
 ### Security Fixes

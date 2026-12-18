@@ -2,9 +2,6 @@ import QtQuick
 import QtTest
 import "../../src/qml/components/appearance/themeprefs.js" as Prefs
 
-// The shelf: the worn theme, then the favourites, then the recently worn,
-// each once, only themes that exist; both live in the settings, and the old
-// pins are read as favourites.
 Item {
     QtObject {
         id: fake
@@ -34,8 +31,6 @@ Item {
             Prefs.toggleFavourite(fake, "d")
             compare(fake.uiGet("themeFavourites", null), ["b", "c", "d"])
         }
-        // the shelf topped up from the built-ins: a light, a see-through and a
-        // square-cornered look first, never one already shown, the same every time
         readonly property var looks: [
             { id: "dark", builtIn: true, k: { l: 0.06, h: 0, s: 0, light: false, glass: false, square: false } },
             { id: "dark2", builtIn: true, k: { l: 0.08, h: 0, s: 0, light: false, glass: false, square: false } },
@@ -51,12 +46,11 @@ Item {
             const got = Prefs.fill(looks, ["dark"], kinds(), 3).map(t => t.id)
             compare(got.length, 3)
             verify(got.indexOf("dark") < 0)
-            verify(got.indexOf("mine") < 0)      // built-ins only
+            verify(got.indexOf("mine") < 0)
             const k = kinds()
             verify(got.some(id => k[id].light))
             verify(got.some(id => k[id].glass))
             verify(got.some(id => k[id].square))
-            // the near twin of what is shown comes last, if at all
             verify(Prefs.fill(looks, ["dark"], kinds(), 5).map(t => t.id).indexOf("dark2") < 0)
         }
         function test_fill_is_deterministic_and_skips_shown() {
@@ -92,7 +86,6 @@ Item {
             compare(Prefs.sorted(ts, "oldest", []).map(t => t.id), ["old", "a", "b", "z"])
             compare(Prefs.sorted(ts, "recent", ["b", "z"]).map(t => t.id), ["b", "z", "a", "old"])
         }
-        // a pick on the shelf leaves every tile where it was; a new theme on it re-lays the row
         function test_steady_keeps_the_row_when_the_same_themes_show() {
             const t = (ids) => ids.map(id => ({ id: id, name: id.toUpperCase() }))
             const prev = t(["modern", "gel", "hifi"])
@@ -101,7 +94,6 @@ Item {
             compare(Prefs.steady(prev, t(["modern", "gel"])).map(x => x.id), ["modern", "gel"])
             compare(Prefs.steady([], t(["a"])).map(x => x.id), ["a"])
             verify(Prefs.steady(prev, t(["gel", "hifi", "modern"])) === prev)
-            // a renamed theme takes its new name in its old place
             const renamed = Prefs.steady(prev, [{ id: "gel", name: "Gel 2" }, { id: "modern", name: "MODERN" }, { id: "hifi", name: "HIFI" }])
             compare(renamed.map(x => x.name), ["MODERN", "Gel 2", "HIFI"])
         }

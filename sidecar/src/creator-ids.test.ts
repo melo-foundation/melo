@@ -3,8 +3,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArtistIds, parseMusicArtistPage, normalizeCreator, shareEntityId } from "./creators";
 
-// YouTube Music artist pages as a guest gets them (headers only): the Topic id
-// is in the share entity, the subscribe target in the subscribe button
 const page = (n: string) => JSON.parse(readFileSync(join(__dirname, "../test-fixtures/creator-ids", n + ".json"), "utf-8"));
 
 const cases = [
@@ -19,7 +17,6 @@ describe("artist ids from a YouTube Music page", () => {
       for (const f of c.files) {
         expect(parseArtistIds(page(f))).toEqual({ header: "immersive", subscribeId: c.oac, topicId: c.topic });
         expect(parseMusicArtistPage(page(f)).topicId).toBe(c.topic);
-        // asked by either id, the subscribe target is the OAC
         for (const asked of [c.oac, c.topic]) {
           const cr = normalizeCreator(asked, parseMusicArtistPage(page(f)), null);
           expect(cr.id).toBe(c.oac);

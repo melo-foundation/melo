@@ -2,8 +2,6 @@ import QtQuick
 import QtTest
 import "../../src/qml/components/creatormenu.js" as CM
 
-// The creator entries every menu shares: what shows per item kind and per
-// subscription state, and what each entry does.
 Item {
     readonly property string a: "UCaaaaaaaaaaaaaaaaaaaaaa"
     readonly property string b: "UCbbbbbbbbbbbbbbbbbbbbbb"
@@ -21,7 +19,9 @@ Item {
     QtObject {
         id: nav
         property var opened: []
-        function openCreator(ref) { opened = opened.concat([(ref.id || "video:" + ref.videoId) + " " + ref.name]) }
+        function openCreator(ref) {
+            opened = opened.concat([ref.artist ? "artist " + ref.owner + " " + ref.name : (ref.id || "video:" + ref.videoId) + " " + ref.name])
+        }
     }
 
     TestCase {
@@ -44,7 +44,6 @@ Item {
             compare(store.calls, ["sub " + a])
         }
 
-        // a song's creator no row names is handed to the store to look up; a subscribed one is not
         function test_unknown_creator_is_learnt() {
             CM.creatorActs({ id: "v", artists: ["X"], artistIds: [b], channelId: a }, store, nav)
             compare(store.learnt, [b])
@@ -63,7 +62,6 @@ Item {
         }
 
         function test_several_artists_one_go_to_channel_panel() {
-            // a search row holds them one a line; a queue row as lists
             for (const t of [{ id: "v", channelId: a, artists: "A\nB", artistIds: a + "\n" + b },
                              { id: "v", channelId: a, artists: ["A", "B"], artistIds: [a, b] }]) {
                 let opened = null
@@ -87,7 +85,6 @@ Item {
                     ["Go to channel", "Subscribe"])
         }
 
-        // a YouTube video whose result carried no channel id: Go to channel alone, which finds it
         function test_video_without_channel_id_finds_it() {
             for (const t of [{ id: "dQw4w9WgXcQ", title: "Song" },
                              { id: "dQw4w9WgXcQ", channel: "Uploader" },
@@ -103,8 +100,50 @@ Item {
         }
 
         function test_no_youtube_video_no_go_to() {
-            compare(CM.creatorActs({ id: "local-1", source: "local", channel: "X" }, store, nav), [])
             compare(CM.creatorActs({ id: "dQw4w9WgXcQ", source: "soundcloud" }, store, nav), [])
+            compare(CM.creatorActs({ id: "local-1", channel: "" }, store, nav), [])
+        }
+
+        function test_a_soundcloud_row_goes_to_its_artist() {
+            const acts = CM.creatorActs({ id: "sc:1", source: "soundcloud", channel: "Uploader", artists: ["Kikuo"] }, store, nav)
+            compare(labels(acts), ["Go to artist"])
+            verify(acts[0].rule === true)
+            acts[0].act()
+            compare(nav.opened, ["artist  Kikuo"])
+            compare(store.calls, [])
+        }
+
+        function test_a_file_row_goes_to_its_tag_artist() {
+            const acts = CM.creatorActs({ id: "local-17", channel: "Kikuo", title: "Love me" }, store, nav)
+            compare(labels(acts), ["Go to artist"])
+            acts[0].act()
+            compare(nav.opened, ["artist  Kikuo"])
+        }
+
+        function test_a_plugin_row_goes_to_its_artist_by_owner() {
+            const acts = CM.creatorActs({ id: "jellyfin:1", source: "jellyfin", channel: "A",
+                                          artists: ["A"], artistIds: ["artist:jellyfin:a1"] }, store, nav)
+            compare(labels(acts), ["Go to artist"])
+            acts[0].act()
+            compare(nav.opened, ["artist artist:jellyfin:a1 A"])
+        }
+
+        function test_several_credited_artists_one_panel() {
+            let opened = null
+            const t = { id: "jellyfin:2", source: "jellyfin", artists: "A\nB", artistIds: "artist:jellyfin:a1\n" }
+            const acts = CM.creatorActs(t, store, nav, (gx, gy, cs) => opened = cs)
+            compare(labels(acts), ["Go to artist"])
+            verify(acts[0].sub === true)
+            acts[0].act(1, 2)
+            compare(opened, [{ artist: true, id: "", owner: "artist:jellyfin:a1", name: "A" }, { artist: true, id: "", owner: "", name: "B" }])
+            compare(store.calls, [])
+        }
+
+        function test_a_youtube_row_is_unchanged() {
+            compare(labels(CM.creatorActs({ id: "dQw4w9WgXcQ", source: "youtube", channel: "Uploader", channelId: a }, store, nav)),
+                    ["Go to channel", "Subscribe"])
+            compare(labels(CM.creatorActs({ id: "dQw4w9WgXcQ", channel: "Uploader" }, store, nav)), ["Go to channel"])
+            compare(CM.artistsOf({ id: "dQw4w9WgXcQ", channel: "Uploader" }), [])
         }
 
         function test_library_row_uses_the_channel_name() {

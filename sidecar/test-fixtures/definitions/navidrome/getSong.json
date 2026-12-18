@@ -1,0 +1,72 @@
+{
+    "subsonic-response": {
+        "status": "ok",
+        "version": "1.16.1",
+        "type": "navidrome",
+        "serverVersion": "0.65.0 (b2debbb3)",
+        "openSubsonic": true,
+        "song": {
+            "id": "7rX3HhL49yhsAioCr3D1vC",
+            "parent": "5EAxjEKFkkdzpEbkRD6DZy",
+            "isDir": false,
+            "title": "\u591c\u660e\u3051\u306e\u6b4c",
+            "album": "\u6771\u4eac\u306e\u591c",
+            "artist": "\u30c6\u30b9\u30c8\u697d\u56e3",
+            "track": 1,
+            "year": 2026,
+            "genre": "Test",
+            "coverArt": "mf-7rX3HhL49yhsAioCr3D1vC",
+            "size": 10174988,
+            "contentType": "audio/flac",
+            "suffix": "flac",
+            "duration": 40,
+            "bitRate": 2033,
+            "path": "\u30c6\u30b9\u30c8\u697d\u56e3/\u6771\u4eac\u306e\u591c/01 - \u591c\u660e\u3051\u306e\u6b4c.flac",
+            "created": "2026-12-10T14:15:14.593330805Z",
+            "albumId": "5EAxjEKFkkdzpEbkRD6DZy",
+            "artistId": "7rpLhKGsQXJS5PQpgsHTAB",
+            "type": "music",
+            "bpm": 0,
+            "comment": "",
+            "sortName": "\u591c\u660e\u3051\u306e\u6b4c",
+            "mediaType": "song",
+            "musicBrainzId": "",
+            "isrc": [],
+            "genres": [
+                {
+                    "name": "Test"
+                }
+            ],
+            "replayGain": {
+                "trackGain": -2,
+                "albumGain": 0.6,
+                "trackPeak": 0.506991,
+                "albumPeak": 0.506991
+            },
+            "channelCount": 2,
+            "samplingRate": 96000,
+            "bitDepth": 24,
+            "moods": [],
+            "artists": [
+                {
+                    "id": "7rpLhKGsQXJS5PQpgsHTAB",
+                    "name": "\u30c6\u30b9\u30c8\u697d\u56e3"
+                }
+            ],
+            "displayArtist": "\u30c6\u30b9\u30c8\u697d\u56e3",
+            "albumArtists": [
+                {
+                    "id": "7rpLhKGsQXJS5PQpgsHTAB",
+                    "name": "\u30c6\u30b9\u30c8\u697d\u56e3"
+                }
+            ],
+            "displayAlbumArtist": "\u30c6\u30b9\u30c8\u697d\u56e3",
+            "contributors": [],
+            "displayComposer": "",
+            "explicitStatus": "",
+            "groupings": [],
+            "works": [],
+            "movements": []
+        }
+    }
+}

@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from "vitest";
-import { readFileSync, mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 vi.mock("./settings", async (orig) => ({
@@ -15,8 +14,8 @@ import {
   parseLibraryPlaylists, parseYoutubePlaylists, mergeAccountPlaylists, fetchAccountPlaylists, accountPlaylists, cachedAccountPlaylists,
   forgetAccountPlaylistsForTest, READ_GAP_MS, type AccountPlaylist,
 } from "./account-playlists";
+import { tempDir } from "./test-temp";
 
-// Hand-built in YouTube.js's shapes, every value fake (test-fixtures/signed-in/README.txt)
 const fx = (n: string) => JSON.parse(readFileSync(join(__dirname, "..", "test-fixtures", "signed-in", n + ".json"), "utf-8"));
 const who: ["browser", string, string] = ["browser", "firefox", ""];
 const OWN = "PLfakeownplaylist0000000000000001", SAVED = "PLfakesavedplaylist000000000000002";
@@ -90,7 +89,7 @@ describe("account playlists: requests", () => {
   let answers: Record<string, () => { status: number; data: any }> = {};
   beforeEach(() => {
     sent.length = 0;
-    const dir = mkdtempSync(join(tmpdir(), "melo-ap-"));
+    const dir = tempDir("melo-ap-");
     setEnv({ dataDir: dir, musicDir: dir, ytdlpPath: "", osPrefersDark: false, appVersion: "test" });
     forgetAccountPlaylistsForTest();
     answers = {
@@ -186,13 +185,12 @@ describe("account playlists: requests", () => {
     let now = 1_000_000;
     const first = deps({ now: () => now });
     expect((await accountPlaylists("browser:firefox", true, first.d)).playlists.length).toBe(7);
-    forgetAccountPlaylistsForTest();   // a new start
+    forgetAccountPlaylistsForTest();
     const next = deps({ now: () => now });
     const r = await accountPlaylists("browser:firefox", false, next.d);
     expect(r.playlists.length).toBe(7);
     expect(next.reads.n).toBe(0);
     expect(cachedAccountPlaylists("browser:firefox")?.at).toBe(now);
-    // a Library open within the gap: the copy
     await accountPlaylists("browser:firefox", true, next.d);
     expect(next.reads.n).toBe(0);
     now += READ_GAP_MS;

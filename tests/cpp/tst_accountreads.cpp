@@ -7,19 +7,14 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 
-// Which browser stores melo reads, and when: at start only the one in use,
-// and only with its permission; an account menu opening reads none; a browser
-// is read once picked, and one melo may not read asks first.
-
 class FakeSettings : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString cookieSource MEMBER cookieSource NOTIFY changed)
     Q_PROPERTY(QString cookieProfile MEMBER cookieProfile NOTIFY changed)
     Q_PROPERTY(QString browser MEMBER browser NOTIFY changed)
     Q_PROPERTY(QString streamCookieSource MEMBER streamCookieSource NOTIFY changed)
+    Q_PROPERTY(QString legacyLogin MEMBER legacyLogin NOTIFY changed)
     Q_PROPERTY(QString metadataAutoEnrich MEMBER metadataAutoEnrich NOTIFY changed)
-    Q_PROPERTY(bool tagLastfm MEMBER tagLastfm NOTIFY changed)
-    Q_PROPERTY(QString lastfmApiKey MEMBER lastfmApiKey NOTIFY changed)
     Q_PROPERTY(QString dataDir MEMBER dataDir NOTIFY changed)
     Q_PROPERTY(QString homeSource MEMBER homeSource NOTIFY changed)
     Q_PROPERTY(QString language MEMBER language NOTIFY changed)
@@ -44,8 +39,8 @@ public:
     bool on = true, off = false;
     QVariantMap ui;
     QString cookieSource = "guest", cookieProfile = "Default", browser = "firefox";
-    QString streamCookieSource = "same", metadataAutoEnrich = "new", lastfmApiKey, dataDir = "/nonexistent";
-    bool tagLastfm = false;
+    QString legacyLogin = "used";
+    QString streamCookieSource = "same", metadataAutoEnrich = "new", dataDir = "/nonexistent";
     Q_INVOKABLE QVariant uiGet(const QString&, const QVariant& fallback = {}) const { return fallback; }
     Q_INVOKABLE void uiSet(const QString&, const QVariant&) {}
 signals:
@@ -65,14 +60,13 @@ signals:
     void changed();
 };
 
-// Answers the account calls at once and records every cookies/status asked.
 class FakeSidecar : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool ready READ ready NOTIFY readyChanged)
 public:
     QQmlEngine* engine = nullptr;
-    QStringList statusAsked;   // "browser:<id>" or "guest:<profile>"
-    QStringList freshAsked;    // the asks that re-read the browser's store
+    QStringList statusAsked;
+    QStringList freshAsked;
     int imports = 0;
     bool ready() const { return true; }
     Q_INVOKABLE void rpc(const QString& method, const QVariantMap& params, QJSValue cb) {
@@ -159,7 +153,6 @@ private slots:
         QCOMPARE(sidecar_.browsersAsked(), QStringList{});
     }
 
-    // a menu opening re-reads exactly the browsers melo may read
     void accountMenuReadsOnlyAllowedBrowsers() {
         settings_.browserAccess = {{"chrome", true}};
         std::unique_ptr<QObject> o(make("import QtQuick\nimport \".\"\nQtObject { function menu() { AccountStore.refresh(true) } }"));
@@ -177,7 +170,6 @@ private slots:
         QCOMPARE(sidecar_.browsersAsked(), QStringList{});
     }
 
-    // the title bar and setup pick through AccountStore.choose with their own dialog
     void pickingAnAllowedBrowserReadsOnlyIt() {
         settings_.browserAccess = {{"chrome", true}};
         std::unique_ptr<QObject> o(make("import QtQuick\nimport \".\"\nimport \"components\"\n"
@@ -186,14 +178,12 @@ private slots:
         QVERIFY(o);
         QTRY_VERIFY(o->findChild<QObject*>("p"));
         QTest::qWait(20);
-        // one pick: switched to it and read afresh, no dialog
         QMetaObject::invokeMethod(o.get(), "pick", Q_ARG(QVariant, QVariant(QStringLiteral("chrome"))));
         QVERIFY(!o->findChild<QObject*>("p")->property("visible").toBool());
         QCOMPARE(settings_.cookieSource, QString("browser"));
         QCOMPARE(settings_.browser, QString("chrome"));
         QTRY_VERIFY(sidecar_.freshAsked.contains("browser:chrome"));
         QCOMPARE(sidecar_.browsersAsked().filter("firefox"), QStringList{});
-        // away and back again: one pick, read again
         QMetaObject::invokeMethod(o.get(), "pick", Q_ARG(QVariant, QVariant(QStringLiteral("Default"))));
         QCOMPARE(settings_.cookieSource, QString("guest"));
         sidecar_.freshAsked.clear();
@@ -232,12 +222,10 @@ private slots:
         QMetaObject::invokeMethod(o.get(), "pick", Q_ARG(QVariant, QVariant(QStringLiteral("firefox"))));
         QMetaObject::invokeMethod(p->findChild<QObject*>("promptOk"), "clicked");
         QVERIFY(settings_.browserAccess.value("firefox").toBool());
-        // Allow switches to it at once
         QCOMPARE(settings_.cookieSource, QString("browser"));
         QCOMPARE(settings_.browser, QString("firefox"));
         QTRY_VERIFY(sidecar_.freshAsked.contains("browser:firefox"));
         QCOMPARE(sidecar_.browsersAsked().filter("chrome"), QStringList{});
-        // asked once: the next pick of it reads without asking
         sidecar_.freshAsked.clear();
         QMetaObject::invokeMethod(o.get(), "pick", Q_ARG(QVariant, QVariant(QStringLiteral("chrome"))));
         QVERIFY(p->property("visible").toBool());
@@ -245,7 +233,6 @@ private slots:
         QCOMPARE(sidecar_.freshAsked, QStringList{});
     }
 
-    // the window loads against stubs; its look is not under test
     void setupOpensWithoutReadingBrowsers() {
         const QtMessageHandler prev = qInstallMessageHandler([](QtMsgType t, const QMessageLogContext&, const QString& m) {
             if (t != QtWarningMsg) std::fprintf(stderr, "%s\n", qPrintable(m));
@@ -259,8 +246,6 @@ private slots:
         QCOMPARE(sidecar_.browsersAsked(), QStringList{});
     }
 
-    // Settings opens without reading a browser, and so does its Account/Profile
-    // dropdown; picking a browser there asks first
     void settingsReadsNoBrowserUntilOnePickedAndAllowed() {
         const QtMessageHandler prev = qInstallMessageHandler([](QtMsgType t, const QMessageLogContext&, const QString& m) {
             if (t != QtWarningMsg) std::fprintf(stderr, "%s\n", qPrintable(m));
@@ -292,7 +277,6 @@ private slots:
         QCOMPARE(settings_.cookieSource, QString("browser"));
     }
 
-    // the import asks as the menu does
     void importAsksFirst() {
         const QtMessageHandler prev = qInstallMessageHandler([](QtMsgType t, const QMessageLogContext&, const QString& m) {
             if (t != QtWarningMsg) std::fprintf(stderr, "%s\n", qPrintable(m));
@@ -312,14 +296,12 @@ private slots:
         QMetaObject::invokeMethod(o->findChild<QObject*>("importButton"), "clicked");
         QMetaObject::invokeMethod(p->findChild<QObject*>("promptOk"), "clicked");
         QTRY_COMPARE(sidecar_.imports, 1);
-        // allowed: the next import does not ask
         QTRY_VERIFY(!o->property("importing").toBool());
         QMetaObject::invokeMethod(o->findChild<QObject*>("importButton"), "clicked");
         QVERIFY(!p->property("visible").toBool());
         QTRY_COMPARE(sidecar_.imports, 2);
     }
 
-    // a row per browser, on while allowed; off is saved
     void settingsRowTurnsABrowserOff() {
         const QtMessageHandler prev = qInstallMessageHandler([](QtMsgType t, const QMessageLogContext&, const QString& m) {
             if (t != QtWarningMsg) std::fprintf(stderr, "%s\n", qPrintable(m));
@@ -329,7 +311,6 @@ private slots:
         std::unique_ptr<QObject> o(make("import QtQuick\nimport \"components\"\nSettingsWindow { }"));
         QVERIFY(o);
         QMetaObject::invokeMethod(o.get(), "open", Q_ARG(QVariant, QVariant(QStringLiteral("personalization"))));
-        // Repeater rows are in the visual tree, not QObject children
         auto* window = qobject_cast<QQuickWindow*>(o.get());
         QVERIFY(window);
         std::function<QQuickItem*(QQuickItem*, const QString&)> find = [&](QQuickItem* it, const QString& n) -> QQuickItem* {
@@ -359,8 +340,6 @@ private slots:
         QCOMPARE(sidecar_.browsersAsked(), QStringList{});
     }
 
-    // Browser mode: setup and Settings re-read no store; the account dropdown
-    // re-reads the allowed browsers only
     void browserModeDropdownReReadsAllowedOnly() {
         const QtMessageHandler prev = qInstallMessageHandler([](QtMsgType t, const QMessageLogContext&, const QString& m) {
             if (t != QtWarningMsg) std::fprintf(stderr, "%s\n", qPrintable(m));

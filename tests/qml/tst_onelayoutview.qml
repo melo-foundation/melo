@@ -2,9 +2,6 @@ import QtQuick
 import QtTest
 import "../../src/qml/views"
 
-// A page builds delegates only in the view its layout shows; switching the
-// layout fills the other view within the frame that shows it.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_onelayoutview.qml
 Item {
     id: rootItem
     width: 700; height: 500
@@ -37,7 +34,6 @@ Item {
 
         function test_switch_fills_in_the_same_frame() {
             sv.layout = "list"
-            // no wait: the view the switch shows is filled before the next frame is drawn
             const now = shown(true)
             compare(now.length, 1)
             compare(now[0].count, 40)

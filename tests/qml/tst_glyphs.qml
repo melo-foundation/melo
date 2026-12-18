@@ -3,9 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// A theme may replace a glyph: `glyphs` is keyed by glyph name in the table's
-// shape, and a name it lacks draws the built-in.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_glyphs.qml
 Item {
     width: 200; height: 200
 
@@ -16,8 +13,6 @@ Item {
         name: "Glyphs"
         when: windowShown
 
-        // the plain Glyph is Icon's first child; the twin only exists for a
-        // styled ink, and these two are drawn in a plain colour
         function glyphOf(icon) {
             for (const c of icon.children) if (c.spec !== undefined) return c
             return null
@@ -39,7 +34,6 @@ Item {
             compare(g.spec.paths, ["M0 0L10 10", "M0 10L10 0"])
             compare(g.vb, 10)
             compare(g.swRaw, 1.5)
-            // and the one it did not name is still the built-in
             compare(glyphOf(paused).spec.paths, Theme.glyphDefaults.pause.paths)
         }
 

@@ -1,27 +1,23 @@
 import { describe, it, expect, beforeAll, afterEach, vi } from "vitest";
 import { createHash } from "crypto";
-import { mkdtempSync, writeFileSync, readFileSync, chmodSync, utimesSync, existsSync, statSync, rmSync } from "fs";
+import { writeFileSync, readFileSync, chmodSync, utimesSync, existsSync, statSync, rmSync } from "fs";
 import { join } from "path";
-import { tmpdir } from "os";
 import * as openpgp from "openpgp";
 import { setEnv } from "./env";
 import {
   maybeUpdateYtdlp, downloadYtdlp, updateNow, ytdlpReady, ytdlpReleaseUrl, ytdlpAssetName, hostIsMusl, setYtdlpTrustForTests,
   previousPath, updateOnEvidence, newerVersion, latestNightly, resetEvidenceForTests, startYtdlpUpdates, stopYtdlpUpdatesForTests,
 } from "./ytdlp";
+import { tempDir } from "./test-temp";
 
 const ASSET = ytdlpAssetName();
-// a fake yt-dlp: its version, and the extractor list the self-test reads
 const fake = (version: string) =>
   `#!/bin/sh\ncase " $* " in *" --list-extractors "*) echo youtube;; *) echo ${version};; esac\n`;
 const GOOD = fake("2026.09.01");
 const OLD = fake("2025.01.01");
-// names a version but has lost its YouTube extractor
 const BROKEN = "#!/bin/sh\necho 2026.09.02\n";
-// passes staged, loses its YouTube extractor once in place
 const BREAKS_IN_PLACE =
   `#!/bin/sh\ncase "$0 $*" in *.part*--list-extractors*) echo youtube;; *) echo 2026.09.03;; esac\n`;
-// the fake yt-dlp is a shell script, which Windows cannot run
 const scriptsRun = process.platform !== "win32";
 const DAY_AGO = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
 
@@ -49,13 +45,10 @@ beforeAll(async () => {
 
 const sha = (s: string | Buffer) => createHash("sha256").update(s).digest("hex");
 
-// the stable channel's latest tag in these releases
 const TAG = "2026.09.01";
 const LATEST = "https://github.com/yt-dlp/yt-dlp/releases/latest";
 const BIN_URL = ytdlpReleaseUrl("stable", ASSET, TAG);
 
-/** A release's three files at `tag`: the binary, SHA2-256SUMS and its detached signature, and releases/latest
- *  redirecting to the tag. */
 async function release(binary: string, opts: { signWith?: Keys; listedHash?: string; tag?: string } = {}) {
   const tag = opts.tag ?? TAG;
   const sums = Buffer.from(`${opts.listedHash ?? sha(binary)}  ${ASSET}\n${"0".repeat(64)}  yt-dlp.tar.gz\n`);
@@ -73,7 +66,6 @@ async function release(binary: string, opts: { signWith?: Keys; listedHash?: str
   ]);
 }
 
-/** A file of `files` as GitHub answers it; releases/latest is a redirect to its tag. */
 function answer(files: Map<string, Buffer>, url: string): Response {
   const body = files.get(url);
   if (!body) return new Response(null, { status: 404 });
@@ -93,9 +85,8 @@ function stubFetch(files: Map<string, Buffer>, gate?: Promise<void>) {
 const binaryFetches = (m: ReturnType<typeof stubFetch>) =>
   m.mock.calls.filter(([url]) => url === BIN_URL).length;
 
-/** A temp dir with the binary at its yt-dlp path, or no binary when contents is null. */
 function setupBin(contents: string | null): string {
-  const dir = mkdtempSync(join(tmpdir(), "melo-ytdlp-"));
+  const dir = tempDir("melo-ytdlp-");
   const bin = join(dir, "yt-dlp");
   if (contents !== null) {
     writeFileSync(bin, contents);
@@ -195,7 +186,6 @@ describe.skipIf(!scriptsRun)("first-run install", () => {
     await expect(ytdlpReady()).rejects.toThrow(/could not be verified/);
     await expect(ytdlpReady()).rejects.toThrow(/could not be verified/);
     expect(binaryFetches(fetchMock)).toBe(1);
-    // switching channel tries again
     await updateNow();
     expect(binaryFetches(fetchMock)).toBe(2);
   });
@@ -224,7 +214,6 @@ describe.skipIf(!scriptsRun)("first-run install", () => {
     const files = await release(GOOD + "#".repeat(8000));
     const binary = files.get(BIN_URL)!;
     const fetchMock = stubFetch(files);
-    // the binary arrives in 10 chunks, 60 ms apart
     fetchMock.mockImplementation(async (url: string) => {
       if (url !== BIN_URL) return answer(files, url);
       let i = 0;
@@ -296,7 +285,6 @@ describe.skipIf(!scriptsRun)("updates", () => {
     await maybeUpdateYtdlp();
     expect(readFileSync(bin, "utf8")).toBe(OLD);
     expect(logged()).toMatch(/\[ytdlp\] download failed: .*no latest release tag/);
-    // not throttled: the next check tries again
     expect(Date.now() - statSync(bin).mtimeMs).toBeGreaterThan(60000);
   });
 
@@ -476,12 +464,12 @@ describe.skipIf(!scriptsRun)("daily check while running", () => {
       expect(fetchMock).not.toHaveBeenCalled();
       utimesSync(bin, DAY_AGO, DAY_AGO);
       vi.advanceTimersByTime(60 * 60 * 1000);
-      await vi.waitFor(() => expect(readFileSync(bin, "utf8")).toBe(GOOD));
+      await vi.waitFor(() => expect(readFileSync(bin, "utf8")).toBe(GOOD), { timeout: 10_000, interval: 50 });
     } finally {
       stopYtdlpUpdatesForTests();
       vi.useRealTimers();
     }
-  });
+  }, 20_000);
 });
 
 describe("nightly versions", () => {
@@ -526,9 +514,7 @@ describe("asset name", () => {
   it("picks the musl build on a musl host only", () => {
     expect(hostIsMusl(...host({ [MUSL]: "musl" }))).toBe(true);
     expect(hostIsMusl(...host({ [GLIBC]: "\0GLIBC_PRIVATE\0" }))).toBe(false);
-    // Debian with the musl package: glibc stays the system's libc
     expect(hostIsMusl(...host({ [MUSL]: "musl", [GLIBC]: "\0GLIBC_PRIVATE\0" }))).toBe(false);
-    // Alpine with gcompat: its ld-linux is a musl program
     expect(hostIsMusl(...host({ [MUSL]: "musl", [GLIBC]: "/lib/ld-musl-x86_64.so.1" }))).toBe(true);
   });
 

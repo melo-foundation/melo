@@ -4,8 +4,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// A menu is as wide as its longest label needs, theme insets included: no label elides, on every
-// built-in theme as it ships (monospace faces, capitals, the hover marker's column).
 Item {
     id: root
     width: 600; height: 400
@@ -58,13 +56,11 @@ Item {
             Theme.tsChanged()
             drop.actions = root.labels
             drop.width = drop.fitWidth(root.labels)
-            // a hidden window does not size its content; a shown one fills it to its width
             drop.contentItem.width = drop.width
             wait(50)
             noneCut(drop.contentItem, "drop menu")
         }
 
-        // taller entries: every label still fits and the menu is as tall as its rows
         function test_context_with_tall_rows() {
             Theme.ts.menuRowHeight = 32
             Theme.tsChanged()
@@ -81,7 +77,6 @@ Item {
             for (const r of rows) compare(r.height, 32)
         }
 
-        // entries in a large, heavy label step, and a keys column in the plain type: nothing is cut
         function test_context_in_a_label_step() {
             Theme.ts.typeRamp = { label: { size: 18, weight: 800 } }
             Theme.tsChanged()
@@ -102,7 +97,6 @@ Item {
         }
     
 
-        // every built-in theme as it ships: a context menu's and a dropdown's entries are whole
         function test_shipped_themes_data() {
             return ["modern", "gel", "hifi", "raw", "swiss", "brutalissimo", "concrete-raw", "signal"].map((t) => ({ tag: t, id: t }))
         }
@@ -110,7 +104,6 @@ Item {
             const r = new XMLHttpRequest()
             r.open("GET", Qt.resolvedUrl("../../src/qml/themes/" + data.id + "/theme.json"), false)
             r.send()
-            // themes that do not ship are absent from a shipped tree
             if (!r.responseText && ["raw", "signal", "concrete-raw", "swiss"].indexOf(data.id) >= 0) skip(data.id + " is not in this tree")
             const settings = JSON.parse(r.responseText).settings, saved = {}
             for (const k in settings) { saved[k] = Theme.ts[k]; Theme.ts[k] = settings[k] }

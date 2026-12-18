@@ -3,8 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// Settings > Appearance > Blur: when each melo window asks for blur, by mode,
-// melo's focus and the pointer over the window.
 Item {
     id: top
     width: 200; height: 120
@@ -36,7 +34,6 @@ Item {
         }
 
         function test_modes_data() {
-            // [mode, focused, hovered] -> wanted
             const rows = [
                 ["off", true, true, false], ["off", false, false, false],
                 ["always", true, true, true], ["always", false, false, true],
@@ -81,7 +78,6 @@ Item {
             cond.focused = false
         }
 
-        // a plugin window's backing follows the mode as melo's own windows do
         function test_a_plugin_backing_follows_the_mode() {
             backing.focused = false; backing.hovered = false
             setMode("focus")
@@ -97,7 +93,6 @@ Item {
             backing.focused = false; backing.hovered = false
         }
 
-        // a shown window asks again when its condition moves, not only when it opens
         function test_a_shown_window_follows_its_condition() {
             setMode("always")
             win.visible = true

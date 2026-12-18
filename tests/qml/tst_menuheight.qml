@@ -3,9 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// A long list stops at maxRows rows and scrolls, opening at its ticked entry;
-// a short one is as tall as its rows. The wheel needs melo's Settings, so it
-// is checked in the app.
 Item {
     id: root
     width: 400; height: 300
@@ -31,20 +28,17 @@ Item {
             walk(dm.contentItem)
             return out
         }
-        // the row is wholly inside the view
         function inView(i) {
             const r = rowsOf()[i], f = flick()
             return r.y >= f.contentY - 0.5 && r.y + r.height <= f.contentY + f.height + 0.5
         }
 
-        // the window and its rows at the list's sizes
         function settled() {
             const f = flick()
             return Math.abs(f.height - Math.min(dm.maxH, dm.listH)) < 0.5 && Math.abs(f.contentHeight - dm.listH) < 0.5
                 && rowsOf().length === dm.actions.length
         }
 
-        // menuRowHeight sets every entry's height; unset, each menu keeps its own
         function test_the_theme_sets_the_row_height() {
             compare(dm.rowH, 28)
             Theme.ts.menuRowHeight = 32; Theme.tsChanged()
@@ -76,12 +70,10 @@ Item {
             verify(dm.height <= dm.screenH, "within the screen")
             tryVerify(() => flick().interactive, 1000)
             tryVerify(() => findChild(dm.contentItem, "menuBar").visible, 1000, "the scrollbar shows")
-            // the rows leave the scrollbar its gutter
             const r = rowsOf()[0]
             verify(r.width <= flick().width - Theme.scrollGutter + 0.5, "row " + r.width + " of " + flick().width)
         }
 
-        // 0: every row while the screen holds them, as QMenu
         function test_no_cap_shows_every_row() {
             dm.maxRows = 0
             dm.openAt(root.Window.window, 0, 40, root.rows(24, -1), null)
@@ -100,7 +92,6 @@ Item {
             dm.openAt(root.Window.window, 0, 40, root.rows(40, 30), null)
             compare(dm.hi, 30)
             tryVerify(() => settled() && inView(30), 1000, "the ticked row is in view")
-            // near the middle
             const r = rowsOf()[30], mid = flick().contentY + flick().height / 2
             verify(Math.abs(r.y + r.height / 2 - mid) <= dm.rowH, "row " + r.y + " middle " + mid)
         }
@@ -122,7 +113,6 @@ Item {
             for (let i = 0; i < 20; ++i) keyClick(Qt.Key_Up)
             compare(dm.hi, 5)
             verify(inView(5), "row 5 at " + flick().contentY)
-            // Up from the top wraps to the end, still in view
             for (let i = 0; i < 6; ++i) keyClick(Qt.Key_Up)
             compare(dm.hi, 39)
             verify(inView(39))

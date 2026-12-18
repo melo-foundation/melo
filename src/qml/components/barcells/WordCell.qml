@@ -3,9 +3,6 @@ import "../barstyles"
 import ".."
 import "../.."
 
-// A transport key or a bar button shown as its word (`"show": "word"`): the
-// glyph's inks and actions, no face. A button's state and actions are BarGroup's,
-// with no glyphs built.
 Item {
     id: root
     required property var host
@@ -27,7 +24,6 @@ Item {
         : id_ === "channel" ? qsTr("channel") : id_ === "subscribe" ? qsTr("subscribe")
         : id_ === "volume" ? qsTr("vol")
         : id_
-    // a button's state, as its glyph has it
     readonly property BarGroup group: logic.item as BarGroup
     readonly property bool shown: transport || !group || !group.hides(id_)
     readonly property bool on: transport ? PlayerState.hasTrack === true : !!group && group.enabledOf(id_)

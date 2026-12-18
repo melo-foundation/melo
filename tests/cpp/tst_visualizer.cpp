@@ -1,8 +1,3 @@
-// Asserts the visualiser's pixels: a working GL context, loaded presets and a
-// drawing scene graph can still produce a black picture with nothing logged.
-// Runs the app's classes (VisualizerItem, PMRenderer, PcmQueue) and grabs one
-// frame through QQuickWindow::grabWindow(). Skipped, not failed, without a GL
-// 3.3 context, so a red row never means "no GPU".
 #include <QtTest>
 #include <QDir>
 #include <QDirIterator>
@@ -21,8 +16,6 @@
 class TstVisualizer : public QObject {
     Q_OBJECT
 
-    // A second of 440Hz, which is what projectM reacts to. Silence is a
-    // legitimate reason for a dark frame, so the test never asks that question.
     static std::vector<float> tone(int frames = 4096) {
         std::vector<float> pcm(std::size_t(frames) * 2);
         for (int i = 0; i < frames; ++i) {
@@ -33,9 +26,6 @@ class TstVisualizer : public QObject {
         return pcm;
     }
 
-    // The same format melo asks for, in the same order. A skip that says
-    // "no GL here" on a machine that has it is worse than no test, so this
-    // reports which step failed and what it got.
     static bool haveGl(QString* why) {
         QSurfaceFormat fmt;
         fmt.setRenderableType(QSurfaceFormat::OpenGL);
@@ -65,7 +55,6 @@ class TstVisualizer : public QObject {
     }
 
 public:
-    // before the application exists, as melo's main() does
     static void initMain() {
         QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
         if (!qEnvironmentVariableIsSet("QSG_RENDER_LOOP")) qputenv("QSG_RENDER_LOOP", "basic");
@@ -73,9 +62,6 @@ public:
 
 private slots:
     void initTestCase() {
-        // The item is a QQuickFramebufferObject writing into the scene graph's
-        // own FBO — it only works on the OpenGL RHI backend, which is what
-        // main.cpp forces for the same reason.
         QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
     }
 
@@ -90,29 +76,16 @@ private slots:
 
         QQuickWindow win;
         win.resize(320, 240);
-        // A clear colour that is not black: all black means the grab never
-        // ran a render pass, while all this colour means the window rendered
-        // and the visualiser drew nothing into it.
         const QColor clear(32, 0, 48);
         win.setColor(clear);
         auto* viz = new VisualizerItem;
         viz->setParentItem(win.contentItem());
         viz->setSize(QSizeF(320, 240));
-        // Shown, because a QQuickFramebufferObject renders during a
-        // real render pass; an unexposed window can be grabbed and come back
-        // black for reasons that have nothing to do with projectM. On the
-        // offscreen platform "shown" costs nothing visible.
         win.show();
-        // A compositor that will not map a window — a locked session, a
-        // headless login — never exposes it, and everything below would then
-        // fail for a reason that has nothing to do with the visualiser.
         if (!QTest::qWaitForWindowExposed(&win))
             QSKIP("the window system would not expose a window (locked session?), so the frame "
                   "could not be measured — run this on a live desktop or under xvfb");
 
-        // projectM needs a few frames: the first builds the context and
-        // compiles the preset, and a preset that fails compiling falls back to
-        // the next one. Ten is generous and still under a second.
         QImage shot;
         for (int i = 0; i < 10; ++i) {
             pcm.push(t.data(), t.size());
@@ -124,9 +97,6 @@ private slots:
 
         QVERIFY2(!shot.isNull(), "grabWindow returned nothing — the window never rendered");
 
-        // With an empty playlist projectM's idle preset animates and passes the
-        // render check, so check that presets loaded. Names arrive queued a
-        // frame or two late.
         QTRY_VERIFY_WITH_TIMEOUT(!viz->presetNames().isEmpty() || !presetsOnDisk(), 3000);
         if (!presetsOnDisk())
             QSKIP("no preset pack on this machine (run scripts/fetch-presets.sh); "
@@ -137,8 +107,6 @@ private slots:
                      "this state renders its idle preset and looks like it is working. Dir: %1")
                      .arg(presetDir())));
 
-        // What the driver actually gave us, named in the failure rather than
-        // left to be guessed at from another machine.
         QString gl;
         {
             QOpenGLContext ctx;
@@ -156,15 +124,8 @@ private slots:
                 ctx.doneCurrent();
             }
         }
-        // A uniform frame fails whatever its colour: projectM's FBO can reach
-        // the window carrying flat black, which differs from the clear colour.
-        // A visualiser frame is never one colour; the clear colour only tells
-        // us why a frame is uniform.
         const bool sawClear = countOf(shot, clear) > 0;
 
-        // Under a software rasteriser the preset draws one flat colour while
-        // the plumbing works; a frame that is the clear colour still fails
-        // everywhere.
         const bool softwareGl = gl.contains(QLatin1String("llvmpipe"), Qt::CaseInsensitive)
                              || gl.contains(QLatin1String("softpipe"), Qt::CaseInsensitive)
                              || gl.contains(QLatin1String("swrast"), Qt::CaseInsensitive);
@@ -190,9 +151,6 @@ private slots:
                           qEnvironmentVariable("MELO_PRESETDIR", QStringLiteral("(default)")))));
     }
 
-    // The visualizer moves between melo's windows (the main view, the mini popup, its
-    // own window). The picture it had goes with it: the same projectM draws the next
-    // frame in the next window, which is never a fresh one starting from black.
     void keepsItsPictureInAnotherWindow() {
         QString why;
         if (!haveGl(&why))
@@ -214,7 +172,6 @@ private slots:
         viz->setParentItem(a.contentItem());
         viz->setSize(QSizeF(320, 240));
 
-        // a picture built up over frames in the first window
         QImage last;
         for (int i = 0; i < 60; ++i) {
             pcm.push(t.data(), t.size());
@@ -230,15 +187,12 @@ private slots:
         pcm.push(t.data(), t.size());
         const QImage first = b.grabWindow();
 
-        // a second projectM would start from black
         QCOMPARE(VisualizerItem::enginesBuilt(), built);
         QVERIFY2(!isUniform(first), "the first frame in the second window is one flat colour");
         delete viz;
     }
 
 private:
-    // The same resolution order VisualizerItem uses, so the test measures the
-    // directory the app would actually load from.
     static QString presetDir() {
         if (qEnvironmentVariableIsSet("MELO_PRESETDIR")) return qEnvironmentVariable("MELO_PRESETDIR");
         const QString local = QCoreApplication::applicationDirPath() + "/presets";
@@ -253,8 +207,6 @@ private:
         return it.hasNext();
     }
 
-    // Any pixel meaningfully different from the window's clear colour. Not an
-    // average: a preset that lights one corner is still a preset that renders.
     static bool anythingBut(const QImage& img, const QColor& clear) {
         const int cr = clear.red(), cg = clear.green(), cb = clear.blue();
         for (int y = 0; y < img.height(); ++y)
@@ -267,8 +219,6 @@ private:
         return false;
     }
 
-    // Every pixel the same, within tolerance. The one property a working
-    // visualiser frame never has.
     static bool isUniform(const QImage& img) {
         if (img.isNull()) return true;
         const QRgb first = img.pixel(0, 0);

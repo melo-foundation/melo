@@ -1,5 +1,4 @@
 #pragma once
-// The media filter as an OpenGL pass: the visualizer's, and the parity test's against the CPU.
 #include "MediaFilter.h"
 #include "BlueNoise64.h"
 #include <QOpenGLFunctions>
@@ -10,8 +9,6 @@
 
 namespace mediafilter {
 
-// mediafilter.glsl (`include`) over a texture `src`, as a full-frame pass; `head` is the
-// #version line and any precision
 inline QByteArray glVertexSource(const QByteArray& head) {
     return head + "out vec2 vTex;\n"
         "void main() { vec2 p = vec2(float(gl_VertexID & 1), float((gl_VertexID >> 1) & 1)) * 2.0 - 1.0;\n"
@@ -25,7 +22,6 @@ inline QByteArray glFragmentSource(const QByteArray& head, const QByteArray& inc
         "vec3 mfSource(vec2 uv) { return texture(src, uv).rgb; }\n" + include +
         "\nvoid main() { fragColor = vec4(mfApply(mfSource(vTex), vTex), 1.0); }\n";
 }
-// the layers onto a bound program, for a frame of `size` pixels
 inline void glSetUniforms(QOpenGLShaderProgram& p, const std::vector<Layer>& layers, QSize size) {
     float kinds[4], opac[4], p2[16], p3[16], pal[64], palAt[4], palN[4], p4[16], p5[16], p6[16];
     packUniforms(layers, kinds, opac, p2, p3, pal, palAt, palN, p4, p5, p6);
@@ -51,7 +47,6 @@ inline void glSetUniforms(QOpenGLShaderProgram& p, const std::vector<Layer>& lay
     p.setUniformValue("mfPalN", QVector4D(palN[0], palN[1], palN[2], palN[3]));
 }
 
-// the blue-noise tile as a GL texture on the current context, nearest; the caller deletes it
 inline GLuint glNoiseTexture(QOpenGLFunctions* f) {
     GLuint t = 0;
     f->glGenTextures(1, &t);
@@ -64,4 +59,4 @@ inline GLuint glNoiseTexture(QOpenGLFunctions* f) {
     return t;
 }
 
-}  // namespace mediafilter
+}

@@ -2,13 +2,9 @@ import QtQuick
 import ".."
 import "focusring.js" as FocusRings
 
-// A single-line text field's box around the site's own TextInput (`textInput`): its face
-// and edge by focus, the lines `inputFocus` and `inputLine` ask for, and the palette's
-// selection colours. Not TextField: QtQuick.Controls' would win in a file importing it.
 Surface {
     id: field
     property TextInput textInput: null
-    // a search field: bare words under Theme.searchFields "bare"
     property bool searchBox: false
     readonly property bool bare: searchBox && Theme.bareSearch
     property string restRole: "input"
@@ -16,20 +12,16 @@ Surface {
     property string restEdge: "border"
     property string focusEdge: "borderStrong"
     readonly property bool focused: textInput !== null && textInput.activeFocus
-    // ring draws as edge while the palette sets no focusRing
     readonly property string focusStyle: Theme.inputFocusStyle === "ring" && !Theme.focusRingOn ? "edge" : Theme.inputFocusStyle
 
-    role: bare ? "" : focused ? focusRole : restRole
-    // under headerGrid at the grid's rule weight, as every other ruled cell
+    readonly property bool disabledSet: Theme.p[Theme.scoped("inputDisabled", field)] !== undefined
+    role: bare ? "" : !enabled && (restRole === "input" || disabledSet) ? "inputDisabled" : focused ? focusRole : restRole
     borderWidth: bare ? 0 : Theme.headerGrid ? Theme.gridRule : 1
-    // inputFocus::edge reaches a field whose face stays put on focus too; Surface would
-    // take that face's own ::edge first, so the field paints it as a colour itself
     readonly property string focusEdgeKey: Theme.edgeKey("inputFocus", field)
     readonly property bool ownFocusEdge: focused && focusStyle === "edge" && focusEdgeKey.length > 0 && role !== "inputFocus"
     borderRole: ownFocusEdge ? "" : focused && focusStyle === "edge" ? (focusEdgeKey || focusEdge) : restEdge
     borderColor: ownFocusEdge ? Theme.roleColour(focusEdgeKey) : borderRColour
 
-    // the focus ring: on keyboard focus while the theme sets one; on any focus under `ring`
     onFocusedChanged: if (focused && Theme.focusRingOn && (Theme.inputFocusStyle === "ring"
                           || FocusRings.byKeys(typeof UiActivity !== "undefined" ? UiActivity : null))) {
         const ring = FocusRings.sync(field, () => field.focused, () => field.radius)
@@ -75,7 +67,18 @@ Surface {
         }
     }
 
-    // unset leaves the input's own colours (Qt's, or the site's)
+    Binding {
+        target: field.textInput; property: "activeFocusOnTab"
+        when: field.textInput !== null
+        value: true
+    }
+
+    Binding {
+        target: field.textInput; property: "autoScroll"
+        when: field.textInput !== null
+        value: field.focused
+    }
+
     readonly property string selKey: Theme.scoped("selection", field)
     readonly property string selInkKey: Theme.scoped("textOnSelection", field)
     Binding {

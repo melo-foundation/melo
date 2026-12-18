@@ -3,9 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// The segment pill travels to a newly chosen tab, in either direction, and
-// does not travel when the strip is only laid out again. Underline view tabs
-// take tabHeight where the theme sets it.
 Item {
     width: 400; height: 100
     AppTabBar { id: tabBar; y: 60; ground: false }
@@ -56,12 +53,10 @@ Item {
             chosen = 1
             tryCompare(p, "x", restX(1), Theme.motionMove + 500)
             wait(Theme.motionMove + 150)
-            // the tabs move inside the strip without a new choice
             tab(0).width = 120
             wait(16)
             compare(p.x, restX(1))
         }
-        // as the app draws it: every key filled, the theme's own named in ownKeys
         function test_underline_tabs_take_tabHeight() {
             const own = Theme.ownKeys
             Theme.ts.viewTabs = "underline"; Theme.ts.tabHeight = 22; Theme.tsChanged()

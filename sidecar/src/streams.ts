@@ -1,7 +1,3 @@
-// Stream/video/playlist/radio functions. Settings come from loadSettings(),
-// yt-dlp runs through ytdlp() (ytdlp-proc.ts) with `--js-runtimes node`
-// (YouTube's SABR/PO-token era requires a JS runtime; we ship Node anyway).
-
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { join } from "path";
@@ -9,24 +5,22 @@ import vm from "node:vm";
 import type { Innertube } from "youtubei.js";
 import { loadSettings, localePref, type CookieSource, type SettingsV2 } from "./settings";
 import { dataDir } from "./env";
-import { browserAllowed } from "./browser-access";
+import { browserCookiesAllowed } from "./browser-access";
 import { isChromium } from "./browsers";
 import {
-  writeNetscapeCookieFile,
   writeBrowserCookieFile,
-  parseNetscapeCookieFile,
-  mergeGuestCookies,
-  cookiesTxtPath,
+  guestJarArgs,
+  guestJarHasEntries,
   withConsent,
 } from "./guest-cookies";
 import { FIREFOX_JAR, firefoxJarPossible } from "./firefox-jar";
 import { getDownloadedUrl, getTrackMetadata } from "./library";
 import { HISTORY_ID, fetchHistoryPage } from "./account-history";
 import {
-  browserUnread, cookiesForHost, fetchBrowserPremium, fetchMusicAlbum, fetchMusicRadio, forgetBrowser, hasAuthCookie,
+  browserUnread, cookiesForHost, fetchBrowserPremium, fetchMusicAlbum, fetchMusicRadio, forgetBrowser, guestSignedIn, hasAuthCookie,
   noteKeyringFailure, resolveCookies, decodeTitle,
 } from "./innertube";
-import { AUDIO_FORMAT, UNPACK_FAILED, unpackFailedMessage } from "./ytdlp-proc";
+import { AUDIO_FORMAT, HEAD_AUDIO_FORMAT, UNPACK_FAILED, unpackFailedMessage } from "./ytdlp-proc";
 import { relayUrl } from "./stream-relay";
 import { looksStale, newerNightly, updateOnEvidence, ytdlp, ytdlpChannel } from "./ytdlp";
 import { notify, RpcError } from "./rpc";
@@ -34,13 +28,14 @@ import { mintPoToken, poTokenSession, heldPoToken, dropHeldPoToken, dropHeldPoTo
 import { noteFast } from "./stream-stats";
 import { isStillAtHeight, isStillFormat, pickVideoFormat, videoCacheKey, type VideoCodec } from "./video-formats";
 import { noteClientVersion } from "./client-version";
+import { youtubeQuality } from "./songs/quality";
+import { normalizeQuality, type Quality } from "./songs/model";
+import { youtubeWatchUrl, youtubeWatchUrlFor } from "./youtube-url";
 
-/** True only for googlevideo CDN URLs that 403 a plain GET. */
 export function needsStreamRelay(url: string): boolean {
   if (!url) return false;
   try {
     const u = new URL(url);
-    // the relay fetches it with the stream's headers: web schemes only
     if (u.protocol !== "https:" && u.protocol !== "http:") return false;
     if (u.hostname === "127.0.0.1" || u.hostname === "localhost") return false;
     return u.hostname === "googlevideo.com" || u.hostname.endsWith(".googlevideo.com");
@@ -60,22 +55,8 @@ function ytdlpHttpHeaders(data: { http_headers?: unknown }): Record<string, stri
 }
 
 
-// ---- fast in-process stream resolution (youtubei.js) --------------------
-// yt-dlp with `--js-runtimes node` costs ~6s per stream (and ~20s whenever
-// YouTube ships a new player build). youtubei.js deciphers in-process in
-// well under a second; yt-dlp remains the fallback for anything it can't do.
-
-// youtubei.js is external to the bundle (~930KB) and loads lazily inside
-// getSession(). v17 removed its bundled JS interpreter, so a node:vm evaluator
-// is registered for sig/nsig deciphering; the extracted script is a function
-// body (top-level return) and must be wrapped. It is YouTube's player code,
-// which yt-dlp's EJS runs through node as well.
 function installEvalShim(Platform: any): void {
   if (Platform.shim.eval?.__melo) return;
-  // The extracted program is SELF-CONTAINED: it ends with `return process(...)`
-  // with the sig/nsig inputs already baked in, and evaluates to {sig, n}.
-  // Named exports (`nsigFunction`, `rawValues`) are never bound, so pulling
-  // them out fails with "Failed to decipher nsig". Run it and return its value.
   Platform.shim.eval = async (data: any, _env: Record<string, unknown>) => {
     const ctx = vm.createContext(Object.create(null));
     return vm.runInContext(
@@ -84,19 +65,13 @@ function installEvalShim(Platform: any): void {
   Platform.shim.eval.__melo = true;
 }
 
-// In-process resolution via youtubei.js: ~250ms vs ~4250ms for a yt-dlp spawn,
-// same opus itag 251. yt-dlp is the fallback (e.g. non-music videos, which
-// YTMUSIC reports as having no audio format). The URL's `pot=` is replaced:
-// youtubei.js puts a session-bound token there, which googlevideo walls; it
-// must be bound to the video id. MELO_NO_FAST_STREAMS=1 forces yt-dlp.
 const FAST_STREAMS = !process.env.MELO_NO_FAST_STREAMS;
 
 export function warmStreamSession(): void {
   if (!FAST_STREAMS) return;
-  getSession().catch(() => {});   // the browser's is built on first need
+  getSession().catch(() => {});
 }
 
-// One session per identity + locale, recreated whenever the cookie settings change.
 const sessions = new Map<string, Promise<Innertube>>();
 
 type Identity = readonly [CookieSource, string, string];
@@ -105,36 +80,27 @@ export function mainIdentity(s: SettingsV2): Identity {
   return [s.cookieSource, s.browser, s.cookieProfile];
 }
 
-/** The identity Playback cookies names: the browser's when set to Browser,
- *  else the main one. */
 export function streamIdentity(s: SettingsV2): Identity {
   return s.streamCookieSource === "browser"
     ? ["browser", s.browser, s.cookieProfile]
     : mainIdentity(s);
 }
 
-/** The identities a stream is resolved with, in order: the main one, then
- *  the stream identity when it differs. */
 export function resolveIdentities(s: SettingsV2): Identity[] {
   const a = mainIdentity(s), b = streamIdentity(s);
   return a.join(":") === b.join(":") ? [a] : [a, b];
 }
 
-/** Drop the sessions so the next request builds them from the current cookies. */
 export function resetSession(): void {
   sessions.clear();
   dropHeldPoTokens("session reset");
 }
 
-// locale is part of the session identity: a stale session would keep serving
-// titles in the previous language after the setting changed
 function keyOf(id: Identity): string {
   const { hl, gl } = localePref();
   return `${id.join(":")}:${hl}-${gl ?? ""}`;
 }
 
-/** The Cookie header for youtubei.js: what a browser sends www.youtube.com,
- *  domain-matched, so no Google or look-alike cookie rides along. */
 export function sessionCookie(cookies: { domain: string; name: string; value: string }[]): string | undefined {
   const yt = cookiesForHost(cookies, "www.youtube.com");
   return yt.length ? yt.map((c) => `${c.name}=${c.value}`).join("; ") : undefined;
@@ -147,11 +113,8 @@ function buildSession([source, browser, profile]: Identity): Promise<Innertube> 
     let cookie: string | undefined;
     try {
       cookie = sessionCookie(await resolveCookies(source, browser, profile));
-    } catch { /* anonymous session */ }
+    } catch { }
     const pot = await poTokenSession();
-    // Same locale the browse/search module sends. Without it youtubei.js
-    // picks its own default, so a track's title could differ between the
-    // list it was browsed in and the stream that played it.
     const { hl, gl } = localePref();
     const yt = await Innertube.create({
       cache: new UniversalCache(true, join(dataDir(), "yjs-cache")),
@@ -167,10 +130,6 @@ function buildSession([source, browser, profile]: Identity): Promise<Innertube> 
   })();
 }
 
-// The ad playback context YouTube's MWEB and YT Music players send (yt-dlp's
-// use_ad_playback_context). Without it a pre-roll ad placement walls the tail of
-// some formats: iTHtXgnhqfM's opus 251 403s past 94.8%. A Premium account loses
-// its formats with it, so the browser's cookies get it only once known not Premium.
 const AD_CONTEXT_CLIENTS = new Set(["MWEB", "YTMUSIC"]);
 
 let premiumOf: (browser: string) => Promise<boolean | null> = fetchBrowserPremium;
@@ -194,7 +153,6 @@ function getSessionFor(id: Identity): Promise<Innertube> {
   const key = keyOf(id);
   let p = sessions.get(key);
   if (!p) {
-    // only the identities the settings name now are kept
     const s = loadSettings();
     const live = new Set([...resolveIdentities(s), mainIdentity(s)].map(keyOf));
     for (const k of [...sessions.keys()]) if (!live.has(k)) sessions.delete(k);
@@ -210,45 +168,84 @@ function getSession(): Promise<Innertube> {
   return getSessionFor(mainIdentity(loadSettings()));
 }
 
-/** The main identity's session: the one account writes go out on. */
 export function mainSession(): Promise<Innertube> { return getSession(); }
 
+export async function videoWords(videoId: string): Promise<{ title: string; artist: string } | null> {
+  const info = await (await getSession()).getBasicInfo(videoId, { client: "YTMUSIC" as never });
+  const b = info.basic_info;
+  return b?.title ? { title: decodeTitle(b.title), artist: b.author ?? "" } : null;
+}
+
 let sessionBuilder: (id: Identity) => Promise<Innertube> = buildSession;
-/** @internal test seam; null restores the real builder. */
 export function setSessionBuilderForTest(b: ((id: Identity) => Promise<Innertube>) | null): void {
   sessionBuilder = b ?? buildSession;
   sessions.clear();
 }
 
-// YTMUSIC reports non-music videos UNPLAYABLE; MWEB plays them.
 const FAST_CLIENTS = ["YTMUSIC", "MWEB"] as const;
 
-async function playableInfo(
-  yt: Innertube, videoId: string, tag: string,
-): Promise<{ info: Awaited<ReturnType<Innertube["getBasicInfo"]>>; client: string } | { why: string; region?: string }> {
+const GONE = /^(?:(?:this )?video (?:is )?unavailable|this video isn.t available anymore|this video is private|private video|this video has been removed\b.*|this video is no longer available\b.*)\.?$/i;
+const GONE_COMPANION = /granted access/i;
+function goneSaid(parts: string[]): boolean {
+  return parts.some((p) => GONE.test(p.trim())) && parts.every((p) => GONE.test(p.trim()) || GONE_COMPANION.test(p));
+}
+
+type Playability = { status?: string; reason?: string; error_screen?: unknown };
+
+export function ageStatus(status: string | undefined, reason: string): boolean {
+  return status === "AGE_VERIFICATION_REQUIRED" || status === "AGE_CHECK_REQUIRED"
+    || (status === "LOGIN_REQUIRED" && isAgeGated(reason));
+}
+
+function ageClient(signedIn: boolean): string {
+  return signedIn ? "WEB_CREATOR" : "WEB_EMBEDDED";
+}
+
+export function speechLanguageOf(info: { captions?: { caption_tracks?: Array<{ kind?: string; language_code?: string }> } }):
+  string | undefined {
+  return info.captions?.caption_tracks?.find((c) => c.kind === "asr" && c.language_code)?.language_code;
+}
+
+let speechHook: ((videoId: string, lang: string) => void) | null = null;
+export function onSpeechLanguage(fn: typeof speechHook): void { speechHook = fn; }
+
+export async function playableInfo(
+  yt: Innertube, videoId: string, tag: string, signedIn: () => Promise<boolean> = async () => false,
+): Promise<{ info: Awaited<ReturnType<Innertube["getBasicInfo"]>>; client: string } | { why: string; region?: string; gone?: string; age?: string }> {
   const why: string[] = [];
-  // set only while every client so far has said region
   let region: string | undefined;
-  for (const client of FAST_CLIENTS) {
+  let gone: string | undefined;
+  let age: string | undefined;
+  const clients: string[] = [...FAST_CLIENTS];
+  for (let i = 0; i < clients.length; i++) {
+    const client = clients[i];
+    let st: Playability | undefined;
+    let thrown: string | undefined;
     try {
-      const info = await yt.getBasicInfo(videoId, { client });
-      const st = info.playability_status;
+      const info = await yt.getBasicInfo(videoId, { client: client as never });
+      st = info.playability_status;
       if (st?.status === "OK") {
         if (why.length) console.error(`[${tag}] innertube ${why.join(", ")} for ${videoId}; ${client} answered`);
         return { info, client };
       }
-      // YTMUSIC says "Video unavailable" and puts the cause in the subreason
-      const sub = (st?.error_screen as { subreason?: { toString(): string } } | undefined)?.subreason?.toString();
-      const said = [st?.reason, sub && sub !== "N/A" ? sub : ""].filter(Boolean).join(": ");
-      if (!isRegionLocked(said)) region = "";
-      else if (region !== "") region ??= sub && isRegionLocked(sub) ? sub : st?.reason;
-      why.push(`${client} ${st?.status ?? "unknown"}${said ? ` (${said})` : ""}`);
     } catch (e) {
-      region = "";
-      why.push(`${client} failed: ${String(e).split("\n")[0]}`);
+      st = (e as { info?: Playability }).info;
+      thrown = `${client} failed: ${String(e).split("\n")[0]}`;
     }
+    const sub = (st?.error_screen as { subreason?: { toString(): string } } | undefined)?.subreason?.toString();
+    const parts = [st?.reason ?? "", sub && sub !== "N/A" ? sub : ""].filter(Boolean);
+    const said = parts.join(": ");
+    if (thrown || !isRegionLocked(said)) region = "";
+    else if (region !== "") region ??= sub && isRegionLocked(sub) ? sub : st?.reason;
+    if (ageStatus(st?.status, said) && age === undefined) {
+      age = said || st!.status!;
+      clients.splice(i + 1, clients.length, ageClient(await signedIn()));
+    }
+    if (!st?.status || !goneSaid(parts)) gone = "";
+    else if (gone !== "") gone = parts.filter((p) => GONE.test(p.trim())).pop();
+    why.push(thrown ?? `${client} ${st?.status ?? "unknown"}${said ? ` (${said})` : ""}`);
   }
-  return { why: `playability ${why.join(", ")}`, ...(region ? { region } : {}) };
+  return { why: `playability ${why.join(", ")}`, ...(region ? { region } : {}), ...(gone ? { gone } : {}), ...(age ? { age } : {}) };
 }
 
 export interface PlayerTracking {
@@ -260,7 +257,6 @@ export interface PlayerTracking {
   clientVersion: string;
 }
 
-/** The visitor id inside a visitorData (field 1 of its protobuf), "" when it has none. */
 export function visitorId(visitorData: string): string {
   try {
     const b = Buffer.from(decodeURIComponent(visitorData), "base64url");
@@ -268,7 +264,6 @@ export function visitorId(visitorData: string): string {
   } catch { return ""; }
 }
 
-// One session at a time, per identity and visitor: tracking URLs are issued to the visitor that asks.
 let trackSessionKey = "";
 let trackSessionP: Promise<Innertube> | null = null;
 
@@ -279,7 +274,7 @@ function trackSession([source, browser, profile]: Identity, visitorData: string)
     const { Innertube, UniversalCache, Platform } = await import("youtubei.js");
     installEvalShim(Platform);
     let cookie: string | undefined;
-    try { cookie = sessionCookie(await resolveCookies(source, browser, profile)); } catch { /* anonymous */ }
+    try { cookie = sessionCookie(await resolveCookies(source, browser, profile)); } catch { }
     const pot = await poTokenSession();
     const { hl, gl } = localePref();
     return Innertube.create({
@@ -294,8 +289,6 @@ function trackSession([source, browser, profile]: Identity, visitorData: string)
   return p;
 }
 
-/** playbackTracking from the player endpoint, asked as the visitor the play is reported for.
- *  A guest watch page walls most music ("not a bot"); this player answers. */
 export async function playerTracking(
   videoId: string, visitorData: string, source: CookieSource, browser: string, profile: string,
 ): Promise<PlayerTracking | null> {
@@ -307,7 +300,6 @@ export async function playerTracking(
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const r: any = await yt.actions.execute("/player", {
         videoId, client, racyCheckOk: true, contentCheckOk: true, parse: false,
-        // without the ad context the player walls a guest ("not a bot")
         playbackContext: { adPlaybackContext: { pyv: true }, contentPlaybackContext: {
           vis: 0, splay: false, lactMilliseconds: "-1", signatureTimestamp: yt.session.player?.signature_timestamp,
         } },
@@ -334,56 +326,59 @@ export async function playerTracking(
   return null;
 }
 
-/** Swap the URL's session-bound `pot=` for one bound to this video. */
 export function withVideoPot(url: string, token: string): string {
   const stripped = url.replace(/([?&])pot=[^&]*/, "$1");
   return `${stripped}${stripped.includes("?") ? "&" : "?"}pot=${token}`;
 }
 
-// AUDIO_FORMAT's order for the in-process path: the best stereo opus, then AAC,
-// a DRC copy after its plain twin; Premium's high quality ranks above medium
 const AUDIO_QUALITY: Record<string, number> = { AUDIO_QUALITY_LOW: 0, AUDIO_QUALITY_MEDIUM: 1, AUDIO_QUALITY_HIGH: 2 };
-export function pickAudioFormat<F extends { mime_type?: string; audio_channels?: number; is_drc?: boolean;
-                                            audio_quality?: string; bitrate?: number }>(fmts: F[]): F | undefined {
+export function pickAudioFormat<F extends { itag?: number | string; mime_type?: string; audio_channels?: number; is_drc?: boolean;
+                                            audio_quality?: string; bitrate?: number }>(fmts: F[], o: { low?: boolean } = {}): F | undefined {
   const rank = (f: F) => (AUDIO_QUALITY[f.audio_quality ?? ""] ?? 0) * 1e7 + (f.bitrate ?? 0) - (f.is_drc ? 5e6 : 0);
   const stereo = fmts.filter((f) => (f.audio_channels ?? 2) <= 2);
+  if (o.low) {
+    const plain = stereo.filter((f) => !f.is_drc);
+    const itag = (n: number) => plain.find((f) => Number(f.itag) === n);
+    return itag(249) ?? itag(139) ?? [...plain].sort((a, b) => (a.bitrate ?? Infinity) - (b.bitrate ?? Infinity))[0] ?? stereo[0] ?? fmts[0];
+  }
   const best = (re: RegExp) => stereo.filter((f) => re.test(f.mime_type ?? "")).sort((a, b) => rank(b) - rank(a))[0];
   return best(/opus/) ?? best(/mp4a/) ?? stereo[0] ?? fmts[0];
 }
 
+type Declined = { why?: string; region?: string; gone?: string; age?: string };
+
 async function innertubeStream(
-  videoId: string, id: Identity, declined: { why?: string; region?: string } = {},
+  videoId: string, id: Identity, declined: Declined = {}, low = false,
 ): Promise<CachedStream | null> {
-  // Every `return null` says why. A silent decline here reads downstream as
-  // "yt-dlp is broken", with no trace that the fast path gave up.
   const decline = (why: string) => {
     console.error(`[streams] innertube declined ${videoId}: ${why}`);
     declined.why = why;
     return null;
   };
-  // a token minted ahead needs no session: a released worker stays released
-  const held = heldPoToken(videoId);
+  const held = low ? null : heldPoToken(videoId);
   const pot = held ? null : await poTokenSession();
-  if (!held && !pot) return decline("no PO token session");   // every URL would be walled
+  if (!held && !pot) return decline("no PO token session");
   const yt = await getSessionFor(id);
-  const played = await playableInfo(yt, videoId, "streams");
+  const played = await playableInfo(yt, videoId, "streams", () => identitySignedIn(id));
   if ("why" in played) {
     if (played.region) declined.region = played.region;
+    if (played.gone) declined.gone = played.gone;
+    if (played.age) declined.age = played.age;
     return decline(played.why);
   }
   const info = played.info;
+  const heard = speechLanguageOf(info as never);
+  console.error(heard ? `[streams] heard ${heard} (${videoId}, ${played.client})` : `[streams] no asr (${videoId}, ${played.client})`);
+  if (heard) speechHook?.(videoId, heard);
   const fmts = (info.streaming_data?.adaptive_formats ?? [])
     .filter((f: any) => f.has_audio && !f.has_video);
-  const pick = pickAudioFormat(fmts);
+  const pick = pickAudioFormat(fmts, { low });
   if (!pick) return decline("no audio-only format");
   const deciphered = await pick.decipher(yt.session.player);
   if (typeof deciphered !== "string" || !deciphered.startsWith("http"))
     return decline("decipher produced no url");
   let url = withVideoPot(deciphered, held ?? await pot!.mint(videoId));
 
-  // Verify at the FAR END, not the start. A walled URL still serves its first
-  // bytes happily, so a `bytes=0-1` probe passes on a
-  // stream that dies a minute in.
   const clen = Number(/[?&]clen=(\d+)/.exec(url)?.[1] ?? 0);
   if (!clen) return decline("url carries no clen");
   const tail = async (u: string) => {
@@ -393,7 +388,6 @@ async function innertubeStream(
   };
   let probe = await tail(url);
   if (held && probe?.status === 403) {
-    // refused: minted now on the same URL, never straight to yt-dlp
     dropHeldPoTokens(`refused for ${videoId}`);
     const fresh = await poTokenSession();
     if (!fresh) return decline("held token refused; no PO token session");
@@ -416,12 +410,11 @@ async function innertubeStream(
     thumbnail: b.thumbnail?.[0]?.url ?? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
     expiresAt: cacheExpiryMs(url),
     source: `${played.client} itag ${pick.itag}`,
+    ...qualityOf(pick.itag, youtubeLoudness(pick)),
+    ...(pick.itag ? { format: String(pick.itag) } : {}),
   };
 }
 
-// Playlist/radio listing via youtubei.js. yt-dlp needs a full subprocess for
-// what is one API call: measured 2543ms -> 484ms for a playlist and 4328ms ->
-// 795ms for a radio seed. This runs BEFORE the user can even click a track.
 function hmsToSeconds(t: string): number {
   const parts = t.split(":").map((x) => parseInt(x, 10));
   if (parts.some(Number.isNaN)) return 0;
@@ -429,9 +422,6 @@ function hmsToSeconds(t: string): number {
 }
 
 function flatFromInnertube(v: any): FlatTrack | null {
-  // YouTube now returns LockupView for playlist and watch-next items: the id
-  // lives in content_id, the duration only in a thumbnail badge ("3:55").
-  // Classic shapes (id / video_id) are still handled for older renderers.
   const id = v?.content_id ?? v?.id ?? v?.video_id;
   if (typeof id !== "string" || id.length !== 11) return null;
 
@@ -441,10 +431,6 @@ function flatFromInnertube(v: any): FlatTrack | null {
   let channel = v?.author?.name ?? v?.author?.text ?? "";
   let views = "";
   let age = "";
-  // LockupMetadataView.metadata is a ContentMetadataView: one row carries the
-  // channel, another "752M views" and "2 years ago". All three are worth
-  // keeping — a row showing only a title and a channel is the one that looks
-  // empty on a wide window.
   for (const row of md?.metadata?.metadata_rows ?? []) {
     for (const part of row?.metadata_parts ?? []) {
       const t = part?.text?.text;
@@ -470,7 +456,6 @@ function flatFromInnertube(v: any): FlatTrack | null {
 
   const imgs = v?.content_image?.image ?? v?.thumbnails ?? v?.thumbnail ?? [];
   const channelId = typeof v?.author?.id === "string" && v.author.id.startsWith("UC") ? v.author.id : "";
-  // a playlist row's own id there, which a removal names
   const setVideoId = typeof v?.set_video_id === "string" ? v.set_video_id : "";
   return {
     id, title, channel, duration, views, age, ...(channelId ? { channelId } : {}), ...(setVideoId ? { setVideoId } : {}),
@@ -478,21 +463,13 @@ function flatFromInnertube(v: any): FlatTrack | null {
   };
 }
 
-// ---- paged listing -------------------------------------------------------
-// Continuation state lives in youtubei.js objects and cannot be serialised, so
-// a session holds it server-side behind an opaque cursor. Sources continue by:
-//   playlist  -> page.getContinuation()
-//   watchnext -> info.getWatchNextContinuation()        (seeded mixes)
-//   panel     -> re-query /next from the last video id  (seedless RD mixes;
-//                no continuation token, but isInfinite)
-//   history   -> FEhistory's continuation token        (page: { tracks, continuation })
 type ListKind = "playlist" | "watchnext" | "panel" | "history";
 
 interface ListSession {
   kind: ListKind;
   playlistId: string;
-  page: any;          // playlist page | VideoInfo | last panel object
-  lastId: string;     // panel only: the id to advance from
+  page: any;
+  lastId: string;
   seen: Set<string>;
   exhausted: boolean;
   at: number;
@@ -505,9 +482,6 @@ const LIST_SESSION_MAX = 16;
 function reapListSessions(): void {
   const cutoff = Date.now() - LIST_SESSION_TTL_MS;
   for (const [k, v] of listSessions) if (v.at < cutoff) listSessions.delete(k);
-  // Evict least recently used, not oldest-inserted: `at` is refreshed on every
-  // moreList() call, so the list being actively scrolled survives. Map order is
-  // insertion order, which would have evicted exactly the wrong session.
   while (listSessions.size > LIST_SESSION_MAX) {
     let lru = "";
     let lruAt = Infinity;
@@ -574,10 +548,8 @@ async function advanceSession(s: ListSession): Promise<void> {
 
 export interface OpenedList { title: string; tracks: FlatTrack[]; cursor: string; api: string }
 
-/** First page of a list plus a cursor for more, or null if innertube can't. */
 async function openList(playlistId: string, want: number): Promise<OpenedList | null> {
   const t0 = Date.now();
-  // History reads with the account's cookies directly; everything else needs the session
   const yt = playlistId === HISTORY_ID ? null as unknown as Innertube : await getSession();
   reapListSessions();
 
@@ -589,16 +561,10 @@ async function openList(playlistId: string, want: number): Promise<OpenedList | 
   let title = "";
   const seed = mixSeedVideoId(playlistId);
   if (playlistId === HISTORY_ID) {
-    // the account's watch history, signed like the account's playlist list
     s = mk("history", await fetchHistoryPage(historyWho()), "");
     title = "History";
     if (!s.page.continuation) s.exhausted = true;
   } else if (seed) {
-    // The mix's own queue first: watch_next_feed is personalised
-    // recommendations beside the video, which put non-music a few rows in.
-    // /next with the playlist id returns playlistPanelVideoRenderer rows (the
-    // queue), paged by the "panel" session. The sidebar is the fallback for a
-    // seeded mix that serves no panel.
     try {
       const res: any = await yt.actions.execute("/next", { playlistId, client: "WEB" });
       const panel = panelOf(res?.data);
@@ -625,7 +591,6 @@ async function openList(playlistId: string, want: number): Promise<OpenedList | 
 
   const tracks: FlatTrack[] = [];
   collectFrom(s, tracks);
-  // a playlist that fits one page has no cursor: the view would ask for an empty page
   if (s.kind === "playlist" && !s.page?.has_continuation) s.exhausted = true;
   let guard = 0;
   while (tracks.length < want && !s.exhausted && guard++ < RADIO_MAX_PAGES) {
@@ -643,10 +608,6 @@ async function openList(playlistId: string, want: number): Promise<OpenedList | 
   return { title, tracks, cursor, api };
 }
 
-/** One upstream page, not a target count: accumulating costs ~2.3s per top-up
- *  and the caller tops up again. Repeats only while a page yields nothing new
- *  (watch-next re-serves held ids), which is not the end of the feed.
- *  Returns an empty cursor when the source runs dry. */
 export async function moreList(cursor: string, _want?: number) {
   const s = listSessions.get(cursor);
   if (!s) {
@@ -670,30 +631,20 @@ export async function moreList(cursor: string, _want?: number) {
   return { ok: true as const, tracks, cursor: s.exhausted ? "" : cursor };
 }
 
-/** Radio seed -> up-next feed. Returns null when this cannot serve it. */
-const RADIO_TARGET = 50;      // what the yt-dlp path returned (--playlist-items 1:50)
-const RADIO_MAX_PAGES = 4;   // guard against a feed that never stops paging
-const MIX_FIRST_PAGE = 20;   // clicking a mix: return one page, refill does the rest
-// First page for the paged list view: ONE upstream page, nothing more. Asking
-// for 60 costs 2-3 watch-next/panel round trips before anything appears (an
-// open of ~3.4s instead of ~1s). Scroll pagination fills the rest, so the
-// only thing that matters here is time-to-first-rows.
+const RADIO_TARGET = 50;
+const RADIO_MAX_PAGES = 4;
+const MIX_FIRST_PAGE = 20;
 const LIST_FIRST_PAGE = 1;
 
-/** Video id a mix is seeded from, or "" for mix types that carry none. */
 function mixSeedVideoId(playlistId: string): string {
   const seeded = (s: string) => (s.length === 11 ? s : "");
   if (playlistId.startsWith("RDAMVM")) return seeded(playlistId.slice(6));
-  if (playlistId.startsWith("RDMM")) return seeded(playlistId.slice(4));   // "My Mix"
-  // RDAMPL*/RDCLAK*/RDGM* are playlist- or cluster-seeded: no video id.
+  if (playlistId.startsWith("RDMM")) return seeded(playlistId.slice(4));
   if (/^RD(AMPL|CLAK|GM|EM|TM)/.test(playlistId)) return "";
   if (playlistId.startsWith("RD")) return seeded(playlistId.slice(2));
   return "";
 }
 
-/** Rows from the watch /next playlist panel — the only innertube route that
- *  serves seedless mixes (RDGM*). getPlaylist calls those "unviewable" and the
- *  yt-dlp fallback costs ~4.6-5s; this returns a full panel in ~1.5s. */
 function flatFromPanelItem(v: any): FlatTrack | null {
   const id = v?.videoId;
   if (typeof id !== "string" || id.length !== 11) return null;
@@ -720,7 +671,6 @@ async function innertubeMixPanel(playlistId: string): Promise<FlatTrack[] | null
   const t0 = Date.now();
   const yt = await getSession();
   const res: any = await yt.actions.execute("/next", { playlistId, client: "WEB" });
-  // box the result: assigning inside the closure defeats TS narrowing
   const found: { panel: any[] | null } = { panel: null };
   const walk = (o: any): void => {
     if (!o || typeof o !== "object" || found.panel) return;
@@ -742,13 +692,10 @@ async function innertubeMixPanel(playlistId: string): Promise<FlatTrack[] | null
   return out;
 }
 
-// Clicking a mix calls yt/getPlaylistTracks (show the queue) then radio/start
-// (play it). Watch-next is not deterministic, so without this cache playback
-// would start from an order the UI never showed. It also saves ~2.5s.
 interface RadioList {
   tracks: FlatTrack[];
   seen: Set<string>;
-  info: any;           // live VideoInfo, kept so later calls can page further
+  info: any;
   at: number;
   exhausted: boolean;
 }
@@ -780,9 +727,6 @@ async function innertubeRadio(
     while (radioListCache.size > 16) radioListCache.delete(radioListCache.keys().next().value as string);
   }
 
-  // Extend the SAME list rather than refetching. A second fetch of the
-  // watch-next feed returns a different order, which would make the queue the
-  // UI shows disagree with the track that actually plays.
   for (let page = 1; page < RADIO_MAX_PAGES && entry.tracks.length < target && !entry.exhausted; page++) {
     try {
       entry.info = await entry.info.getWatchNextContinuation();
@@ -801,7 +745,6 @@ async function innertubeRadio(
   return out;
 }
 
-/** Append this page's items to the list, skipping ones already present. */
 function collectRadioPage(entry: RadioList): number {
   let added = 0;
   for (const v of entry.info?.watch_next_feed ?? []) {
@@ -811,25 +754,10 @@ function collectRadioPage(entry: RadioList): number {
   return added;
 }
 
-// the Node running this sidecar: `node` alone is a PATH lookup, which finds a
-// system Node below yt-dlp's minimum (20) or none at all
 const YTDLP_COMMON = ["--js-runtimes", `node:${process.execPath}`, "--no-warnings"];
 
-// ---- stream client gating (PO-token era) --------------------------------
-// On ANDROID_VR YouTube serves only the first ~27% of a file (~60s) and 403s
-// past it; the wall is per client, not a chunk-size limit. web_music serves
-// whole files; web_embedded covers what web_music refuses (non-music videos).
-// Both give opus itag 251 with ranged seeks and need a real gvs PO token
-// (src/potoken.ts). null = yt-dlp's default client, tried first: what it
-// resolves to changes (walled ANDROID_VR or fully readable VISIONOS), so the
-// URL's tail is verified and the explicit clients are the fallback.
 const STREAM_CLIENTS: readonly (string | null)[] = [null, "web_music", "web_embedded"];
 
-// These clients need an identity, or googlevideo 403s every ranged fetch (and
-// returns an empty body for a plain GET): cookies, else a visitor id fetched
-// once per process. "Has cookies" means the file has entries: an empty guest
-// profile writes a header-only file yt-dlp accepts with no identity. The
-// token must be gvs only; a `player` PO token makes format extraction fail.
 function cookieFileHasEntries(path: string): boolean {
   try {
     return readFileSync(path, "utf8")
@@ -840,10 +768,9 @@ function cookieFileHasEntries(path: string): boolean {
   }
 }
 
-/** True when the cookie args will actually carry an identity to googlevideo. */
 function cookiesCarryIdentity(cookies: string[]): boolean {
   if (cookies[0] === "--cookies-from-browser") return true;
-  if (cookies[0] === "--cookies") return cookies[1] === FIREFOX_JAR || cookieFileHasEntries(cookies[1]);
+  if (cookies[0] === "--cookies") return cookies[1] === FIREFOX_JAR || guestJarHasEntries(cookies[1]) || cookieFileHasEntries(cookies[1]);
   return false;
 }
 
@@ -870,20 +797,14 @@ async function guestVisitorData(): Promise<string> {
 async function streamClientArgs(
   client: string | null, haveIdentity: boolean, pot: PoToken | null, id: Identity,
 ): Promise<string[]> {
-  // Default client: let yt-dlp choose, and do not name a po_token client
-  // (the token is keyed by client name, which we do not know here). It works
-  // without one; if that stops being true the tail probe rejects it.
   if (client === null) {
     if (haveIdentity) return [];
     const vd = await guestVisitorData();
     return vd ? ["--extractor-args", `youtube:visitor_data=${vd}`] : [];
   }
   const parts = [`player_client=${client}`];
-  // the ad-free player response skips the ad gate
   if (client === "web_music" && await adContextFor(id[0], id[1])) parts.push("use_ad_playback_context=true");
   if (pot) {
-    // The token is bound to the identity it was minted against, so that same
-    // visitor_data has to ride along or googlevideo rejects the pairing.
     parts.push(`po_token=${client}.gvs+${pot.token}`, `visitor_data=${pot.visitorData}`);
   } else if (!haveIdentity) {
     const vd = await guestVisitorData();
@@ -892,9 +813,10 @@ async function streamClientArgs(
   return ["--extractor-args", `youtube:${parts.join(";")}`];
 }
 
-/** A download's yt-dlp arguments, one set per stream client in STREAM_CLIENTS' order, on the
- *  stream identity, with the JS runtime: the default client alone can come back with only
- *  storyboards ("Requested format is not available") where web_music still has the file. */
+async function clientsFor(id: Identity, age: boolean): Promise<readonly (string | null)[]> {
+  return age && await identitySignedIn(id) ? ["web_creator", null] : STREAM_CLIENTS;
+}
+
 export function downloadAttempts(videoId: string): Array<() => Promise<string[]>> {
   let base: Promise<{ id: Identity; cookies: string[]; haveIdentity: boolean }> | null = null;
   let pot: Promise<PoToken | null> | null = null;
@@ -903,15 +825,14 @@ export function downloadAttempts(videoId: string): Array<() => Promise<string[]>
     const cookies = await cookieArgsFor(id);
     return { id, cookies, haveIdentity: cookiesCarryIdentity(cookies) };
   })();
-  return STREAM_CLIENTS.map((client) => async () => {
+  const clients = knownAgeGate(videoId) ? ["web_creator", null] : STREAM_CLIENTS;
+  return clients.map((client) => async () => {
     const b = await ready();
-    // the token costs a jsdom run: minted for the first named client only, then kept
     const token = client === null ? null : await (pot ??= mintPoToken(videoId).catch(() => null));
     return [...b.cookies, ...(await streamClientArgs(client, b.haveIdentity, token, b.id)), ...YTDLP_COMMON];
   });
 }
 
-// A run that went on without the keyring's key still says so on stderr.
 function noteKeyringFrom(cookies: string[], stderr: string | undefined): void {
   if (cookies[0] === "--cookies-from-browser") noteKeyringFailure(cookies[1], stderr);
 }
@@ -919,9 +840,7 @@ function noteKeyringFrom(cookies: string[], stderr: string | undefined): void {
 async function cookieArgsFor([source, browser, profile]: Identity): Promise<string[]> {
   switch (source) {
     case "browser":
-      // its keyring said no this session: asking again is another prompt
-      if (browserUnread(browser) || !browserAllowed(browser)) return [];
-      // Windows: yt-dlp cannot decrypt a Chromium browser's cookies; the browser hands them over
+      if (browserUnread(browser) || !browserCookiesAllowed(browser)) return [];
       if (process.platform === "win32" && isChromium(browser)) {
         try {
           return ["--cookies", await writeBrowserCookieFile(browser)];
@@ -930,79 +849,98 @@ async function cookieArgsFor([source, browser, profile]: Identity): Promise<stri
           return [];
         }
       }
-      // written for each run and gone when it ends (ytdlp.ts)
       if (browser === "firefox" && firefoxJarPossible()) return ["--cookies", FIREFOX_JAR];
       return ["--cookies-from-browser", browser];
     case "guest":
-      return ["--cookies", await writeNetscapeCookieFile(profile)];
+      return guestJarArgs(profile);
     case "none":
       return [];
   }
 }
+
 
 export async function cookieArgs(): Promise<string[]> {
   const s = loadSettings();
   return cookieArgsFor([s.cookieSource, s.browser, s.cookieProfile]);
 }
 
-/** cookieArgs() on the stream identity, for downloads. */
 export async function streamCookieArgs(): Promise<string[]> {
   return cookieArgsFor(streamIdentity(loadSettings()));
 }
 
-// Only a guest run has cookies to write back.
-function syncCookiesFor([source, , profile]: Identity): void {
-  if (source !== "guest") return;
-  try {
-    const cookies = parseNetscapeCookieFile(cookiesTxtPath(profile));
-    if (cookies.length > 0) mergeGuestCookies(profile, cookies);
-  } catch { /* ignore */ }
-}
-
-// YouTube walls a flagged address with this; other cookies get past it.
 export function isBotWall(reason: string): boolean {
   return /confirm you.re not a bot/i.test(reason);
 }
 
-// -32040: walled, the browser's cookies not tried. -32041: walled, and the
-// browser's cookies were tried and did not get past it.
 export const BOT_WALL = -32040;
 export const BOT_WALL_BROWSER = -32041;
-// -32042: YouTube plays this video only in other countries.
 export const REGION_LOCKED = -32042;
 
-// innertube's subreason and yt-dlp's message: "The uploader has not made this
-// video available in your country"; yt-dlp's generic one says "geo restriction"
+export const AGE_RESTRICTED = -32043;
+export const AGE_REFUSED = -32044;
+
+export function isAgeGated(reason: string): boolean {
+  return /confirm your age|age[- ]restricted|inappropriate for some users|old enough|age[_ -]verification/i.test(reason);
+}
+
+export const AGE_MESSAGES = {
+  signedOut: "This video is age-restricted.",
+  signedIn: "YouTube won't play this age-restricted video for your account. Confirm your age on YouTube, then try again.",
+} as const;
+
+async function ageError(ids: Identity[], reason: string): Promise<RpcError> {
+  let signedIn = false;
+  for (const [who, browser, profile] of ids)
+    if (who === "guest" ? guestSignedIn(profile) : who === "browser" && (await browserSignedIn(browser)) === true) signedIn = true;
+  if (signedIn) return new RpcError(AGE_REFUSED, AGE_MESSAGES.signedIn, { ytdlp: reason });
+  const legacy = loadSettings().legacyLogin !== "off";
+  return new RpcError(AGE_RESTRICTED, `${AGE_MESSAGES.signedOut} ${legacy ? WALL_FIX.browser : WALL_FIX.signin}`, { ytdlp: reason });
+}
+
 export function isRegionLocked(reason: string): boolean {
   return /available in your (country|region)|from your location|geo[- ]?restrict/i.test(reason);
 }
 
 export const WALL_MESSAGES = {
-  guest: "YouTube is blocking guest playback from your network. Use your browser's YouTube account.",
-  none: "YouTube is blocking playback without an account from your network. Use your browser's YouTube account.",
+  guest: "YouTube is blocking guest playback from your network.",
+  none: "YouTube is blocking playback without an account from your network.",
+  guestSignedIn: "YouTube is blocking playback from your network.",
   browser: "YouTube is blocking playback from your network, even with your browser's account. Use yt-dlp nightly.",
-  // already on nightly: nothing left to switch to
   browserNightly: "YouTube is blocking playback from your network, even with your browser's account.",
   browserSignedOut: "YouTube is blocking playback from your network, and your browser isn't signed in to YouTube. Sign in there, then try again.",
   browserUnread: "YouTube is blocking playback from your network, and melo can't read your browser's cookies. Close the browser, then try again.",
 } as const;
 
-/** The wall as the identity that met it; yt-dlp's own sentence rides in `data`
- *  for the log line. */
-function botWallError(reason: string, who: CookieSource = "guest"): RpcError {
-  return new RpcError(BOT_WALL, who === "none" ? WALL_MESSAGES.none : WALL_MESSAGES.guest,
+export const WALL_FIX = {
+  browser: "Use your browser's YouTube account.",
+  signin: "Sign in to YouTube.",
+} as const;
+
+export function wallMessage(who: CookieSource, profile: string): string {
+  const legacy = loadSettings().legacyLogin !== "off";
+  const signedIn = who === "guest" && guestSignedIn(profile);
+  if (signedIn && !legacy) return WALL_MESSAGES.guestSignedIn;
+  const base = who === "none" ? WALL_MESSAGES.none : signedIn ? WALL_MESSAGES.guestSignedIn : WALL_MESSAGES.guest;
+  return `${base} ${legacy ? WALL_FIX.browser : WALL_FIX.signin}`;
+}
+
+let wallAt = 0;
+export function botWallAt(): number { return wallAt; }
+
+function botWallError(reason: string, who: CookieSource = "guest", mark = true, profile = ""): RpcError {
+  if (mark) wallAt = Date.now();
+  return new RpcError(BOT_WALL, wallMessage(who, profile),
                       { ytdlp: botWallSentence(reason), identity: who });
 }
 
 type BrowserOutcome = "walled" | "unread" | "other";
 
-/** The wall after the browser's cookies failed too: the message says what the browser had. */
-async function browserWallError(reason: string, browser: string, outcome: BrowserOutcome): Promise<RpcError> {
+async function browserWallError(reason: string, browser: string, outcome: BrowserOutcome, mark = true): Promise<RpcError> {
+  if (mark) wallAt = Date.now();
   let message: string = nightlyOffered() ? WALL_MESSAGES.browser : WALL_MESSAGES.browserNightly;
   let signedIn: boolean | null = null;
   if (outcome === "unread" || browserUnread(browser)) message = WALL_MESSAGES.browserUnread;
   else {
-    // a sign-in YouTube refused: the store is read again, not the copy from before
     forgetBrowser(browser);
     signedIn = await browserSignedIn(browser);
     if (signedIn === false) message = WALL_MESSAGES.browserSignedOut;
@@ -1011,13 +949,11 @@ async function browserWallError(reason: string, browser: string, outcome: Browse
                       { ytdlp: botWallSentence(reason), identity: "browser", signedIn });
 }
 
-// The browser's cookie store has YouTube's auth cookie; null when it cannot be read.
 async function storeSignedIn(browser: string): Promise<boolean | null> {
   try { return hasAuthCookie(await resolveCookies("browser", browser, "")); }
   catch { return null; }
 }
 let browserSignedIn = storeSignedIn;
-/** @internal test seam; null restores the real check. */
 export function setBrowserSignedInForTest(f: ((browser: string) => Promise<boolean | null>) | null): void {
   browserSignedIn = f ?? storeSignedIn;
 }
@@ -1026,12 +962,8 @@ const cookiesUnreadable = (reason: string) =>
   /cookies? database|could not (find|copy|read).*cookie|failed to decrypt|keyring|cookies-from-browser/i.test(reason)
   && !isBotWall(reason);
 
-// yt-dlp got past the wall and found no format to match: not a wall.
 const isFormatMiss = (reason: string) => /requested format is not available|no video formats found/i.test(reason);
 
-// A track that met the wall answers with it again for a while, so playing a
-// track whose prefetch was walled shows the failure at once. Keyed with the
-// identities, so changing cookies asks again; `fresh` (Retry) asks again too.
 const WALL_TTL_MS = 5 * 60 * 1000;
 const walls = new Map<string, { error: RpcError; until: number }>();
 
@@ -1049,10 +981,39 @@ function rememberWall(videoId: string, e: RpcError): RpcError {
   walls.set(wallKey(videoId), { error: e, until: Date.now() + WALL_TTL_MS });
   return e;
 }
-/** Forget every remembered wall: a new yt-dlp may get past them. */
 export function forgetWalls(): void { walls.clear(); }
 
-/** The fast path's decline as the error says it: "" when it has nothing to add. */
+const AGE_TTL_MS = 24 * 3600 * 1000;
+const AGE_CAP = 500;
+const agedVideos = new Map<string, { said: string; until: number }>();
+function rememberAge(videoId: string, said: string): void {
+  agedVideos.delete(videoId);
+  agedVideos.set(videoId, { said, until: Date.now() + AGE_TTL_MS });
+  while (agedVideos.size > AGE_CAP) agedVideos.delete(agedVideos.keys().next().value!);
+}
+export function knownAgeGate(videoId: string): string | null {
+  const a = agedVideos.get(videoId);
+  if (!a) return null;
+  if (Date.now() < a.until) return a.said;
+  agedVideos.delete(videoId);
+  return null;
+}
+export function forgetAgeGatesForTest(): void { agedVideos.clear(); }
+
+async function identitySignedIn([who, browser, profile]: Identity): Promise<boolean> {
+  if (who === "guest") return guestSignedIn(profile);
+  return who === "browser" && (await browserSignedIn(browser)) !== false;
+}
+
+async function identitiesFor(videoId: string): Promise<{ ids: Identity[]; age: string | null; all: Identity[] }> {
+  const all = resolveIdentities(loadSettings());
+  const age = knownAgeGate(videoId);
+  if (!age) return { ids: all, age, all };
+  const ids: Identity[] = [];
+  for (const id of all) if (await identitySignedIn(id)) ids.push(id);
+  return { ids, age, all };
+}
+
 export function fastPathPhrase(why: string | undefined): string {
   if (!why) return "";
   if (/PO token/i.test(why)) return "no PO token";
@@ -1066,7 +1027,6 @@ export function fastPathPhrase(why: string | undefined): string {
   return "";
 }
 
-/** The wall with the fast path's decline after its first sentence: "Direct playback: no PO token." */
 export function withFastPath(e: RpcError, why: string | undefined): RpcError {
   const phrase = fastPathPhrase(why);
   if (!phrase) return e;
@@ -1080,21 +1040,17 @@ function botWallSentence(reason: string): string {
   return /[^.]*confirm you.re not a bot[^.]*\.?/i.exec(reason)?.[0].trim() ?? reason;
 }
 
-/** After yt-dlp runs in guest mode, merge any new cookies back into the store. */
-export function syncYtDlpCookies(): void {
-  syncCookiesFor(mainIdentity(loadSettings()));
-}
 
 export interface StreamResult {
   ok: true; url: string; title: string; channel: string; duration: number; thumbnail: string;
   channelId?: string;
+  via?: string;
+  quality?: Quality;
+  format?: string;
+  headers?: Record<string, string>;
 }
-export interface StreamError { ok: false; error: string }
+export interface StreamError { ok: false; error: string; gone?: true }
 
-// Resolved URLs are reusable until the CDN's own `expire=`, so a replay or a
-// prefetch-then-click costs nothing instead of another ~4s yt-dlp spawn. The
-// RAW url is cached, not the relay URL: relay ids are UUIDs evicted after 64
-// entries, so a stale one 404s. Re-wrapping on each hit is free.
 interface CachedStream {
   videoId: string;
   raw: string;
@@ -1102,36 +1058,56 @@ interface CachedStream {
   title: string; channel: string; duration: number; thumbnail: string;
   channelId?: string;
   expiresAt: number;
-  /** ms; googlevideo 403s every byte before it */
   availableAt?: number;
-  /** who supplied the URL, for the log */
   source?: string;
+  via?: string;
+  quality?: Quality;
+  format?: string;
 }
 const streamCache = new Map<string, CachedStream>();
 const EXPIRY_MARGIN_MS = 5 * 60 * 1000;
 
 function cacheExpiryMs(rawUrl: string): number {
   const m = /[?&]expire=(\d+)/.exec(rawUrl);
-  // No expire= means unknown lifetime — keep it briefly so a prefetch still
-  // pays off, rather than trusting it for hours.
   if (!m) return Date.now() + 5 * 60 * 1000;
   return parseInt(m[1]) * 1000 - EXPIRY_MARGIN_MS;
 }
 
-async function toStreamResult(c: CachedStream): Promise<StreamResult> {
+async function toStreamResult(c: CachedStream, direct = false): Promise<StreamResult> {
   return {
     ok: true,
-    url: needsStreamRelay(c.raw)
+    url: !direct && needsStreamRelay(c.raw)
       ? await relayUrl(c.raw, c.headers, () => invalidateStreamCache(c.videoId), c.videoId)
       : c.raw,
+    ...(direct && c.headers ? { headers: c.headers } : {}),
     title: c.title, channel: c.channel, duration: c.duration, thumbnail: c.thumbnail,
     ...(c.channelId ? { channelId: c.channelId } : {}),
+    ...(c.via ? { via: c.via } : {}),
+    ...(c.quality ? { quality: c.quality } : {}),
+    ...(c.format ? { format: c.format } : {}),
   };
 }
 
-/** Drop a cached URL — call when a stream 403s so the retry re-resolves. */
+function qualityOf(itag: unknown, loudness?: number): { quality?: Quality } {
+  const q = youtubeQuality(parseInt(String(itag), 10));
+  if (loudness !== undefined) return { quality: { ...(q ?? youtubeQuality(251)!), loudness } };
+  return q ? { quality: q } : {};
+}
+
+export function ytdlpQuality(d: { acodec?: unknown; abr?: unknown; asr?: unknown }): { quality?: Quality } {
+  const codec = typeof d.acodec === "string" ? /^opus/i.test(d.acodec) ? "opus" : /^mp4a|^aac/i.test(d.acodec) ? "aac"
+    : /^vorbis/i.test(d.acodec) ? "vorbis" : "" : "";
+  if (!codec) return {};
+  const kbps = Number(d.abr), rate = Number(d.asr);
+  return { quality: { codec, ...(kbps > 0 ? { bitrate: Math.round(kbps) } : {}), ...(rate > 0 ? { sampleRate: rate } : {}), estimated: true } };
+}
+
+export function youtubeLoudness(fmt: { loudness_db?: number; track_absolute_loudness_lkfs?: number }): number | undefined {
+  return normalizeQuality({ loudness: fmt.track_absolute_loudness_lkfs })?.loudness;
+}
+
 export function invalidateStreamCache(videoId: string): void {
-  dropHeldPoToken(videoId);   // the retry mints afresh
+  dropHeldPoToken(videoId);
   if (streamCache.delete(videoId)) console.error(`[streams] dropped dead URL for ${videoId}`);
 }
 
@@ -1146,7 +1122,6 @@ interface CachedVideo {
   still: boolean;
   expiresAt: number;
 }
-// Keyed per video and cap: a 720p entry must not answer a 1080p request.
 const videoCache = new Map<string, CachedVideo>();
 
 export function invalidateVideoCache(videoId: string): void {
@@ -1154,7 +1129,6 @@ export function invalidateVideoCache(videoId: string): void {
     if (k.startsWith(`${videoId}:`)) videoCache.delete(k);
 }
 
-/** @internal test seams */
 export function videoCacheHas(videoId: string, maxHeight: number): boolean {
   return videoCache.has(videoCacheKey(videoId, maxHeight));
 }
@@ -1180,8 +1154,6 @@ async function toVideoResult(c: CachedVideo): Promise<VideoStreamResult> {
   };
 }
 
-// yt-dlp's available_at: a pre-roll ad gates the URL until then. Wait a second
-// past it, as yt-dlp's own downloader does, at most 10 s.
 const GATE_MAX_WAIT_MS = 10_000;
 
 function availableAtMs(data: { available_at?: unknown }): number {
@@ -1190,12 +1162,10 @@ function availableAtMs(data: { available_at?: unknown }): number {
 }
 
 let sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-/** @internal test seam; null restores the real timer. */
 export function setSleepForTest(f: ((ms: number) => Promise<void>) | null): void {
   sleep = f ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms)));
 }
 
-/** Waits out the gate; returns the ms waited. */
 async function waitUntilAvailable(at: number | undefined): Promise<number> {
   const ms = Math.min((at ?? 0) - Date.now(), GATE_MAX_WAIT_MS);
   if (ms <= 0) return 0;
@@ -1203,7 +1173,6 @@ async function waitUntilAvailable(at: number | undefined): Promise<number> {
   return ms;
 }
 
-/** The URL's client (`c=`) and itag, never the URL. */
 function urlSource(client: string | null, raw: string, formatId: unknown): string {
   const c = /[?&]c=([^&]+)/.exec(raw)?.[1] ?? "?";
   return `${client ?? "default"} c=${c} itag ${typeof formatId === "string" && formatId ? formatId : "?"}`;
@@ -1211,14 +1180,12 @@ function urlSource(client: string | null, raw: string, formatId: unknown): strin
 
 async function resolveWithClient(
   videoId: string, client: string | null, cookies: string[], haveIdentity: boolean,
-  pot: PoToken | null, id: Identity,
+  pot: PoToken | null, id: Identity, format = AUDIO_FORMAT,
 ): Promise<CachedStream> {
-  // Only the fields read below: the whole `-j` record of a long video with many
-  // caption tracks passes the 10 MB maxBuffer, and the run is killed.
   const { stdout, stderr } = await ytdlp([...cookies, ...(await streamClientArgs(client, haveIdentity, pot, id)),
-     ...YTDLP_COMMON, "-f", AUDIO_FORMAT,
-     "-O", "%(.{url,http_headers,title,channel,channel_id,uploader,duration,thumbnail,available_at,format_id})j",
-     `https://www.youtube.com/watch?v=${videoId}`],
+     ...YTDLP_COMMON, "-f", format,
+     "-O", "%(.{url,http_headers,title,channel,channel_id,uploader,duration,thumbnail,available_at,format_id,acodec,abr,asr})j",
+     youtubeWatchUrlFor(videoId, "resolve audio")],
     { timeout: 30000, maxBuffer: 10 * 1024 * 1024 },
   );
   noteKeyringFrom(cookies, stderr);
@@ -1236,15 +1203,14 @@ async function resolveWithClient(
     expiresAt: cacheExpiryMs(raw),
     availableAt: availableAtMs(data),
     source: urlSource(client, raw, data.format_id),
+    ...(qualityOf(data.format_id).quality ? qualityOf(data.format_id) : ytdlpQuality(data)),
+    ...(typeof data.format_id === "string" && data.format_id ? { format: data.format_id } : {}),
   };
 }
 
-/** A walled URL serves its first bytes and 403s later, so probe the LAST byte.
- *  Without this, web_embedded's dead URLs would be returned AND cached, and
- *  the player would burn three decks on them before giving up. */
 async function tailIsReadable(raw: string, headers?: Record<string, string>): Promise<boolean> {
   const clen = Number(/[?&]clen=(\d+)/.exec(raw)?.[1] ?? 0);
-  if (!clen) return true;   // unknown length: nothing to check against
+  if (!clen) return true;
   try {
     const r = await fetch(raw, {
       headers: { Range: `bytes=${clen - 1}-${clen - 1}`, ...(headers || {}) },
@@ -1252,63 +1218,55 @@ async function tailIsReadable(raw: string, headers?: Record<string, string>): Pr
     r.body?.cancel?.();
     return r.status === 206;
   } catch {
-    return true;   // network hiccup — don't reject a possibly-fine URL
+    return true;
   }
 }
 
-// A wall, a walled URL or a 403 can pass under other cookies; "unavailable",
-// "private" or a missing format cannot.
 function identitySensitive(reason: string): boolean {
-  return isBotWall(reason) || /walled|not fully readable|\b403\b/i.test(reason);
+  return isBotWall(reason) || isAgeGated(reason) || /walled|not fully readable|\b403\b/i.test(reason);
 }
 
-// Failures no identity changes.
 function isTerminal(reason: string): boolean {
   return !isBotWall(reason) && /unavailable|not available|private video|confirm your age|age[- ]restricted|inappropriate for some users|in your country|region|members[- ]only|no (audio|video)[- ]only format|no video-only format|removed|copyright|terminated/i.test(reason);
 }
 
-/** Under the browser's cookies anything but a terminal reason can pass under
- *  the next identity: an unreadable cookie store fails every client. */
 function failsWithIdentity(id: Identity, reason: string): boolean {
   return identitySensitive(reason) || (id[0] === "browser" && !isTerminal(reason));
 }
 
-/** A URL came back and googlevideo refused it after its gate: not a bot wall,
- *  and never remembered as one. */
 export const REFUSED_STREAM = "YouTube refused the stream";
 
-/** Every client failed. `identity`: another identity could pass. */
 export class ResolveFailed extends Error {
   constructor(message: string, readonly stderr: string, readonly identity: boolean) {
     super(message);
   }
 }
 
-export async function runYtdlpStream(videoId: string, id: Identity): Promise<StreamResult> {
-  const hit = streamCache.get(videoId);
+export async function runYtdlpStream(videoId: string, id: Identity, low = false, age = false): Promise<StreamResult> {
+  const hit = low ? undefined : streamCache.get(videoId);
   if (hit && Date.now() < hit.expiresAt) {
     console.error(`[streams] cache hit for ${videoId}`);
     return toStreamResult(hit);
   }
   if (hit) streamCache.delete(videoId);
+  try { youtubeWatchUrlFor(videoId, "resolve audio"); } catch (e) { throw new ResolveFailed(String((e as Error).message), "", false); }
 
   const cookies = await cookieArgsFor(id);
   const haveIdentity = cookiesCarryIdentity(cookies);
   const pot = await mintPoToken(videoId);
 
-  // Tried in order, not raced: racing cost ~770ms on every cold music resolve
-  // to save ~3.3s on rare non-music videos, and web_embedded resolves music
-  // to a URL delivering 0 bytes, so it must never beat web_music.
   let lastRaw = "";
   let wallReason = "";
   let regionReason = "";
+  let ageReason = "";
   let refused = false;
   let identity = false;
-  for (const client of STREAM_CLIENTS) {
+  for (const client of await clientsFor(id, age)) {
     try {
-      const resolved = await resolveWithClient(videoId, client, cookies, haveIdentity, pot, id);
+      const resolved = await resolveWithClient(videoId, client, cookies, haveIdentity, pot, id, low ? HEAD_AUDIO_FORMAT : AUDIO_FORMAT);
       const waited = await waitUntilAvailable(resolved.availableAt);
       resolved.source += `, waited ${(waited / 1000).toFixed(1)}s`;
+      resolved.via = `yt-dlp (${id[0]}; ${resolved.source})`;
       if (needsStreamRelay(resolved.raw) && !(await tailIsReadable(resolved.raw, resolved.headers))) {
         console.error(`[streams] ${resolved.source}: URL refused for ${videoId} — trying next`);
         lastRaw = `${client ?? "default"} URL is not fully readable`;
@@ -1316,55 +1274,43 @@ export async function runYtdlpStream(videoId: string, id: Identity): Promise<Str
         identity = true;
         continue;
       }
-      streamCache.set(videoId, resolved);
-      // cookie writeback is not something the player is waiting on
-      setImmediate(() => syncCookiesFor(id));
-      return toStreamResult(resolved);
+      if (!low) streamCache.set(videoId, resolved);
+      return toStreamResult(resolved, low);
     } catch (err) {
       lastRaw = String((err as { stderr?: string })?.stderr || err);
       const msg = ytdlpReason(lastRaw);
       if (isBotWall(msg) && !wallReason) wallReason = msg;
       if (isRegionLocked(msg) && !regionReason) regionReason = msg;
+      if (isAgeGated(msg) && !ageReason) ageReason = msg;
       if (failsWithIdentity(id, msg)) identity = true;
       console.error(`[streams] ${client ?? "default"} failed for ${videoId}: ${msg}`);
+      if (isAgeGated(msg)) break;
     }
   }
   if (wallReason) {
-    const e = botWallError(wallReason, id[0]);
+    const e = botWallError(wallReason, id[0], !low, id[2]);
     if (regionReason && !refused) (e.data as { region?: string }).region = regionReason;
     throw e;
   }
-  // a URL at all: the video exists, so a later client's "unavailable" is only that client's
   if (refused) throw new ResolveFailed(REFUSED_STREAM, lastRaw, true);
-  // one client naming the country outranks the others' bare "Video unavailable"
-  throw new ResolveFailed(regionReason || ytdlpReason(lastRaw), lastRaw, identity);
+  throw new ResolveFailed(regionReason || ageReason || ytdlpReason(lastRaw), lastRaw, identity);
 }
 
-// yt-dlp's reason, without its "ERROR: [youtube] id: " prefix. stderr can open
-// with a blank line or WARNINGs, so the first line is often not it.
 export function ytdlpReason(text: string): string {
-  // PyInstaller's own line names a module, not the cause
   if (UNPACK_FAILED.test(text)) return unpackFailedMessage();
   const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
   const err = lines.find((l) => l.startsWith("ERROR:")) ?? lines[0] ?? "";
   return err.replace(/^ERROR:\s*(\[[^\]]+\]\s*[\w-]+:\s*)?/, "");
 }
 
-// Report a stale-looking failure to the UI at most once per session: the fix
-// is a yt-dlp channel change, which is the user's call, not something to do
-// behind their back.
-// Asked once: the answer is kept in ytdlpNightlyAsked.
 let staleNotified = false;
-/** Whether the switch to nightly may still be offered. */
 export function nightlyOffered(): boolean {
   return ytdlpChannel() !== "nightly" && !loadSettings().ytdlpNightlyAsked;
 }
 
-/** A stale-looking failure checks for a new yt-dlp now. When the installed stable
- *  is already the newest and a newer nightly exists, the user is asked about nightly. */
 export async function onStaleFailure(message: string): Promise<void> {
   const r = await updateOnEvidence(message);
-  if (r === "updated") { forgetWalls(); return; }   // the new build may get past them
+  if (r === "updated") { forgetWalls(); return; }
   if (r === "failed" || staleNotified || !looksStale(message) || !nightlyOffered()) return;
   const nightly = await newerNightly();
   if (!nightly || staleNotified) return;
@@ -1372,23 +1318,18 @@ export async function onStaleFailure(message: string): Promise<void> {
   console.error(`[ytdlp] extraction looks stale on the newest stable; nightly ${nightly} is out: ${message.slice(0, 90)}`);
   notify("ytdlp/stale", { message: message.slice(0, 200), channel: "stable", nightly });
 }
-/** @internal */
 export function resetStaleForTest(): void { staleNotified = false; }
 
 function maybeReportStale(message: string): void { void onStaleFailure(message); }
 
-// One resolve per video at a time: playing a track whose prefetch is still
-// running waits for that run instead of starting a second one.
 const resolving = new Map<string, Promise<StreamResult | StreamError>>();
-/** A track is starting to play: background lookups wait for it. */
 export function streamsResolving(): boolean { return resolving.size > 0; }
 
-/** `fresh`: ask YouTube again even if this track met the wall a moment ago. */
 export async function fetchStreamUrl(
-  videoId: string, opts: { fresh?: boolean } = {},
+  videoId: string, opts: { fresh?: boolean; file?: boolean; low?: boolean } = {},
 ): Promise<StreamResult | StreamError> {
-  // Local-first: downloaded library tracks play from disk.
-  const localUrl = getDownloadedUrl(videoId);
+  const low = opts.low === true;
+  const localUrl = opts.file === false || low ? null : getDownloadedUrl(videoId);
   if (localUrl) {
     const meta = getTrackMetadata(videoId);
     return {
@@ -1401,42 +1342,53 @@ export async function fetchStreamUrl(
       thumbnail: meta?.thumbnail || "",
     };
   }
-  // The cache sits ahead of both resolvers, so a prefetch or replay runs neither.
-  const hit = streamCache.get(videoId);
+  if (opts.fresh && !low) invalidateStreamCache(videoId);
+  const hit = low ? undefined : streamCache.get(videoId);
   if (hit && Date.now() < hit.expiresAt) {
     console.error(`[streams] cache hit for ${videoId}`);
-    return toStreamResult(hit);
+    const r = await toStreamResult(hit);
+    return hit.via ? { ...r, via: `cached, ${hit.via}` } : r;
   }
+  const key = low ? `${videoId}#head` : videoId;
   if (opts.fresh) walls.delete(wallKey(videoId));
   else {
-    const w = recentWall(videoId);
+    const w = low ? null : recentWall(videoId);
     if (w) {
       console.error(`[streams] ${videoId} met the bot wall under these cookies in the last ${WALL_TTL_MS / 60000} min`);
       throw w;
     }
-    const running = resolving.get(videoId);
+    const running = resolving.get(key);
     if (running) return running;
   }
-  const run = resolveStream(videoId);
-  resolving.set(videoId, run);
+  const run = resolveStream(videoId, low);
+  resolving.set(key, run);
   try { return await run; }
-  finally { if (resolving.get(videoId) === run) resolving.delete(videoId); }
+  finally { if (resolving.get(key) === run) resolving.delete(key); }
 }
 
-async function resolveStream(videoId: string): Promise<StreamResult | StreamError> {
-  // On a walled address the identities pass different videos, so the next one
-  // is tried only when this one's failure is one cookies can change.
+async function resolveStream(videoId: string, low = false): Promise<StreamResult | StreamError> {
   const isNetwork = (raw: string) => /name resolution|timed? ?out|temporarily unavailable|network/i.test(raw);
   const rawOf = (e: any) => String(e?.stderr || e);
   let wall: RpcError | null = null;
   let lastMsg = "";
   let refused = false;
   let region = "";
-  // what the browser's cookies did, when they were tried
   let browser: { name: string; outcome: BrowserOutcome; reason: string } | null = null;
-  let fastWhy: string | undefined;   // the fast path's decline beside the last wall
-  for (const id of resolveIdentities(loadSettings())) {
-    const declined: { why?: string; region?: string } = {};
+  let fastWhy: string | undefined;
+  let gone = false;
+  const aged: Identity[] = [];
+  let ageSaid = "";
+  const known = await identitiesFor(videoId);
+  if (known.age) {
+    ageSaid = known.age;
+    if (!known.ids.length) {
+      console.error(`[streams] ${videoId} needs an age check and no identity is signed in`);
+      throw await ageError(known.all, known.age);
+    }
+    console.error(`[streams] ${videoId} needs an age check: ${known.ids.map((i) => i[0]).join(", ")} only`);
+  }
+  for (const id of known.ids) {
+    const declined: Declined = {};
     const noteWall = (e: RpcError) => {
       const ytdlpSaid = (e.data as { ytdlp?: string } | undefined)?.ytdlp ?? e.message;
       console.error(`[streams] innertube declined: ${declined.why ?? "not tried"}; yt-dlp: ${ytdlpSaid} (${id[0]})`);
@@ -1449,35 +1401,40 @@ async function resolveStream(videoId: string): Promise<StreamResult | StreamErro
       if (FAST_STREAMS) {
         const tf = Date.now();
         try {
-          const fast = await innertubeStream(videoId, id, declined);
-          noteFast(fast ? undefined : declined.why ?? "error");
+          const fast = await innertubeStream(videoId, id, declined, low);
+          if (!low) noteFast(fast ? undefined : declined.why ?? "error");
           if (fast) {
-            streamCache.set(videoId, fast);
+            fast.via = `innertube (${id[0]}; ${fast.source})`;
+            if (!low) streamCache.set(videoId, fast);
             console.error(`[streams] innertube resolved ${videoId} in ${Date.now() - tf}ms (${id[0]}; ${fast.source})`);
-            return toStreamResult(fast);
+            return toStreamResult(fast, low);
           }
         } catch (e) {
           declined.why = String(e).split("\n")[0];
-          noteFast(declined.why);
+          if (!low) noteFast(declined.why);
           console.error(`[streams] innertube failed: ${declined.why}`);
         }
-        // every innertube client said region: yt-dlp asks from the same address
-        // with no geo bypass for YouTube, and cookies never change the country
         if (declined.region) { region = declined.region; break; }
+        if (low && declined.gone) { lastMsg = declined.gone; gone = true; break; }
+        if (declined.age) {
+          aged.push(id);
+          ageSaid ||= declined.age;
+          rememberAge(videoId, declined.age);
+          if (!(await identitySignedIn(id))) { lastMsg = declined.age; continue; }
+        }
       }
       const t0 = Date.now();
-      const res = await runYtdlpStream(videoId, id);
-      const source = streamCache.get(videoId)?.source;
+      const res = await runYtdlpStream(videoId, id, low, !!knownAgeGate(videoId));
+      const source = low ? undefined : streamCache.get(videoId)?.source;
       console.error(`[streams] yt-dlp resolved ${videoId} in ${Date.now() - t0}ms (${id[0]}${source ? `; ${source}` : ""})`);
       return res;
     } catch (err: any) {
       let e = err;
       if (!(e instanceof RpcError) && isNetwork(rawOf(e))) {
         try {
-          return await runYtdlpStream(videoId, id);   // one retry on transient network errors
+          return await runYtdlpStream(videoId, id, low, !!knownAgeGate(videoId));
         } catch (retryErr: any) {
           e = retryErr;
-          // a dead network fails every identity the same way
           if (!(e instanceof RpcError) && isNetwork(rawOf(e)))
             return { ok: false, error: ytdlpReason(rawOf(e)) || "Network error" };
         }
@@ -1485,6 +1442,11 @@ async function resolveStream(videoId: string): Promise<StreamResult | StreamErro
       if (e instanceof RpcError) { noteWall(e); continue; }
       if (e instanceof ResolveFailed && e.message === REFUSED_STREAM) refused = true;
       if (e instanceof ResolveFailed && isRegionLocked(e.message)) region ||= e.message;
+      if (e instanceof ResolveFailed && isAgeGated(e.message)) {
+        if (!aged.includes(id)) aged.push(id);
+        ageSaid = e.message;
+        rememberAge(videoId, e.message);
+      }
       lastMsg = rawOf(e);
       if (id[0] === "browser") {
         const reason = ytdlpReason(lastMsg);
@@ -1496,17 +1458,14 @@ async function resolveStream(videoId: string): Promise<StreamResult | StreamErro
       if (!cookiesMatter) break;
     }
   }
-  // a thrown RpcError reaches the player with its code; a URL outranks region
   if (region && !refused) throw new RpcError(REGION_LOCKED, region);
-  if (wall) return wallOutcome(videoId, wall, browser, true, fastWhy);
+  if (aged.length && !refused) throw await ageError(aged, ageSaid);
+  if (wall) return wallOutcome(videoId, wall, browser, !low, fastWhy);
   if (refused) return { ok: false, error: REFUSED_STREAM };
-  maybeReportStale(lastMsg);
-  return { ok: false, error: ytdlpReason(lastMsg) || "Failed to get stream" };
+  if (!low) maybeReportStale(lastMsg);
+  return { ok: false, error: ytdlpReason(lastMsg) || "Failed to get stream", ...(gone ? { gone: true as const } : {}) };
 }
 
-/** Every identity failed and one met the wall. The browser's cookies, when
- *  tried, decide the answer: past the wall with no format to match is its own
- *  reason, anything else is the wall as the browser met it. */
 async function wallOutcome(
   videoId: string, wall: RpcError,
   browser: { name: string; outcome: BrowserOutcome; reason: string } | null,
@@ -1516,12 +1475,12 @@ async function wallOutcome(
   if (!browser) throw keep(wall);
   if (isFormatMiss(browser.reason)) return { ok: false, error: browser.reason };
   throw keep(await browserWallError(
-    (wall.data as { ytdlp?: string } | undefined)?.ytdlp ?? wall.message, browser.name, browser.outcome));
+    (wall.data as { ytdlp?: string } | undefined)?.ytdlp ?? wall.message, browser.name, browser.outcome, remember));
 }
 
 async function innertubeVideo(
   videoId: string, maxHeight: number, codecs: VideoCodec[], id: Identity,
-  declined: { why?: string } = {},
+  declined: { why?: string; age?: string } = {},
 ): Promise<CachedVideo | null> {
   const decline = (why: string) => {
     console.error(`[video] innertube declined ${videoId}: ${why}`);
@@ -1531,8 +1490,11 @@ async function innertubeVideo(
   const pot = await poTokenSession();
   if (!pot) return decline("no PO token session");
   const yt = await getSessionFor(id);
-  const played = await playableInfo(yt, videoId, "video");
-  if ("why" in played) return decline(played.why);
+  const played = await playableInfo(yt, videoId, "video", () => identitySignedIn(id));
+  if ("why" in played) {
+    if (played.age) declined.age = played.age;
+    return decline(played.why);
+  }
   const info = played.info;
   const formats = (info.streaming_data?.adaptive_formats ?? []) as any[];
   const pick = pickVideoFormat(formats, maxHeight, codecs);
@@ -1551,10 +1513,6 @@ async function innertubeVideo(
 
 const VCODEC_TAG: Record<VideoCodec, string> = { av1: "av01", vp9: "vp0?9", h264: "avc1" };
 
-/** yt-dlp's -f for the picture: a video-only stream under the cap, else one
- *  with the audio muxed in (plain https before HLS). Signed-in sessions get
- *  yt-dlp's tv_downgraded and web_safari clients, and web_safari offers only
- *  muxed HLS; a video-only selector alone finds nothing there. */
 export function videoFormatSelector(maxHeight: number, codecs: VideoCodec[]): string {
   const only = codecs.map((c) => `bv[height<=${maxHeight}][vcodec~='^${VCODEC_TAG[c]}']`);
   const muxedHttp = codecs.map((c) => `b[height<=${maxHeight}][vcodec~='^${VCODEC_TAG[c]}'][protocol^=http]`);
@@ -1564,19 +1522,21 @@ export function videoFormatSelector(maxHeight: number, codecs: VideoCodec[]): st
 
 async function ytdlpVideo(
   videoId: string, maxHeight: number, codecs: VideoCodec[], id: Identity,
-  last: { reason?: string; identity?: boolean; wall?: string; formatMiss?: string } = {},
+  last: { reason?: string; identity?: boolean; wall?: string; formatMiss?: string } = {}, age = false,
 ): Promise<CachedVideo | null> {
   const cookies = await cookieArgsFor(id);
   const haveIdentity = cookiesCarryIdentity(cookies);
   const pot = await mintPoToken(videoId);
   const format = videoFormatSelector(maxHeight, codecs);
-  for (const client of STREAM_CLIENTS) {
+  let watch: string;
+  try { watch = youtubeWatchUrlFor(videoId, "resolve video"); } catch { last.reason = "not a YouTube video"; return null; }
+  for (const client of await clientsFor(id, age)) {
     try {
       const { stdout, stderr } = await ytdlp([...cookies, ...(await streamClientArgs(client, haveIdentity, pot, id)),
         ...YTDLP_COMMON,
         "-f", format,
         "-O", "%(.{url,http_headers,width,height,vbr,tbr,available_at,format_id})j",
-        `https://www.youtube.com/watch?v=${videoId}`],
+        watch],
         { timeout: 30000, maxBuffer: 10 * 1024 * 1024 });
       noteKeyringFrom(cookies, stderr);
       const data = JSON.parse(stdout);
@@ -1603,6 +1563,7 @@ async function ytdlpVideo(
       if (isBotWall(last.reason)) last.wall ??= last.reason;
       if (isFormatMiss(last.reason)) last.formatMiss ??= last.reason;
       console.error(`[video] yt-dlp ${client ?? "default"} failed: ${last.reason} (${id[0]})`);
+      if (isAgeGated(last.reason)) break;
     }
   }
   return null;
@@ -1619,8 +1580,10 @@ export async function fetchVideoStreamUrl(
     let wall: RpcError | null = null;
     let browser: { name: string; outcome: BrowserOutcome; reason: string } | null = null;
     let fastWhy: string | undefined;
-    for (const id of resolveIdentities(loadSettings())) {
-      const declined: { why?: string } = {};
+    const known = await identitiesFor(videoId);
+    if (known.age && !known.ids.length) return { ok: false, error: known.age };
+    for (const id of known.ids) {
+      const declined: { why?: string; age?: string } = {};
       const last: { reason?: string; identity?: boolean; wall?: string; formatMiss?: string } = {};
       if (FAST_STREAMS) {
         try { found = await innertubeVideo(videoId, maxHeight, codecs, id, declined); }
@@ -1629,12 +1592,16 @@ export async function fetchVideoStreamUrl(
           console.error(`[video] innertube failed: ${declined.why}`);
         }
       }
-      if (!found) found = await ytdlpVideo(videoId, maxHeight, codecs, id, last);
+      if (!found && declined.age) {
+        rememberAge(videoId, declined.age);
+        if (!(await identitySignedIn(id))) continue;
+      }
+      if (!found) found = await ytdlpVideo(videoId, maxHeight, codecs, id, last, !!knownAgeGate(videoId));
+      if (!found && last.reason && isAgeGated(last.reason)) rememberAge(videoId, last.reason);
       if (found) break;
-      // a client that found no format got past the wall: this identity was not walled
       if (last.wall && !last.formatMiss) {
         console.error(`[video] innertube declined: ${declined.why ?? "not tried"}; yt-dlp: ${botWallSentence(last.wall)} (${id[0]})`);
-        wall = botWallError(last.wall, id[0]);
+        wall = botWallError(last.wall, id[0], true, id[2]);
         fastWhy = declined.why;
       }
       if (id[0] === "browser") {
@@ -1656,13 +1623,12 @@ export async function fetchVideoStreamUrl(
   }
 }
 
-/** Homepage recommended feed via yt-dlp flat-playlist. */
 export async function fetchRecommendedTracks(count: number = 30): Promise<FlatTrack[]> {
-  const { stdout } = await ytdlp([...(await cookieArgs()), "--flat-playlist", "-j", "--no-warnings", "--no-cache-dir",
+  const cookies = await cookieArgs();
+  const { stdout } = await ytdlp([...cookies, "--flat-playlist", "-j", "--no-warnings", "--no-cache-dir",
      "--playlist-items", `1:${count}`, "https://www.youtube.com/feed/recommended"],
     { timeout: 30000, maxBuffer: 10 * 1024 * 1024 },
   );
-  syncYtDlpCookies();
   return stdout.trim().split("\n").filter(Boolean).map((line) => {
     const d = JSON.parse(line);
     return {
@@ -1681,11 +1647,9 @@ interface FlatTrack {
   id: string; title: string; channel: string; duration: number; thumbnail: string;
   channelId?: string; setVideoId?: string;
 
-  // "752M views" / "2 years ago": present in every lockup
   views?: string; age?: string;
 }
 
-/** 752341 -> "752K", the way the renderers already write it. */
 function compactCount(n: number): string {
   if (!Number.isFinite(n) || n <= 0) return "";
   if (n >= 1e9) return (n / 1e9).toFixed(n >= 1e10 ? 0 : 1).replace(/\.0$/, "") + "B";
@@ -1711,21 +1675,18 @@ function parseFlatPlaylist(stdout: string): { title: string; tracks: FlatTrack[]
   return { title: playlistTitle, tracks };
 }
 
-// A yt-dlp page of a flat playlist: about 2 KB a line, so 1,000 lines stay
-// well inside the 10 MB buffer
 const YTDLP_LIST_PAGE = 1000;
 const YTDLP_LIST_PAGES = 50;
 
 async function flatPlaylistPage(url: string, from: number, to: number) {
-  const { stdout } = await ytdlp([...(await cookieArgs()), ...YTDLP_COMMON, "--flat-playlist", "-j",
+  const cookies = await cookieArgs();
+  const { stdout } = await ytdlp([...cookies, ...YTDLP_COMMON, "--flat-playlist", "-j",
      "--playlist-items", `${from}:${to}`, url],
     { timeout: 30000, maxBuffer: 10 * 1024 * 1024 },
   );
-  syncYtDlpCookies();
   return parseFlatPlaylist(stdout);
 }
 
-/** A whole playlist through yt-dlp, a page at a time until a page comes back short. */
 async function flatPlaylistAll(url: string) {
   let title = "";
   const tracks: FlatTrack[] = [];
@@ -1741,7 +1702,6 @@ async function flatPlaylistAll(url: string) {
 
 export async function fetchPlaylistTracks(playlistId: string) {
   if (playlistId === HISTORY_ID) {
-    // yt-dlp has no route to it
     try {
       const opened = await openList(playlistId, LIST_FIRST_PAGE);
       return { ok: true as const, title: opened?.title ?? "History", tracks: opened?.tracks ?? [], cursor: opened?.cursor ?? "" };
@@ -1751,9 +1711,6 @@ export async function fetchPlaylistTracks(playlistId: string) {
   }
   if (FAST_STREAMS) {
     try {
-      // One paged source for all three shapes (seeded mix -> watch-next,
-      // real playlist -> getPlaylist, seedless mix -> /next panel). Returns a
-      // cursor so the view can page on scroll instead of being truncated.
       const opened = await openList(playlistId, LIST_FIRST_PAGE);
       if (opened) {
         return { ok: true as const, title: opened.title, tracks: opened.tracks,
@@ -1769,9 +1726,7 @@ export async function fetchPlaylistTracks(playlistId: string) {
     let url: string;
     if (isMix) {
       const seedId = playlistId.startsWith("RDAMPL") ? "" : playlistId.slice(2);
-      url = seedId
-        ? `https://www.youtube.com/watch?v=${seedId}&list=${playlistId}`
-        : `https://www.youtube.com/playlist?list=${playlistId}`;
+      url = youtubeWatchUrl(seedId, { list: playlistId }) || `https://www.youtube.com/playlist?list=${playlistId}`;
     } else {
       url = `https://music.youtube.com/playlist?list=${playlistId}`;
     }
@@ -1783,8 +1738,6 @@ export async function fetchPlaylistTracks(playlistId: string) {
   }
 }
 
-/** A YouTube Music album or single from its own page, whole, with no cursor.
- *  A failed or empty page falls back to the playlist its play button plays. */
 export async function fetchAlbumTracks(browseId: string, playlistId: string) {
   const t0 = Date.now();
   const s = loadSettings();
@@ -1802,8 +1755,6 @@ export async function fetchAlbumTracks(browseId: string, playlistId: string) {
   if (!playlistId) return { ok: false as const, error: "Album unavailable" };
   return fetchPlaylistTracks(playlistId);
 }
-
-// --- Song radio (buffered, dedup by seen-set) ---
 
 let radioBuffer: FlatTrack[] = [];
 let radioSeen = new Set<string>();
@@ -1831,15 +1782,11 @@ async function fetchRadioTracks(
       }
     }
     try {
-      // The panel is the radio: /next with the playlist id returns the mix's
-      // queue. watch_next_feed is the related-videos sidebar, which would put
-      // non-music two rows into a song radio.
       const panel = await innertubeMixPanel(playlistId);
       if (panel) {
         console.error(`[streams] mix panel ${playlistId} (${panel.length}) in ${Date.now() - t0}ms`);
         return panel;
       }
-      // No panel (some seedless mixes): the sidebar is all there is.
       const fast = await innertubeRadio(playlistId, target);
       if (fast) {
         console.error(`[streams] innertube radio ${playlistId} (${fast.length}) in ${Date.now() - t0}ms`);
@@ -1852,18 +1799,16 @@ async function fetchRadioTracks(
   let url: string;
   if (playlistId.startsWith("RDAMVM")) {
     const videoId = playlistId.slice(6);
-    url = `https://www.youtube.com/watch?v=${videoId}&list=${playlistId}&start_radio=1`;
+    url = youtubeWatchUrl(videoId, { list: playlistId, start_radio: "1" }) || `https://www.youtube.com/playlist?list=${playlistId}`;
   } else {
     const seedId = playlistId.startsWith("RDAMPL") ? "" : playlistId.slice(2);
-    url = seedId
-      ? `https://www.youtube.com/watch?v=${seedId}&list=${playlistId}`
-      : `https://www.youtube.com/playlist?list=${playlistId}`;
+    url = youtubeWatchUrl(seedId, { list: playlistId }) || `https://www.youtube.com/playlist?list=${playlistId}`;
   }
-  const { stdout } = await ytdlp([...(await cookieArgs()), ...YTDLP_COMMON, "--flat-playlist", "-j",
+  const cookies = await cookieArgs();
+  const { stdout } = await ytdlp([...cookies, ...YTDLP_COMMON, "--flat-playlist", "-j",
      "--no-cache-dir", "--playlist-items", "1:50", url],
     { timeout: 30000, maxBuffer: 10 * 1024 * 1024 },
   );
-  syncYtDlpCookies();
   return parseFlatPlaylist(stdout).tracks;
 }
 
@@ -1879,28 +1824,20 @@ function refillRadio(seedId: string): void {
     .finally(() => { radioFetching = false; radioFetchPromise = null; });
 }
 
+export async function songRadioOf(videoId: string): Promise<FlatTrack[]> {
+  return fetchRadioTracks("RDAMVM" + videoId, MIX_FIRST_PAGE);
+}
+
 export async function startSongRadio(playlistId: string, startIndex?: number) {
   try {
-    // Only the first page is needed to start playing, and yt/getPlaylistTracks
-    // has usually cached it (paging to 50 costs ~2.2s). The rest is appended to
-    // the same cached list in the background, so the queue never disagrees
-    // with what was shown.
     const allTracks = await fetchRadioTracks(playlistId, MIX_FIRST_PAGE);
     if (allTracks.length === 0) return { ok: false as const, error: "No tracks found" };
-    // Return the FULL list and say where to start, rather than slicing: a
-    // slice would drop the rows above the clicked one out of the queue, so
-    // they could not be seen or gone back to.
     const idx = Math.min(Math.max(startIndex ?? 0, 0), allTracks.length - 1);
     const tracks = allTracks;
     radioSeen = new Set(allTracks.map((t) => t.id));
     radioBuffer = [];
-    // Deferred: refilling spawns a second yt-dlp that would compete with the
-    // resolve for the track the user is about to click. nextRadioTrack()
-    // pulls it forward if the buffer is actually needed sooner.
     radioSeedId = tracks[tracks.length - 1].id;
     radioRefillTimer = setTimeout(() => { radioRefillTimer = null; refillRadio(radioSeedId); }, 4000);
-    // background: extend the cached mix list to full length, off the critical path;
-    // YouTube Music's queue comes whole and is not cached
     if (loadSettings().homeSource !== "ytmusic")
       void fetchRadioTracks(playlistId, RADIO_TARGET).catch(() => {});
     return { ok: true as const, tracks, startIndex: idx };
@@ -1909,8 +1846,6 @@ export async function startSongRadio(playlistId: string, startIndex?: number) {
   }
 }
 
-/** Several radio tracks at once. Extended ONE track per advance, an endless
- *  mix would always look one song from running out. */
 export async function nextRadioBatch(count: number) {
   const tracks: FlatTrack[] = [];
   for (let i = 0; i < Math.max(1, count); i++) {
@@ -1922,7 +1857,6 @@ export async function nextRadioBatch(count: number) {
 }
 
 export async function nextRadioTrack() {
-  // needed before the deferred timer fired — start now instead of waiting
   if (radioBuffer.length === 0 && !radioFetchPromise && radioRefillTimer) {
     clearTimeout(radioRefillTimer);
     radioRefillTimer = null;

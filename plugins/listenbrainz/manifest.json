@@ -1,0 +1,29 @@
+{
+  "id": "listenbrainz",
+  "name": "ListenBrainz",
+  "version": "0.3.0",
+  "apiVersion": 3,
+  "author": "melo",
+  "description": "Sends what you play and like to ListenBrainz, Sonosphere or another ListenBrainz server",
+  "capabilities": ["source"],
+  "sources": { "kind": "scrobbler", "multiInstance": true },
+  "entry": { "sidecar": "main.js" },
+  "source": {
+    "download": false,
+    "roles": ["scrobbler"],
+    "scrobbler": { "batch": 1000 }
+  },
+  "settings": [
+    { "key": "service", "type": "select", "label": "Server", "default": "listenbrainz", "connect": true,
+      "options": [{ "label": "ListenBrainz", "value": "listenbrainz" }, { "label": "Sonosphere", "value": "sonosphere" },
+                  { "label": "Other", "value": "other" }] },
+    { "key": "server", "type": "text", "label": "API URL", "connect": true, "placeholder": "https://listenbrainz.example.com",
+      "when": { "key": "service", "value": "other" } },
+    { "key": "token", "type": "secret", "label": "User token", "perProfile": true, "connect": true }
+  ],
+  "permissions": {
+    "network": ["api.listenbrainz.org", "sonosphere.fm"],
+    "server": "server",
+    "scrobbling": true
+  }
+}

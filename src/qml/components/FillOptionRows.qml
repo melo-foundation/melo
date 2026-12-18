@@ -2,15 +2,11 @@ import QtQuick
 import ".."
 import "appearance/elements.js" as E
 
-// A fill kind's own options as rows: a slider, a toggle, a tint's end or a palette's colours each.
-// The fill cog's window shows them for a fill; the colour picker shows a filter's in its own column.
 Column {
     id: rows
-    property var editor: null   // the ColorPicker
-    // the name and value columns: the picker's own rows' widths where these sit among them
+    property var editor: null
     property real labelWidth: Theme.sp(72)
     property real valueWidth: Theme.sp(48)
-    // the list a `menu` option opens: the editor's, or one of its own
     property QtObject menu: null
     readonly property var dropMenu: menu !== null ? menu : ownMenu.item
     Loader { id: ownMenu; active: rows.menu === null && rows.options.some(o => o.menu === true); source: "DropMenu.qml" }
@@ -28,8 +24,6 @@ Column {
             objectName: "fillOption_" + modelData.name
             readonly property real amount: rows.editor ? rows.editor.optionOf(modelData.name) : 0
             function apply(v) { if (rows.editor) rows.editor.setOption(modelData.name, v) }
-            // A row shows when the option it waits on says so: `when` names
-            // one option and the value (or list of values) it has to hold, or with "Not" after it one it must not
             readonly property bool shown: {
                 const w = modelData.when
                 if (!w || !rows.editor) return true
@@ -40,21 +34,16 @@ Column {
                 }
                 return true
             }
-            // a toggle with too many choices for a strip, or one wider than the room beside its label: a dropdown
             readonly property bool hasChoices: Theme.isList(modelData.toggle)
             readonly property bool stripFits: strip.implicitWidth <= width - rows.labelWidth - Theme.gap(8)
             readonly property bool isMenu: hasChoices && (modelData.menu === true || !stripFits)
             readonly property bool isToggle: hasChoices && !isMenu
-            // the choices offered, and the one held even if it is not among them
             readonly property var offeredChoices: !hasChoices ? [] : modelData.toggle.filter((w, i) => !modelData.offered
                 || modelData.offered.indexOf(i) >= 0 || i === Math.round(amount))
-            // a palette's colours, a swatch each
             readonly property bool isSwatches: modelData.swatches === true
             readonly property var shownPalette: isSwatches && rows.editor ? Theme.filterColours(rows.editor.sourceMode, rows.editor.stOwn, true, true) : []
-            // a tint's colours between its ends: a swatch each, and + and - to add one or take the last
             readonly property bool isMids: modelData.mids === true
             readonly property var mids: isMids && rows.editor ? Theme.tintMids(rows.editor.stOwn) : []
-            // a tint end: its role, and a swatch that opens a colour picker
             readonly property bool isEnd: modelData.fallback !== undefined || isSwatches || isMids
             readonly property bool isTintEnd: modelData.fallback !== undefined
             readonly property var end: isTintEnd && rows.editor ? rows.editor.tintEnd(modelData.name) : undefined
@@ -98,7 +87,9 @@ Column {
                     anchors.verticalCenter: parent.verticalCenter
                     name: "minus"; size: Theme.glyph(9); ink: "textDim"
                     framed: true; frameWidth: Theme.ctl(20); frameHeight: Theme.ctl(20)
-                    MouseArea { anchors.fill: parent; onClicked: rows.editor.removeTintMid() }
+                    activeFocusOnTab: true
+                    onActivated: rows.editor.removeTintMid()
+                    MouseArea { anchors.fill: parent; onClicked: parent.activated() }
                 }
                 IconButton {
                     objectName: optRow.isMids ? "tintMidAdd" : ""
@@ -106,7 +97,9 @@ Column {
                     anchors.verticalCenter: parent.verticalCenter
                     name: "plus"; size: Theme.glyph(9); ink: "textDim"
                     framed: true; frameWidth: Theme.ctl(20); frameHeight: Theme.ctl(20)
-                    MouseArea { anchors.fill: parent; onClicked: rows.editor.addTintMid() }
+                    activeFocusOnTab: true
+                    onActivated: rows.editor.addTintMid()
+                    MouseArea { anchors.fill: parent; onClicked: parent.activated() }
                 }
             }
             Row {
@@ -120,7 +113,6 @@ Column {
                         required property int index
                         objectName: "palColour_" + index
                         width: Theme.ctl(14); height: Theme.ctl(20); radius: Theme.radii.small
-                        // an unpicked slot, once two are picked, is empty: a frame with a plus, to pick
                         readonly property bool empty: !optRow.shownPalette[index]
                         color: optRow.shownPalette[index] || "transparent"
                         readonly property bool editing: rows.editor !== null && rows.editor.endEdit !== null
@@ -172,7 +164,6 @@ Column {
                 anchors.right: parent.right
                 width: rows.valueWidth
                 horizontalAlignment: Text.AlignRight
-                // an integer step is an integer: 48 pixels, not 48.00
                 text: optRow.isEnd ? "" : (optRow.modelData.zero !== undefined && optRow.amount === 0 ? optRow.modelData.zero
                     : optRow.modelData.step >= 1 ? String(Math.round(optRow.amount))
                                                  : optRow.amount.toFixed(2))
@@ -199,13 +190,11 @@ Column {
                         return { label: w, check: i === held, act: () => optRow.apply(i) } }), optMenuHead)
                 }
             }
-            // A toggle: two words, the one held lit
             ChoiceStrip {
                 id: strip
                 visible: optRow.isToggle && !optRow.isEnd
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.right: parent.right
-                // built for any list, shown or not: its width decides between strip and dropdown
                 model: !optRow.hasChoices ? [] : optRow.offeredChoices
                 prefix: "fillToggle_" + optRow.modelData.name + "_"
                 value: optRow.isToggle ? optRow.modelData.toggle[Math.round(optRow.amount)] || "" : ""
@@ -218,7 +207,6 @@ Column {
                 anchors.leftMargin: Theme.gap(8)
                 anchors.right: optVal.left
                 anchors.rightMargin: Theme.gap(8)
-                // a toggle row has no range; the slider it hides still binds
                 from: optRow.isToggle || optRow.isMenu || optRow.isEnd ? 0 : optRow.modelData.from
                 to: optRow.isToggle || optRow.isMenu || optRow.isEnd ? 1 : optRow.modelData.to
                 step: optRow.isToggle || optRow.isMenu || optRow.isEnd ? 1 : optRow.modelData.step

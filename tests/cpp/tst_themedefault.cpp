@@ -9,8 +9,6 @@
 #include "SidecarService.h"
 #include "ThemeStore.h"
 
-// A fresh install starts on Modern in its System colours with nothing
-// see-through.
 class TestThemeDefault : public QObject {
     Q_OBJECT
     QTemporaryDir dir_;
@@ -26,17 +24,14 @@ private slots:
         const QVariantMap before = store.palette(), beforeSettings = store.settings();
         store.addBundledThemes(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes"));
         QCOMPARE(store.activeId(), QStringLiteral("modern"));
-        // Modern is drawn as soon as it arrives
         QVERIFY(store.palette() != before);
         QVERIFY(store.settings() != beforeSettings);
         QCOMPARE(store.wornColour(), QStringLiteral("system"));
         QCOMPARE(store.wornTransparency(), QStringLiteral("solid"));
-        // Auto, Amount 1, Transparency effects on
         QCOMPARE(store.colourMode(), QStringLiteral("auto"));
         QCOMPARE(settings.uiGet(QStringLiteral("transparencyAmount"), 1.0).toDouble(), 1.0);
         QVERIFY(settings.uiGet(QStringLiteral("transparencyEffects"), true).toBool());
         QVERIFY(!store.effectsForced());
-        // so Frosted draws its opacity as authored
         store.pickTransparency(QStringLiteral("frosted"));
         const QVariantMap drawn = store.settings().value("opacity").toMap(),
                           authored = store.authoredSettings().value("opacity").toMap();
@@ -44,7 +39,6 @@ private slots:
         QCOMPARE(drawn.value("window").toDouble(), authored.value("window").toDouble());
     }
 
-    // No palette is offered as a preset; one saved on disk by an older melo still loads
     void noBuiltInPalettePresets() {
         qputenv("MELO_CONFIG_DIR", dir_.path().toLocal8Bit());
         QDir().mkpath(dir_.path() + "/presets/palette");
@@ -62,8 +56,6 @@ private slots:
         QCOMPARE(ps[0].toMap()["name"].toString(), QStringLiteral("Old"));
     }
 
-    // Old transparency, surfaces and scheme presets and the master's keys stay
-    // where they are, offered nowhere and drawing nothing.
     void retiredPresetsAndKeysAreIgnored() {
         QTemporaryDir dir;
         qputenv("MELO_CONFIG_DIR", dir.path().toLocal8Bit());
@@ -79,7 +71,7 @@ private slots:
         SettingsStore settings(&sidecar);
         ThemeStore store(&settings);
         store.addBundledThemes(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes"));
-        settings.uiSet(QStringLiteral("themeModel"), 12);   // migrated already
+        settings.uiSet(QStringLiteral("themeModel"), 12);
         const QVariantMap drawn = store.settings(), palette = store.palette();
         QTest::failOnWarning();
         settings.uiApply({{QStringLiteral("opacityScale"), 0.4}, {QStringLiteral("glassBlur"), QStringLiteral("always")}}, {});
@@ -100,8 +92,6 @@ private slots:
         QVERIFY(store.importPreset(path).isEmpty());
     }
 
-    // Discarding the transparency part clears the modes and values with the
-    // rest of it.
     void theThemeResetClearsThem() {
         qputenv("MELO_CONFIG_DIR", dir_.path().toLocal8Bit());
         SidecarService sidecar;
@@ -123,7 +113,6 @@ private slots:
         QVERIFY(!store.partDirty(QStringLiteral("transparency")));
     }
 
-    // An older melo's visualizerBg in the user's settings becomes the mode.
     void anOldVisualizerSettingBecomesTheMode() {
         qputenv("MELO_CONFIG_DIR", dir_.path().toLocal8Bit());
         SidecarService sidecar;
@@ -135,12 +124,10 @@ private slots:
         QCOMPARE(store.settings().value("visualizerOpacityMode").toString(), QStringLiteral("master"));
         settings.uiSet(QStringLiteral("visualizerBg"), QStringLiteral("solid"));
         QVERIFY(!settings.uiHas(QStringLiteral("visualizerBg")));
-        // a mode already set is kept
         QCOMPARE(settings.uiGet(QStringLiteral("visualizerOpacityMode")).toString(), QStringLiteral("master"));
         QVERIFY(!store.settings().contains("visualizerBg"));
     }
 
-    // ...and in a theme file, which is rewritten without it.
     void anOldThemeFileIsMigrated() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
@@ -155,7 +142,6 @@ private slots:
         };
         write("glass", {{"opacityScale", 0.5}, {"visualizerBg", "transparent"}});
         write("solid", {{"opacityScale", 1.0}, {"visualizerBg", "solid"}});
-        // no transparency part: it does not gain one
         write("bare", {{"visualizerBg", "transparent"}});
         SidecarService sidecar;
         SettingsStore settings(&sidecar);
@@ -171,13 +157,10 @@ private slots:
         for (const char* id : {"glass", "solid", "bare"}) QVERIFY2(!read(id).contains("visualizerBg"), id);
         QVERIFY(!store.partsOfTheme(QStringLiteral("bare")).contains(QStringLiteral("transparency")));
         store.setActive(QStringLiteral("glass"));
-        // read as v12: master drew at opacityScale 0.5 and keeps that level against a ground of 1
         QCOMPARE(store.settings().value("visualizerOpacityMode").toString(), QStringLiteral("custom"));
         QCOMPARE(store.settings().value("visualizerOpacity").toDouble(), 0.5);
     }
 
-    // a theme's `motion.swap` is its bar swap unless it sets `barSwapMs`; one picked after a
-    // theme that set it does not keep that theme's value
     void theBarSwapFollowsMotionUnlessSet() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
@@ -207,8 +190,6 @@ private slots:
         QCOMPARE(store.settings().value("barSwapMs").toInt(), 300);
     }
 
-    // every settings or palette move is told first by applying(), so Theme.picking is set
-    // before any binding re-reads a colour
     void applyingComesFirst() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());

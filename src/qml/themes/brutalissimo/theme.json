@@ -290,6 +290,28 @@
             ]
         },
         "checkBoxBorder": "#00000000",
+        "checkBoxDisabled": {
+            "layers": [
+                "#00000000",
+                {
+                    "colour": "#868686",
+                    "params": {
+                        "anchor": 4,
+                        "fit": 2,
+                        "from": "#000000",
+                        "src": "pictures/box.png"
+                    },
+                    "source": "image",
+                    "space": "item",
+                    "tint": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0.62
+                    }
+                }
+            ]
+        },
         "checkBoxHover": {
             "layers": [
                 "#00000000",
@@ -449,6 +471,9 @@
                 "l": 0
             }
         },
+        "focusRing": {
+            "kind": "text"
+        },
         "graph": {
             "colour": "#0000ee",
             "tint": {
@@ -523,6 +548,9 @@
                 "l": 0
             }
         },
+        "inputDisabled": {
+            "kind": "input"
+        },
         "link": {
             "colour": "#0000ee",
             "effect": {
@@ -580,6 +608,17 @@
                 "id": "ink",
                 "l": 0
             }
+        },
+        "menuSkeleton": {
+            "layers": [
+                {
+                    "kind": "skeleton"
+                },
+                {
+                    "kind": "text",
+                    "opacity": 0.18
+                }
+            ]
         },
         "newDot": {
             "colour": "#0000ee",
@@ -872,12 +911,12 @@
             }
         },
         "textFaint": {
-            "colour": "#767676",
+            "colour": "#868686",
             "tint": {
                 "dc": 0,
                 "hue": 89.876,
                 "id": "ink",
-                "l": 0.566
+                "l": 0.62
             }
         },
         "textOnAccent": {
@@ -1311,6 +1350,12 @@
                         "id": "ink",
                         "l": 0
                     },
+                    "/palette/checkBoxDisabled/layers/1": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": -0.365
+                    },
                     "/palette/checkBoxHover/layers/1": {
                         "c": 1,
                         "h": 0,
@@ -1646,7 +1691,7 @@
                         "dc": 0,
                         "hue": 89.876,
                         "id": "ink",
-                        "l": -0.281
+                        "l": -0.365
                     },
                     "/palette/textOnAccent": {
                         "dc": 0,
@@ -2311,6 +2356,12 @@
                         "hue": 0,
                         "id": "ink",
                         "l": 0
+                    },
+                    "/palette/checkBoxDisabled/layers/1": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0.325
                     },
                     "/palette/checkBoxHover/layers/1": {
                         "c": 1,
@@ -3313,6 +3364,12 @@
                         "id": "ink",
                         "l": 0
                     },
+                    "/palette/checkBoxDisabled/layers/1": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": -0.249
+                    },
                     "/palette/checkBoxHover/layers/1": {
                         "c": 1,
                         "h": 0,
@@ -4314,6 +4371,12 @@
                         "hue": 89.876,
                         "id": "ink",
                         "l": 0
+                    },
+                    "/palette/checkBoxDisabled/layers/1": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": -0.249
                     },
                     "/palette/checkBoxHover/layers/1": {
                         "c": 1,
@@ -5374,6 +5437,12 @@
                         "id": "ink",
                         "l": 0
                     },
+                    "/palette/checkBoxDisabled/layers/1": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": -0.249
+                    },
                     "/palette/checkBoxHover/layers/1": {
                         "c": 1,
                         "h": 0,
@@ -6432,6 +6501,12 @@
                         "id": "ink",
                         "l": 0
                     },
+                    "/palette/checkBoxDisabled/layers/1": {
+                        "c": 1.001,
+                        "h": 0.042,
+                        "id": "ink",
+                        "l": 0.226
+                    },
                     "/palette/checkBoxHover/layers/1": {
                         "c": 1,
                         "h": 0,
@@ -7433,6 +7508,12 @@
                         "id": "ink",
                         "l": 0
                     },
+                    "/palette/checkBoxDisabled/layers/1": {
+                        "c": 0.992,
+                        "h": 0.833,
+                        "id": "ink",
+                        "l": -0.226
+                    },
                     "/palette/checkBoxHover/layers/1": {
                         "c": 1,
                         "h": 0,
@@ -8433,6 +8514,12 @@
                         "hue": 0,
                         "id": "ink",
                         "l": 0
+                    },
+                    "/palette/checkBoxDisabled/layers/1": {
+                        "c": 1.001,
+                        "h": 0.042,
+                        "id": "ink",
+                        "l": 0.226
                     },
                     "/palette/checkBoxHover/layers/1": {
                         "c": 1,
@@ -9458,6 +9545,12 @@
                         "hue": 89.876,
                         "id": "ink",
                         "l": 0
+                    },
+                    "/palette/checkBoxDisabled/layers/1": {
+                        "c": 0.992,
+                        "h": 0.833,
+                        "id": "ink",
+                        "l": -0.226
                     },
                     "/palette/checkBoxHover/layers/1": {
                         "c": 1,
@@ -10518,6 +10611,12 @@
                         "id": "ink",
                         "l": 0
                     },
+                    "/palette/checkBoxDisabled/layers/1": {
+                        "c": 1.001,
+                        "h": 0.042,
+                        "id": "ink",
+                        "l": 0.226
+                    },
                     "/palette/checkBoxHover/layers/1": {
                         "c": 1,
                         "h": 0,
@@ -11571,6 +11670,12 @@
                         "id": "ink",
                         "l": 0
                     },
+                    "/palette/checkBoxDisabled/layers/1": {
+                        "c": 0.992,
+                        "h": 0.833,
+                        "id": "ink",
+                        "l": -0.226
+                    },
                     "/palette/checkBoxHover/layers/1": {
                         "c": 1,
                         "h": 0,
@@ -12621,6 +12726,12 @@
                         "hue": 0,
                         "id": "ink",
                         "l": 0
+                    },
+                    "/palette/checkBoxDisabled/layers/1": {
+                        "c": 1.001,
+                        "h": 0.042,
+                        "id": "ink",
+                        "l": 0.226
                     },
                     "/palette/checkBoxHover/layers/1": {
                         "c": 1,
@@ -13691,6 +13802,12 @@
                         "id": "ink",
                         "l": 0
                     },
+                    "/palette/checkBoxDisabled/layers/1": {
+                        "c": 0.992,
+                        "h": 0.833,
+                        "id": "ink",
+                        "l": -0.226
+                    },
                     "/palette/checkBoxHover/layers/1": {
                         "c": 1,
                         "h": 0,
@@ -14760,6 +14877,12 @@
                         "id": "ink",
                         "l": 0
                     },
+                    "/palette/checkBoxDisabled/layers/1": {
+                        "c": 1.001,
+                        "h": 0.042,
+                        "id": "ink",
+                        "l": 0.226
+                    },
                     "/palette/checkBoxHover/layers/1": {
                         "c": 1,
                         "h": 0,
@@ -15821,6 +15944,12 @@
                         "hue": 89.876,
                         "id": "ink",
                         "l": 0
+                    },
+                    "/palette/checkBoxDisabled/layers/1": {
+                        "c": 0.992,
+                        "h": 0.833,
+                        "id": "ink",
+                        "l": -0.226
                     },
                     "/palette/checkBoxHover/layers/1": {
                         "c": 1,
@@ -16884,6 +17013,12 @@
                         "id": "ink",
                         "l": 0
                     },
+                    "/palette/checkBoxDisabled/layers/1": {
+                        "c": 1.001,
+                        "h": 0.042,
+                        "id": "ink",
+                        "l": 0.226
+                    },
                     "/palette/checkBoxHover/layers/1": {
                         "c": 1,
                         "h": 0,
@@ -17926,6 +18061,12 @@
                         "hue": 89.876,
                         "id": "ink",
                         "l": 0
+                    },
+                    "/palette/checkBoxDisabled/layers/1": {
+                        "c": 0.992,
+                        "h": 0.833,
+                        "id": "ink",
+                        "l": -0.226
                     },
                     "/palette/checkBoxHover/layers/1": {
                         "c": 1,
@@ -18975,6 +19116,12 @@
                         "hue": 0,
                         "id": "ink",
                         "l": 0
+                    },
+                    "/palette/checkBoxDisabled/layers/1": {
+                        "c": 1.001,
+                        "h": 0.042,
+                        "id": "ink",
+                        "l": 0.226
                     },
                     "/palette/checkBoxHover/layers/1": {
                         "c": 1,
@@ -20045,6 +20192,12 @@
                         "id": "ink",
                         "l": 0
                     },
+                    "/palette/checkBoxDisabled/layers/1": {
+                        "c": 1.001,
+                        "h": 0.042,
+                        "id": "ink",
+                        "l": 0.226
+                    },
                     "/palette/checkBoxHover/layers/1": {
                         "c": 1,
                         "h": 0,
@@ -21034,6 +21187,7 @@
                     "hover": 0.35,
                     "input": 0.45,
                     "menu": 0.72,
+                    "menuSkeleton": 0.35,
                     "page": 0.35,
                     "panel": 1,
                     "panelHeader": 0.5,
@@ -21080,6 +21234,7 @@
                     "hover": 0.55,
                     "input": 0.6,
                     "menu": 0.78,
+                    "menuSkeleton": 0.48,
                     "page": 0.72,
                     "panel": 1,
                     "panelHeader": 0.68,
@@ -21931,6 +22086,8 @@
         },
         "floatInset": 10,
         "floatOffset": 0,
+        "focusRingOffset": 2,
+        "focusRingRadius": 0,
         "font": "Liberation Mono, monospace",
         "fontWeight": 400,
         "glassContrast": 1,
@@ -21939,6 +22096,9 @@
         "glyphs": {
             "alert": {
                 "text": "!"
+            },
+            "centre": {
+                "text": "o"
             },
             "channel": {
                 "text": "@"
@@ -21965,6 +22125,12 @@
             "down": {
                 "text": "v"
             },
+            "downLeft": {
+                "text": "/"
+            },
+            "downRight": {
+                "text": "\\"
+            },
             "download": {
                 "text": "v"
             },
@@ -21973,6 +22139,9 @@
             },
             "filter": {
                 "text": "f"
+            },
+            "keyboard": {
+                "text": "kb"
             },
             "layoutCompact": {
                 "text": "-"
@@ -22025,6 +22194,9 @@
             "play": {
                 "text": ">"
             },
+            "plugin": {
+                "text": "pl"
+            },
             "plus": {
                 "text": "+"
             },
@@ -22067,6 +22239,9 @@
             "solo": {
                 "text": "1"
             },
+            "source": {
+                "text": "db"
+            },
             "subscribe": {
                 "text": "+@"
             },
@@ -22075,6 +22250,12 @@
             },
             "up": {
                 "text": "^"
+            },
+            "upLeft": {
+                "text": "\\"
+            },
+            "upRight": {
+                "text": "/"
             },
             "vis": {
                 "text": "~"

@@ -4,10 +4,6 @@
 
 #include "ThemeFormat.h"
 
-// An SVG is a glyph once it is one square viewBox, one brush and at most nine
-// subpaths. The importer folds shapes and translates (a viewBox origin
-// included) into path data and refuses the rest by name, shown in the settings
-// row.
 class TestGlyphImport : public QObject {
     Q_OBJECT
 
@@ -21,19 +17,17 @@ class TestGlyphImport : public QObject {
     }
 
 private slots:
-    // the shape the table is already in: a viewBox, filled paths, no transform
     void aViewBoxAndItsPathsComeBackAsTheEntry() {
         const QJsonObject r = run(R"SVG(<svg viewBox="0 0 24 24">
               <path d="M6 3.5L20 12L6 20.5V3.5Z"/><path d="M2 2H4V4H2Z"/></svg>)SVG");
         QVERIFY2(r["ok"].toBool(), qPrintable(r["error"].toString()));
         const QJsonObject e = r["entry"].toObject();
         QCOMPARE(e["vb"].toDouble(), 24.0);
-        QCOMPARE(e["ink"].toDouble(), 24.0);   // ink defaults to the box
-        QCOMPARE(e["fill"].toBool(), true);    // no fill="none" anywhere
+        QCOMPARE(e["ink"].toDouble(), 24.0);
+        QCOMPARE(e["fill"].toBool(), true);
         QCOMPARE(pathsOf(r), QStringList({"M6 3.5L20 12L6 20.5V3.5Z", "M2 2H4V4H2Z"}));
     }
 
-    // no viewBox, shapes instead of paths, and the stroke brush the root says
     void widthAndHeightStandInAndTheShapesFold() {
         const QJsonObject r = run(R"SVG(<svg width="16px" height="16px"
                 fill="none" stroke="currentColor" stroke-width="2.5">
@@ -52,13 +46,10 @@ private slots:
                                           "M0 0L4 5"}));
     }
 
-    // a group's translate and a viewBox origin are both a shift of the
-    // coordinates; relative commands are already deltas and must not move
     void aTranslateIsFoldedIntoTheCoordinates() {
         const QJsonObject r = run(R"SVG(<svg viewBox="-2 0 24 24">
               <g transform="translate(1, 10)"><path d="M1 1H3l2 2V5Z"/></g></svg>)SVG");
         QVERIFY2(r["ok"].toBool(), qPrintable(r["error"].toString()));
-        // x + 1 + 2 (the viewBox min), y + 10; the `l` pair is untouched
         QCOMPARE(pathsOf(r), QStringList({"M 4 11 H 6 l 2 2 V 15 Z"}));
         QCOMPARE(r["entry"].toObject()["vb"].toDouble(), 24.0);
     }
@@ -77,7 +68,6 @@ private slots:
         const QJsonObject boxless = run(R"SVG(<svg><path d="M1 1H3Z"/></svg>)SVG");
         QCOMPARE(boxless["ok"].toBool(), false);
 
-        // Glyph.qml draws nine subpaths, so a tenth would vanish in silence
         QString many = QStringLiteral("<svg viewBox=\"0 0 24 24\">");
         for (int i = 0; i < 10; ++i) many += QStringLiteral("<path d=\"M1 1H3Z\"/>");
         const QJsonObject over = ThemeFormat::importGlyphSvg((many + "</svg>").toUtf8());
@@ -86,7 +76,6 @@ private slots:
                  qPrintable(over["error"].toString()));
     }
 
-    // a picture, and an SVG that does not reduce to paths, are image glyphs
     void aPictureOrAnUnreducibleSvgIsAnImage() {
         const QJsonObject png = ThemeFormat::importGlyphFile(QStringLiteral("/x/play.png"), QByteArray("\x89PNG"));
         QVERIFY(png["ok"].toBool());

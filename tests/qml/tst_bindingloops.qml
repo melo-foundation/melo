@@ -1,8 +1,6 @@
 import QtQuick
 import QtTest
 
-// `melo --smoke` fails on a binding loop. Never name Theme statically here: its first
-// read has to happen inside a test, where failOnWarning sees it.
 Item {
     id: top
     width: 200; height: 120

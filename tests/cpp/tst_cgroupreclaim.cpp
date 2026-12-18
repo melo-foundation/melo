@@ -1,4 +1,3 @@
-// CgroupReclaim.h: Memory: Low reclaims melo's own app group and nothing else.
 #include <QHash>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -8,7 +7,6 @@ namespace {
 
 constexpr qint64 kSelf = 1000;
 
-// a fake cgroup mount: `path` with memory.reclaim, memory.current and cgroup.procs
 void makeGroup(const QString& root, const QString& path, const QList<qint64>& procs, bool reclaimFile = true) {
     const QString dir = root + path;
     QDir().mkpath(dir);
@@ -18,13 +16,12 @@ void makeGroup(const QString& root, const QString& path, const QList<qint64>& pr
     for (qint64 pid : procs) p.write(QByteArray::number(pid) + '\n');
 }
 
-// 1001 and 1002 are melo's sidecar and its child; 4866 is a terminal's shell
 qint64 parentOf(qint64 pid) {
     static const QHash<qint64, qint64> tree{{1001, kSelf}, {1002, 1001}, {kSelf, 4866}, {4866, 1}};
     return tree.value(pid, 0);
 }
 
-}  // namespace
+}
 
 class TestCgroupReclaim : public QObject {
     Q_OBJECT
@@ -62,13 +59,11 @@ private slots:
     }
     void rejectsSharedGroup() {
         QTemporaryDir root;
-        // a desktop-made app group that also holds the terminal's shell
         const QString path = "/user.slice/app.slice/app-org.kde.konsole-4787.scope";
         makeGroup(root.path(), path, {4866, kSelf, 1001});
         const auto g = CgroupReclaim::check(root.path(), path, kSelf, parentOf);
         QVERIFY(g.dir.isEmpty());
         QVERIFY(g.why.contains("4866"));
-        // a terminal tab's own leaf is not an app group at all
         const QString tab = path + "/tab(4866).scope";
         makeGroup(root.path(), tab, {kSelf});
         QVERIFY(CgroupReclaim::check(root.path(), tab, kSelf, parentOf).dir.isEmpty());
@@ -88,7 +83,6 @@ private slots:
         QVERIFY(g.why.contains("memory.reclaim"));
     }
     void familyIsSelfAndDescendants() {
-        // 4866 is melo's parent shell, 7 a stranger
         const auto f = CgroupReclaim::familyOf(kSelf, {4866, 1002, kSelf, 7, 1001}, parentOf);
         QCOMPARE(f, (QList<qint64>{kSelf, 1002, 1001}));
     }

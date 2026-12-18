@@ -1,12 +1,4 @@
 #!/usr/bin/env node
-// Copy jsdom and its dependencies out of sidecar/node_modules into <dest>/node_modules.
-//
-//   node scripts/bundle-jsdom.mjs <dest>
-//
-// The tree comes from the lockfile install (pnpm --frozen-lockfile), never from the
-// registry, so no package's install script runs and the pnpm overrides hold.
-// pnpm's symlinked layout becomes a plain npm-style tree: a package goes to the top
-// level unless another version already holds its name there, then beside its parent.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,7 +12,6 @@ if (fs.existsSync(nmOut)) { console.error(`${nmOut} exists`); process.exit(2); }
 
 const readPkg = (dir) => JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
 
-// where Node, run from realDir, finds `name`, as a real path (null when absent)
 function locate(realDir, name) {
   for (let dir = realDir; ; dir = path.dirname(dir)) {
     const p = path.join(dir, "node_modules", name);
@@ -29,9 +20,7 @@ function locate(realDir, name) {
   }
 }
 
-// placed: output dir -> real source dir
 const placed = new Map();
-// which real dir `name` resolves to from output dir `at`, by the same walk Node does
 const top = path.dirname(nmOut);
 function resolvedFrom(at, name) {
   for (let dir = at; ; dir = path.dirname(dir)) {
@@ -67,7 +56,6 @@ while (queue.length) {
     }
     const seen = resolvedFrom(at, name);
     if (seen === dep) continue;
-    // free at the top: hoist; taken by another version: nest beside the parent
     const target = seen === null ? path.join(nmOut, name) : path.join(at, "node_modules", name);
     placed.set(target, dep);
     queue.push([target, dep]);

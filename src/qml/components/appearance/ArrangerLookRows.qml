@@ -2,7 +2,6 @@ import QtQuick
 import ".."
 import "../.."
 
-// The arranger's colour knobs for its pick: a stack's look, shape and text; a key's inks
 Column {
     id: al
     property var arranger: null

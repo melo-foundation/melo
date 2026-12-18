@@ -8,11 +8,9 @@ inputs:
 runs:
   using: composite
   steps:
-    # 1.28 ships one Inno Setup installer; /TYPE=full includes the headers,
-    # .pc files and pkg-config.exe the build needs
     - name: Restore GStreamer installer
       id: gst-cache
-      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       with:
         path: gst-installer
         key: gst-${{ inputs.gst-version }}-msvc-x86_64
@@ -38,20 +36,19 @@ runs:
         'GSTREAMER_1_0_ROOT_MSVC_X86_64=C:\gstreamer' | Out-File -Append $env:GITHUB_ENV
     - name: Save GStreamer installer
       if: always() && steps.gst-install.outcome == 'success' && steps.gst-cache.outputs.cache-hit != 'true'
-      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       with:
         path: gst-installer
         key: gst-${{ inputs.gst-version }}-msvc-x86_64
 
-    - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+    - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
       with: { version: '${{ inputs.pnpm-version }}' }
-    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
       with:
         node-version: '${{ inputs.node-version }}'
         cache: pnpm
         cache-dependency-path: sidecar/pnpm-lock.yaml
 
-    # projectM and the glew32.dll shipped beside it come from the same glew port version
     - name: glew version
       id: glew
       shell: pwsh
@@ -76,7 +73,7 @@ runs:
 
     - name: Restore vendor
       id: vendor-cache
-      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       with:
         path: |
           vendor/projectm4
@@ -84,10 +81,9 @@ runs:
           vendor/presets
         key: vendor-win-glew-${{ steps.glew.outputs.version }}-${{ hashFiles('scripts/setup-vendor-win.ps1', 'scripts/build-ffmpeg.sh', 'scripts/fetch-presets.sh', 'patches/projectm-caller-fbo.patch') }}
 
-    # vcpkg's built packages: glew pulls OpenGL-Registry, a GitHub archive that answers 503/504 for minutes at a time
     - name: Restore vcpkg packages
       id: vcpkg-cache
-      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       with:
         path: ${{ github.workspace }}/vcpkg-bin
         key: ${{ steps.glew.outputs.vcpkg-key }}
@@ -113,9 +109,7 @@ runs:
         "$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows\bin" | Out-File -Append $env:GITHUB_PATH
         "CMAKE_PREFIX_PATH=$env:CMAKE_PREFIX_PATH;$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows" | Out-File -Append $env:GITHUB_ENV
 
-    # ffmpeg's configure needs a POSIX shell and make; cl.exe comes from the
-    # MSVC environment inherited through path-type: inherit
-    - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2
+    - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c
       if: steps.vendor-cache.outputs.cache-hit != 'true'
       with:
         msystem: MSYS
@@ -142,7 +136,7 @@ runs:
       run: bash scripts/fetch-presets.sh
     - name: Save vcpkg packages
       if: always() && steps.vcpkg-cache.outputs.cache-hit != 'true' && steps.projectm.outcome == 'success'
-      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       with:
         path: ${{ github.workspace }}/vcpkg-bin
         key: ${{ steps.glew.outputs.vcpkg-key }}
@@ -152,7 +146,7 @@ runs:
         always() && steps.vendor-cache.outputs.cache-hit != 'true'
         && steps.projectm.outcome == 'success' && steps.ffmpeg.outcome == 'success'
         && steps.presets.outcome == 'success'
-      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       with:
         path: |
           vendor/projectm4

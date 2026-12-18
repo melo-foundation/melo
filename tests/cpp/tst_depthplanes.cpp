@@ -4,9 +4,6 @@
 #include <QQuickView>
 #include "DepthPlane.h"
 
-// The background's depths: a DepthPlane draws its children in window
-// coordinates wherever it sits, the background lands between the siblings its
-// depth names, and a press passes through it to what is beneath.
 class TestDepthPlanes : public QObject {
     Q_OBJECT
 
@@ -24,13 +21,11 @@ class TestDepthPlanes : public QObject {
         }
         return names;
     }
-    // the background's plane is placed by the next polish
     void setDepth(const char* d) {
         root()->setProperty("depth", QString::fromLatin1(d));
         QQuickItem* bg = find("bg");
         QTRY_VERIFY(bg->mapToScene(QPointF(0, 0)) == QPointF(0, 0) && bg->size() == view->contentItem()->size());
     }
-    // what draws above the background, and the first thing below it
     static QStringList above(const QStringList& s) { return s.mid(0, s.indexOf(QStringLiteral("bg"))); }
     static QString below(const QStringList& s) {
         const int i = s.indexOf(QStringLiteral("bg"));
@@ -64,12 +59,9 @@ private slots:
         QCOMPARE(depthOf({{"depth", "sideways"}}), QStringLiteral("onPanels"));
         QCOMPARE(depthOf({{"depth", "top"}}), QStringLiteral("top"));
         QCOMPARE(root()->property("depth").toString(), QStringLiteral("onPanels"));
-        // On the panels draws in the ground's plane: under the page
         QCOMPARE(find("bg")->parentItem(), find("planeUnderAll"));
     }
 
-    // a plane with a child covers the window at its origin, from inside a
-    // moved parent too, and follows the parent; an empty one stays as it was
     void planesDrawInWindowCoordinates() {
         setDepth("overPage");
         auto* plane = qobject_cast<DepthPlane*>(find("planeOverPage"));
@@ -86,7 +78,6 @@ private slots:
         QVERIFY(empty->empty());
         QCOMPARE(empty->position(), QPointF(0, 0));
         QCOMPARE(empty->size(), QSizeF(0, 0));
-        // the background leaves: the plane is empty again and stops following
         setDepth("top");
         QVERIFY(plane->empty());
         const QPointF was = plane->position();
@@ -96,11 +87,8 @@ private slots:
     }
 
     void eachDepthSitsBetweenItsSiblings() {
-        // over the card (and the page under it)
         const qreal cx = 40, cy = 90;
-        // over the queue panel
         const qreal qx = 300, qy = 120;
-        // over the title text
         const qreal tx = 200, ty = 25;
 
         setDepth("underAll");
@@ -115,7 +103,6 @@ private slots:
         QCOMPARE(above(stackAt(cx, cy)), frame);
         QCOMPARE(below(stackAt(cx, cy)), QStringLiteral("card"));
         QCOMPARE(above(stackAt(qx, qy)), (QStringList{QStringLiteral("frame"), QStringLiteral("queue")}));
-        // clipped to the column: the bar below it has none
         QVERIFY(!stackAt(40, 270).contains(QStringLiteral("bg")));
 
         setDepth("overPanels");

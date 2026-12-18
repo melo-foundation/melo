@@ -1,7 +1,6 @@
 import QtQuick
 import ".."
 
-// Spatial controls need a picture, not eight unrelated numeric sliders.
 Column {
     id: root
     objectName: "imageFillSettings"
@@ -15,8 +14,6 @@ Column {
 
     function setFit(value) {
         if (!picker) return
-        // A newly fitted image normally belongs to this control. Window and
-        // scroll space remain available; nine-slice is always item-local.
         if ((fit === 0 && value !== 0) || value === 5) picker.layerSpace = "item"
         picker.setOption("fit", value)
         picker.livePreview()
@@ -35,10 +32,7 @@ Column {
         return [first * factor, last * factor]
     }
 
-    // the picture's drive as edited, whole (Theme.driveOf), or null
     readonly property var drive: picker ? Theme.driveOf(picker.stOwn) : null
-    // Writes one key of `drive`; "by" "" takes the drive off, null drops the key. A new effect or frame
-    // count starts from its own range.
     function setDrive(key, value) {
         if (!picker) return
         const o = Object.assign({}, picker.stOwn)
@@ -81,7 +75,30 @@ Column {
             }
         }
     }
-    // a row of choices for one option, by name
+    readonly property real labelW: {
+        let w = Theme.ctl(52)
+        for (const t of labelProbe.children) if (t.text !== undefined) w = Math.max(w, Math.ceil(t.implicitWidth) + Theme.gap(4))
+        return w
+    }
+    Item {
+        id: labelProbe
+        visible: false; width: 0; height: 0
+        Repeater {
+            model: ["pixels", "repeat", "scale", "driven by", "effect", "direction", "axis", "frames", "from", "to", "rate", "steps"]
+            InkText { required property string modelData; text: modelData; font.pixelSize: Theme.fs(11) }
+        }
+    }
+    component OptionGrid: Grid {
+        property int options: 0
+        spacing: Theme.gap(3)
+        readonly property real widest: {
+            let w = 0
+            for (const c of children) if (c.need !== undefined) w = Math.max(w, c.need)
+            return w
+        }
+        columns: Math.max(1, Math.min(options, Math.floor((width + spacing) / (Math.max(1, widest) + spacing))))
+        readonly property real cellW: (width - spacing * (columns - 1)) / columns
+    }
     component Choices: Row {
         id: ch
         property string option
@@ -89,27 +106,32 @@ Column {
         readonly property int at: root.picker ? root.picker.optionOf(option) : 0
         width: parent.width
         spacing: Theme.gap(3)
-        InkText { width: Theme.ctl(52); height: Theme.ctl(23); verticalAlignment: Text.AlignVCenter
+        InkText { width: root.labelW; height: Theme.ctl(23); verticalAlignment: Text.AlignVCenter
                   text: ch.option === "pixels" ? "pixels" : "repeat"; ink: "textDim"; font.pixelSize: Theme.fs(11) }
-        Repeater {
-            model: ch.labels
-            Surface {
-                required property int index
-                required property string modelData
-                objectName: "image_" + ch.option + "_" + index
-                readonly property bool on: ch.at === index
-                width: (ch.width - Theme.ctl(52) - Theme.gap(3) * ch.labels.length) / ch.labels.length; height: Theme.ctl(23)
-                radius: Theme.radii.small
-                role: on ? "accent" : Theme.faceOf("button", chMouse.containsMouse)
-                borderRole: on ? "accent" : "border"; borderWidth: 1
-                InkText { anchors.centerIn: parent; text: parent.modelData
-                          ink: parent.on ? "textOnAccent" : "textDim"; font.pixelSize: Theme.fs(11) }
-                MouseArea { id: chMouse; anchors.fill: parent; hoverEnabled: true
-                            onClicked: if (root.picker) root.picker.setOption(ch.option, parent.index) }
+        OptionGrid {
+            id: chGrid
+            width: ch.width - root.labelW - ch.spacing
+            options: ch.labels.length
+            Repeater {
+                model: ch.labels
+                Surface {
+                    required property int index
+                    required property string modelData
+                    objectName: "image_" + ch.option + "_" + index
+                    readonly property bool on: ch.at === index
+                    readonly property real need: chWord.implicitWidth + Theme.gap(10)
+                    width: chGrid.cellW; height: Theme.ctl(23)
+                    radius: Theme.radii.small
+                    role: on ? "accent" : Theme.faceOf("button", chMouse.containsMouse)
+                    borderRole: on ? "accent" : "border"; borderWidth: 1
+                    InkText { id: chWord; anchors.centerIn: parent; text: parent.modelData
+                              ink: parent.on ? "textOnAccent" : "textDim"; font.pixelSize: Theme.fs(11) }
+                    MouseArea { id: chMouse; anchors.fill: parent; hoverEnabled: true
+                                onClicked: if (root.picker) root.picker.setOption(ch.option, parent.index) }
+                }
             }
         }
     }
-    // a row of choices for one key of the drive
     component DriveChoices: Row {
         id: dc
         property string label
@@ -119,32 +141,37 @@ Column {
         property int at: 0
         width: parent.width
         spacing: Theme.gap(3)
-        InkText { width: Theme.ctl(52); height: Theme.ctl(23); verticalAlignment: Text.AlignVCenter
+        InkText { width: root.labelW; height: Theme.ctl(23); verticalAlignment: Text.AlignVCenter
                   text: dc.label; ink: "textDim"; font.pixelSize: Theme.fs(11) }
-        Repeater {
-            model: dc.labels
-            Surface {
-                required property int index
-                required property string modelData
-                objectName: "drive_" + dc.key + "_" + index
-                readonly property bool on: dc.at === index
-                width: (dc.width - Theme.ctl(52) - Theme.gap(3) * dc.labels.length) / dc.labels.length; height: Theme.ctl(23)
-                radius: Theme.radii.small
-                role: on ? "accent" : Theme.faceOf("button", dcMouse.containsMouse)
-                borderRole: on ? "accent" : "border"; borderWidth: 1
-                activeFocusOnTab: true
-                Accessible.role: Accessible.Button; Accessible.name: dc.label + " " + modelData
-                Accessible.checkable: true; Accessible.checked: on
-                Accessible.onPressAction: root.setDrive(dc.key, dc.values[index])
-                Keys.onSpacePressed: root.setDrive(dc.key, dc.values[index])
-                InkText { anchors.centerIn: parent; text: parent.modelData
-                          ink: parent.on ? "textOnAccent" : "textDim"; font.pixelSize: Theme.fs(11) }
-                MouseArea { id: dcMouse; anchors.fill: parent; hoverEnabled: true
-                            onClicked: root.setDrive(dc.key, dc.values[parent.index]) }
+        OptionGrid {
+            id: dcGrid
+            width: dc.width - root.labelW - dc.spacing
+            options: dc.labels.length
+            Repeater {
+                model: dc.labels
+                Surface {
+                    required property int index
+                    required property string modelData
+                    objectName: "drive_" + dc.key + "_" + index
+                    readonly property bool on: dc.at === index
+                    readonly property real need: dcWord.implicitWidth + Theme.gap(10)
+                    width: dcGrid.cellW; height: Theme.ctl(23)
+                    radius: Theme.radii.small
+                    role: on ? "accent" : Theme.faceOf("button", dcMouse.containsMouse)
+                    borderRole: on ? "accent" : "border"; borderWidth: 1
+                    activeFocusOnTab: true
+                    Accessible.role: Accessible.Button; Accessible.name: dc.label + " " + modelData
+                    Accessible.checkable: true; Accessible.checked: on
+                    Accessible.onPressAction: root.setDrive(dc.key, dc.values[index])
+                    Keys.onSpacePressed: root.setDrive(dc.key, dc.values[index])
+                    InkText { id: dcWord; anchors.centerIn: parent; text: parent.modelData
+                              ink: parent.on ? "textOnAccent" : "textDim"; font.pixelSize: Theme.fs(11) }
+                    MouseArea { id: dcMouse; anchors.fill: parent; hoverEnabled: true
+                                onClicked: root.setDrive(dc.key, dc.values[parent.index]) }
+                }
             }
         }
     }
-    // A slider for one number of the drive, or two side by side for a pair (move's x and y).
     component DriveSlider: Row {
         id: ds
         property string label
@@ -158,7 +185,7 @@ Column {
         width: parent.width
         spacing: Theme.gap(3)
         readonly property real valueW: Theme.ctl(40)
-        readonly property real slideW: (width - Theme.ctl(52) - (pair ? 2 : 1) * valueW - (pair ? 4 : 2) * spacing) / (pair ? 2 : 1)
+        readonly property real slideW: (width - root.labelW - (pair ? 2 : 1) * valueW - (pair ? 4 : 2) * spacing) / (pair ? 2 : 1)
         function text(v) {
             return ds.unit === "°" ? Math.round(v) + "°" : ds.step >= 1 ? String(Math.round(v)) : v.toFixed(2) + ds.unit
         }
@@ -170,7 +197,7 @@ Column {
             out[i] = v
             root.setDrive(ds.key, out)
         }
-        InkText { width: Theme.ctl(52); height: Theme.ctl(23); verticalAlignment: Text.AlignVCenter
+        InkText { width: root.labelW; height: Theme.ctl(23); verticalAlignment: Text.AlignVCenter
                   text: ds.label; ink: "textDim"; font.pixelSize: Theme.fs(11) }
         Repeater {
             model: ds.pair ? 2 : 1
@@ -199,12 +226,12 @@ Column {
         visible: root.fit === 0 || root.fit === 4
         spacing: Theme.gap(3)
         readonly property real pixelScale: root.picker ? root.picker.optionOf("pixelScale") : 0
-        InkText { width: Theme.ctl(52); height: Theme.ctl(23); verticalAlignment: Text.AlignVCenter
+        InkText { width: root.labelW; height: Theme.ctl(23); verticalAlignment: Text.AlignVCenter
                   text: "scale"; ink: "textDim"; font.pixelSize: Theme.fs(11) }
         MSlider {
             id: scaleS
             objectName: "imagePixelScale"
-            width: parent.width - Theme.ctl(52) - Theme.ctl(40) - 2 * parent.spacing; height: Theme.ctl(23)
+            width: parent.width - root.labelW - Theme.ctl(40) - 2 * parent.spacing; height: Theme.ctl(23)
             from: 0; to: 16; step: 0.05
             value: parent.pixelScale
             onCommitted: (v) => { if (root.picker) root.picker.setOption("pixelScale", Math.round(v * 100) / 100) }
@@ -225,7 +252,7 @@ Column {
             Grid {
                 columns: 3; spacing: Theme.ctl(3)
                 Repeater {
-                    model: ["↖", "↑", "↗", "←", "•", "→", "↙", "↓", "↘"]
+                    model: ["upLeft", "up", "upRight", "left", "centre", "right", "downLeft", "down", "downRight"]
                     Surface {
                         required property int index
                         required property string modelData
@@ -241,8 +268,8 @@ Column {
                         Accessible.onPressAction: root.picker.setOption("anchor", index)
                         Keys.onSpacePressed: root.picker.setOption("anchor", index)
                         Keys.onReturnPressed: root.picker.setOption("anchor", index)
-                        InkText { anchors.centerIn: parent; text: parent.modelData
-                                  ink: parent.on ? "textOnAccent" : "textDim"; font.pixelSize: Theme.fs(12) }
+                        Icon { anchors.centerIn: parent; name: parent.modelData; size: Theme.glyph(12)
+                               ink: parent.on ? "textOnAccent" : "textDim" }
                         MouseArea { id: anchorMouse; anchors.fill: parent; hoverEnabled: true
                                     onClicked: root.picker.setOption("anchor", parent.index) }
                     }
@@ -286,8 +313,6 @@ Column {
                     id: picture
                     anchors.fill: parent
                     fillMode: Image.PreserveAspectFit
-                    // Loaded the way StyledFill loads its pictures, which
-                    // says why: an SVG is sync and set before its source.
                     readonly property string wanted: root.picker ? root.picker.stSrc : ""
                     onWantedChanged: request()
                     Component.onCompleted: request()
@@ -426,7 +451,7 @@ Column {
         width: parent.width
         visible: root.drive !== null && root.drive.effect !== "frames" && root.drive.effect !== "cells"
         spacing: Theme.gap(3)
-        InkText { width: Theme.ctl(52); height: Theme.ctl(23); verticalAlignment: Text.AlignVCenter
+        InkText { width: root.labelW; height: Theme.ctl(23); verticalAlignment: Text.AlignVCenter
                   text: "steps"; ink: "textDim"; font.pixelSize: Theme.fs(11) }
         InputField {
             textInput: stepsIn

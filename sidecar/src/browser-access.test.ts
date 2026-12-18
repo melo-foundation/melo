@@ -1,12 +1,11 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
-import { tmpdir } from "os";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { join } from "path";
 import { setEnv } from "./env";
 import { saveSettings, fromSaved, defaultSettings, loadSettings } from "./settings";
 import {
-  BrowserNotAllowedError, browserAllowed, browserKey, cookieBrowsersIn, fallbackAfterRevoke, revokedBy,
-  setBrowserAccessForTest,
+  BrowserNotAllowedError, browserAllowed, browserCookiesAllowed, browserKey, cookieBrowsersIn, fallbackAfterLegacyOff, fallbackAfterRevoke,
+  legacyEvidence, revokedBy, setBrowserAccessForTest,
 } from "./browser-access";
 import { dumpBrowserCookies, importBrowserCookies, readChromeCookies } from "./guest-cookies";
 import { clearCookieCache, resolveCookies } from "./innertube";
@@ -14,13 +13,12 @@ import { cookieArgs, streamCookieArgs } from "./streams";
 import { runYtdlp, stopBrowserRuns } from "./ytdlp-proc";
 import { readBrowserStorage, readBrowserStorageAll } from "./browser-storage";
 import * as fx from "./browser-storage-fixtures";
+import { tempDir } from "./test-temp";
 
 const unix = process.platform !== "win32";
 
-// A fake yt-dlp that notes every run and writes one YouTube cookie, and a
-// fake Firefox profile: no test reads this machine's browsers.
 describe.skipIf(!unix)("reading a browser needs its permission", () => {
-  const root = mkdtempSync(join(tmpdir(), "melo-access-test-"));
+  const root = tempDir("melo-access-test-");
   const fake = join(root, "yt-dlp");
   const runs = join(root, "runs");
   const oldCache = process.env.XDG_CACHE_HOME;
@@ -67,7 +65,7 @@ exit 1
   beforeEach(() => {
     rmSync(runs, { force: true });
     clearCookieCache();
-    allow({}, { cookieSource: "guest", streamCookieSource: "same", browser: "chrome" });
+    allow({}, { cookieSource: "guest", streamCookieSource: "same", browser: "chrome", legacyLogin: "used" });
   });
 
   const probe = () => ({ platform: "linux", home: join(root, "home"), env: {}, exists: existsSync });
@@ -158,6 +156,24 @@ exit 1
     expect(ran()).toEqual([]);
   });
 
+  it("with legacy login off no browser's cookies are read, and a granted browser's storage still is", async () => {
+    allow({ chrome: true, firefox: true }, { legacyLogin: "off" });
+    await expect(importBrowserCookies("chrome", "Default")).rejects.toBeInstanceOf(BrowserNotAllowedError);
+    await expect(resolveCookies("browser", "chrome", "")).rejects.toBeInstanceOf(BrowserNotAllowedError);
+    await expect(runYtdlp(fake, ["--cookies-from-browser", "chrome", "-j", "x"])).rejects.toBeInstanceOf(BrowserNotAllowedError);
+    allow({ chrome: true, firefox: true }, { legacyLogin: "off", cookieSource: "browser", streamCookieSource: "browser" });
+    expect(await cookieArgs()).toEqual([]);
+    expect(await streamCookieArgs()).toEqual([]);
+    expect(ran()).toEqual([]);
+    expect(readBrowserStorage("firefox", ORIGIN, "k", probe())).toBe("live");
+    expect(browserAllowed("chrome")).toBe(true);
+    expect(browserCookiesAllowed("chrome")).toBe(false);
+    setBrowserAccessForTest(() => true);
+    try { expect(browserCookiesAllowed("brave")).toBe(false); } finally { setBrowserAccessForTest(null); }
+    allow({ chrome: true }, { legacyLogin: "on", cookieSource: "guest", streamCookieSource: "same" });
+    expect(browserCookiesAllowed("chrome")).toBe(true);
+  });
+
   it("is kept in settings, by yt-dlp's browser name", () => {
     allow({ chrome: true });
     expect(loadSettings().browserAccess).toEqual({ chrome: true });
@@ -193,10 +209,28 @@ describe("browser names and switches", () => {
   });
 });
 
-// Upgrading keeps the browser already in use; every other starts off.
+describe("legacy login", () => {
+  const guest = { browserAccess: {}, cookieSource: "guest", streamCookieSource: "same" } as const;
+  it("any browser ever asked about, a browser identity or a signed-in jar is evidence", () => {
+    expect(legacyEvidence(guest, false)).toBe(false);
+    expect(legacyEvidence({ ...guest, browserAccess: { firefox: false } }, false)).toBe(true);
+    expect(legacyEvidence({ ...guest, cookieSource: "browser" }, false)).toBe(true);
+    expect(legacyEvidence({ ...guest, streamCookieSource: "browser" }, false)).toBe(true);
+    expect(legacyEvidence(guest, true)).toBe(true);
+    expect(legacyEvidence({ cookieSource: "none", streamCookieSource: "same" }, false)).toBe(false);
+  });
+
+  it("turning it off leaves a browser identity for Guest and Same", () => {
+    const s = { browser: "chrome", cookieSource: "browser", streamCookieSource: "browser" };
+    expect(fallbackAfterLegacyOff(s)).toEqual({ cookieSource: "guest", streamCookieSource: "same" });
+    expect(fallbackAfterLegacyOff({ ...s, browser: "some-fork" })).toEqual({ cookieSource: "guest", streamCookieSource: "same" });
+    expect(fallbackAfterLegacyOff({ ...s, cookieSource: "none" })).toEqual({ streamCookieSource: "same" });
+    expect(fallbackAfterLegacyOff({ ...s, cookieSource: "guest", streamCookieSource: "same" })).toEqual({});
+  });
+});
+
 describe("browser access from before it was asked", () => {
-  // defaultSettings names the download folder, so it needs an env of its own
-  const root = mkdtempSync(join(tmpdir(), "melo-access-saved-"));
+  const root = tempDir("melo-access-saved-");
   beforeAll(() => setEnv({ dataDir: root, musicDir: root, ytdlpPath: "", osPrefersDark: false, appVersion: "t" } as any));
   afterAll(() => rmSync(root, { recursive: true, force: true }));
   it("a browser account keeps its browser", () => {

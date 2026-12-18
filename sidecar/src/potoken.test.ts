@@ -1,10 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
-// BotGuard stubbed: each session's minter answers with its own number
 const h = vi.hoisted(() => ({ built: 0, fail: false, memory: "smooth", workers: 0, ended: 0, closed: 0 }));
 vi.mock("./rpc", () => ({ log: () => {} }));
 vi.mock("./settings", () => ({ loadSettings: () => ({ ui: { memory: h.memory } }) }));
-// a worker thread stubbed: ready at once, minting with its own number
 vi.mock("worker_threads", async () => {
   const { EventEmitter } = await import("events");
   class Worker extends EventEmitter {
@@ -43,7 +41,6 @@ describe("potoken session", () => {
   it("is built again before its token expires, and minting never waits on it", async () => {
     const { mintPoToken } = await import("./potoken");
     expect((await mintPoToken("a"))?.token).toBe("s1:a");
-    // ttl 3600 s, rebuilt 30 min early
     await vi.advanceTimersByTimeAsync(1800 * 1000);
     await vi.waitFor(() => expect(h.built).toBe(2));
     expect((await mintPoToken("b"))?.token).toBe("s2:b");
@@ -132,7 +129,6 @@ describe("potoken session", () => {
     const p = await import("./potoken");
     await p.mintPoToken("a");
     await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
-    // the worker is gone a moment later: wanted now, minted before it ends
     p.setTokensAhead(["v1"]);
     await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
     expect(h.ended).toBe(1);
@@ -150,7 +146,6 @@ describe("potoken session", () => {
     p.setTokensAhead(["v1", "v2", "v3"]);
     await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
     expect(p.heldPoToken("v3")).toBe("w1:v3");
-    // the stub's integrity token lasts 1 h: a held token never outlives it
     await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
     expect(p.heldPoToken("v3")).toBeNull();
   });

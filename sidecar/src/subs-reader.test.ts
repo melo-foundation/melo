@@ -1,16 +1,16 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setEnv } from "./env";
 import * as reader from "./subs-reader";
 import { findChannels, handleUrl, parseChannelSearch } from "./subs-find";
+import { tempDir } from "./test-temp";
 
 const ch = (n: number) => "UC" + String(n).padStart(22, "x");
 let dir = "";
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "melo-reader-"));
+  dir = tempDir("melo-reader-");
   setEnv({ dataDir: dir, musicDir: dir, ytdlpPath: "", osPrefersDark: false, appVersion: "test" });
 });
 

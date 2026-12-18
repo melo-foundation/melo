@@ -1,7 +1,5 @@
 #version 440
 
-// A picture cropped to its box and cut to rounded corners, its edge ramped over one
-// device pixel: what a masked layer drew, without the layer.
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 layout(binding = 1) uniform sampler2D src;
@@ -9,9 +7,9 @@ layout(std140, binding = 0) uniform buf {
     mat4 qt_Matrix;
     float qt_Opacity;
     vec4 qt_SubRect_src;
-    vec4 crop;      // x, y, width, height of the shown part, in texture units
-    vec2 size;      // the box, in item pixels
-    vec4 radii;     // top left, top right, bottom right, bottom left
+    vec4 crop;
+    vec2 size;
+    vec4 radii;
     float dpr;
 };
 void main() {

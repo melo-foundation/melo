@@ -20,8 +20,6 @@
 #define MELO_PORTAL_SERVICES
 #endif
 
-// portal filter wire types: a(sa(us)) — (name, [(kind, pattern)...]),
-// kind 0 = glob pattern
 using PortalFilterCondition = QPair<uint, QString>;
 using PortalFilter = QPair<QString, QList<PortalFilterCondition>>;
 using PortalFilterList = QList<PortalFilter>;
@@ -54,7 +52,6 @@ static const QDBusArgument& operator>>(const QDBusArgument& arg, PortalFilter& f
     return arg;
 }
 
-// one receiver per request: owns the Response subscription for its handle
 class PortalRequestReceiver : public QObject {
     Q_OBJECT
 public:
@@ -112,10 +109,18 @@ void PortalDialog::openFile(const QString& tag, const QString& title,
         options.insert(QStringLiteral("filters"), QVariant::fromValue(filters));
     }
 
+    openWith(tag, title, options);
+}
+
+void PortalDialog::openFolder(const QString& tag, const QString& title) {
+    if (meloRefuseFromPlugin("Portal.openFolder")) return;
+    openWith(tag, title, {{QStringLiteral("directory"), true}});
+}
+
+void PortalDialog::openWith(const QString& tag, const QString& title, const QVariantMap& options) {
     request(QStringLiteral("OpenFile"), tag, title, options);
 }
 
-// Qt's private portalWindowIdentifier; without its header, only X11 gets a handle
 QString PortalDialog::parentHandle(QWindow* w) const {
     if (!w) return QString();
 #ifdef MELO_PORTAL_SERVICES
@@ -135,7 +140,6 @@ void PortalDialog::request(const QString& method, const QString& tag, const QStr
         QStringLiteral("org.freedesktop.portal.Desktop"),
         QStringLiteral("/org/freedesktop/portal/desktop"),
         QStringLiteral("org.freedesktop.portal.FileChooser"), method);
-    // the compositor keeps a parented dialog above its window, pinned or not
     msg << parentHandle(portalParentWindow()) << title << options;
     QDBusPendingCall call = QDBusConnection::sessionBus().asyncCall(msg);
     auto* watcher = new QDBusPendingCallWatcher(call, this);

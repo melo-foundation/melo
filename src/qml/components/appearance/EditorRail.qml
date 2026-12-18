@@ -4,14 +4,12 @@ import ".."
 import "../.."
 import "editorwin.js" as W
 
-// The editor's panels, one icon each, top to bottom; the name shows as a tooltip.
 Column {
     id: rail
     property string open: "look"
     property bool pinned: false
     property bool layersEnabled: true
     signal chosen(string id)
-    // a drag held over an icon opens its panel (macOS spring-loading)
     signal sprung(string id)
     property string springing: ""
     function springOver(id) {
@@ -19,7 +17,6 @@ Column {
         rail.springing = id
         if (id.length) spring.restart(); else spring.stop()
     }
-    // the icon under a point in the rail's space, "" none
     function idAt(x, y) {
         for (let i = 0; i < rail.children.length; ++i) {
             const b = rail.children[i]
@@ -61,7 +58,6 @@ Column {
                 else { tipDelay.stop(); Tip.hide(rb) }
             }
         }
-        // a shelf element held here; it drops nothing
         DropArea {
             anchors.fill: parent
             keys: ["application/x-melo-bar-element"]

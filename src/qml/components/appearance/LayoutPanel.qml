@@ -3,7 +3,6 @@ import ".."
 import "../.."
 import "../stackedit.js" as S
 
-// The pick's place on the bar: the bar's slot and layout (nothing picked too), a stack's flow, an item's size; the rest behind More; the shelf last.
 Flickable {
     id: yp
     property var ed: null
@@ -24,7 +23,6 @@ Flickable {
         if (weightIn.activeFocus) weightIn.focus = false
     }
     readonly property bool isRoot: path !== null && path.length === 0
-    // the bar's own rows: the bar picked, or nothing
     readonly property bool barRows: isRoot || item === null
     readonly property bool box: item !== null && !!arranger.pickedIsBox
     readonly property bool look: box && !isRoot
@@ -33,22 +31,18 @@ Flickable {
     readonly property bool key: type === "prev" || type === "play" || type === "playdisc" || type === "next"
     readonly property bool disc: key && (item.disc === true || type === "playdisc")
     readonly property string parentDir: arranger ? arranger.parentDir : ""
-    // the item's size along its container's direction, and across it
     readonly property string sizeKey: parentDir === "down" ? "height" : "width"
     readonly property string crossKey: parentDir === "down" ? "width" : "height"
-    // the gap before it, its container's when it has none of its own
     readonly property real parentGap: { const b = path && path.length ? S.boxAt(arranger.root, path.slice(0, -1)) : null; return b && typeof b.gap === "number" ? b.gap : 0 }
     readonly property var onOff: [ { v: true, l: "On" }, { v: false, l: "Off" } ]
     function px(k, d) { return item && typeof item[k] === "number" ? Number(item[k]) : d }
-    // a size that may name a step: the step's base
     function sz(k, d) { return (item ? Theme.sizeBase(item[k]) : 0) || d }
-    // the size steps a `size` may name; None takes the key away
     readonly property var steps: [ { v: undefined, l: "None" }, { v: "caption", l: "Caption" }, { v: "small", l: "Small" },
                                    { v: "body", l: "Body" }, { v: "bodyLarge", l: "Body large" }, { v: "subtitle", l: "Subtitle" },
                                    { v: "title", l: "Title" }, { v: "display", l: "Display" } ]
     readonly property bool sized: type === "title" || type === "artist" || key || type === "button"
                                   || (type === "volume" && item && item.show === "word")
-                                  || ["elapsed", "total", "countdown", "time"].indexOf(type) >= 0
+                                  || ["elapsed", "total", "countdown", "time", "source"].indexOf(type) >= 0
     function stepOf(k) { return item && typeof item[k] === "string" ? item[k] : undefined }
     function layoutMenu(from) {
         const a = yp.arranger
@@ -75,7 +69,6 @@ Flickable {
             font { pixelSize: Theme.fs(12); weight: Theme.weightBold; family: Theme.fontFamily }
         }
 
-        // the bar's own
         KnobChoice {
             visible: yp.barRows; arranger: yp.arranger; label: "Slot"; key: "slot"; current: Theme.arrangeSlot
             options: [ { v: "barMain", l: "Main" }, { v: "barNp", l: "Now playing" }, { v: "barMini", l: "Mini player" } ]
@@ -147,7 +140,6 @@ Flickable {
             write: (k, v) => yp.arranger.setVariantMaxWidth(v)
         }
 
-        // a stack's own, the bar's too
         KnobChoice { visible: yp.box; arranger: yp.arranger; label: "Direction"; key: "dir"; current: yp.dir
                      options: [ { v: "across", l: "Across" }, { v: "down", l: "Down" } ]
                      write: (k, v) => yp.arranger.setDir(v) }
@@ -182,7 +174,6 @@ Flickable {
             }
         }
 
-        // an item's own, a stack's included: its size, then what its type has
         KnobSize { visible: yp.item !== null && !yp.isRoot; arranger: yp.arranger; label: "Size"; key: yp.sizeKey; tag: "size" }
         KnobNum { visible: yp.type === "thumb"; arranger: yp.arranger; label: "Art"; key: "width"; tag: "art"; lo: 16; hi: 96; value: yp.px("width", 48)
                   write: (k, v) => yp.arranger.setKnobs({ width: v, height: Math.round(v * 28 / 48) }) }
@@ -190,7 +181,6 @@ Flickable {
         KnobNum { visible: yp.type === "thumb"; arranger: yp.arranger; label: "Corners"; key: "corners"; lo: 0; hi: 48; value: yp.px("corners", 2) }
         KnobNum { visible: yp.type === "title"; arranger: yp.arranger; label: "Text size"; key: "size"; lo: 9; hi: 18
                   value: yp.sz("size", yp.item && yp.item.lines === 1 ? 12 : 13) }
-        // the artist's place is the title's line count: below is 2, inline is 1
         KnobChoice { visible: yp.type === "title"; arranger: yp.arranger; label: "Artist"; key: "artist"
                      current: !yp.item ? "below" : yp.item.artist === "none" ? "none" : yp.item.lines === 1 ? "inline" : "below"
                      options: [ { v: "below", l: "Below" }, { v: "inline", l: "Inline" }, { v: "none", l: "None" } ]
@@ -258,7 +248,7 @@ Flickable {
             }
         }
         KnobNum { visible: yp.type === "button"; arranger: yp.arranger; label: "Button size"; key: "size"; lo: yp.item && yp.item.show === "word" ? 9 : 16; hi: 32; value: yp.sz("size", 22) }
-        KnobNum { visible: ["elapsed", "total", "countdown", "time", "artist"].indexOf(yp.type) >= 0 || (yp.type === "volume" && !!yp.item && yp.item.show === "word"); arranger: yp.arranger
+        KnobNum { visible: ["elapsed", "total", "countdown", "time", "artist", "source"].indexOf(yp.type) >= 0 || (yp.type === "volume" && !!yp.item && yp.item.show === "word"); arranger: yp.arranger
                   label: "Text size"; key: "size"; lo: 9; hi: 16; value: yp.sz("size", yp.type === "volume" ? 12 : 11) }
         KnobMenu { visible: yp.sized; arranger: yp.arranger; ed: yp.ed; label: "Size step"; key: "size"; tag: "sizeStep"
                    options: yp.steps; current: yp.stepOf("size") }
@@ -275,7 +265,6 @@ Flickable {
         KnobNum { visible: yp.item !== null && !yp.isRoot; arranger: yp.arranger; label: "Replaces order"; key: "replaces"; lo: 0; hi: 9
                   value: yp.px("replaces", 0); write: (k, v) => yp.arranger.setKnob(k, v > 0 ? v : undefined) }
 
-        // More: a stack's sides, an item's place in its stack
         Item {
             visible: yp.item !== null
             width: parent.width; height: Theme.sp(30)
@@ -309,7 +298,6 @@ Flickable {
                       label: yp.parentDir === "down" ? "Min height" : "Min width"; key: yp.parentDir === "down" ? "minH" : "minW"; tag: "minLength"
                       lo: 0; hi: 400; step: 2; value: yp.px(yp.parentDir === "down" ? "minH" : "minW", 0)
                       write: (k, v) => yp.arranger.setKnob(k, v > 0 ? v : undefined) }
-            // a child of the bar: Sides runs it to the bar's sides, only down a down bar
             KnobChoice { visible: yp.path !== null && yp.path.length === 1; arranger: yp.arranger; label: "Edge"; key: "reach"
                          current: yp.item && (yp.item.reach === "sides" || yp.item.reach === "bottom") ? yp.item.reach : ""
                          options: yp.arranger && yp.arranger.root && yp.arranger.root.dir === "down"
@@ -393,7 +381,6 @@ Flickable {
             }
         }
 
-        // the shelf: always the editor's own arranger
         Item { width: parent.width; height: Theme.gap(10) }
         Rule { role: "divider"; x: Theme.gap(10); width: parent.width - Theme.gap(16); height: Theme.hairline }
         LayoutShelf {

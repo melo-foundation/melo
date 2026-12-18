@@ -1,5 +1,3 @@
-// Tests for the visualizer GL crash marker: written before context creation,
-// removed after N good frames, gates the visualizer if left over with the same driver.
 #include <QtTest>
 #include <QTemporaryDir>
 #include "VisualizerSafe.h"
@@ -120,7 +118,6 @@ private slots:
         VisualizerSafe::begin(dir.path());
         QVERIFY(VisualizerSafe::hasUnknownMarker(dir.path()));
 
-        // Known driver written: not an unknown marker, so GL probe runs to detect driver updates
         VisualizerSafe::setDriver(dir.path(), driver);
         QVERIFY(!VisualizerSafe::hasUnknownMarker(dir.path()));
         QVERIFY(VisualizerSafe::shouldDisable(dir.path(), driver));

@@ -5,43 +5,33 @@ import "appearance"
 import "screenfit.js" as ScreenFit
 import "accountplaylists.js" as AP
 
-// "Add to playlist" as a flyout rather than a modal: a search field, Create
-// at the top, then the playlists filtered as you type. A Qt.Popup window like
-// DropMenu, so it can extend past the app window and the compositor keeps it
-// on screen; unlike DropMenu it takes focus, because it has a field to type in.
 Window {
     id: pop
-    PickHost { }   // the appearance editor picks in this window
+    PickHost { }
     flags: Qt.Popup | Qt.FramelessWindowHint
     color: "transparent"
     visible: false
     width: 260 + 2 * room
     height: Math.max(1, box.implicitHeight) + 2 * room
-    // the window past the face on every side, for menu::shadow
     readonly property int room: Theme.popupRoom("menu", box)
     property bool roomSet: false
-    // X11 shortcuts would take Backspace from the field otherwise
     Binding { target: typeof CommandMap !== "undefined" ? CommandMap : null; property: "popupTyping"; value: filterField.activeFocus; when: pop.visible }
 
-    Binding { target: pop.contentItem; property: "objectName"; value: "scope:flyout" }   // Theme.scopeName
+    Binding { target: pop.contentItem; property: "objectName"; value: "scope:flyout" }
     property var track: null
     property bool download: false
-    property var prompt: null      // PromptDialog, for the new-playlist name
+    property var prompt: null
     property var rows: []
     property var library: typeof Library !== "undefined" ? Library : null
 
-    // the account's lists take a track that is a YouTube video, while signed in
     readonly property bool toAccount: AccountPlaylists.signedIn && !!track && AP.videoIdOf(track).length > 0
     function rowsFor(filter) {
-        // every playlist: Library.playlists is narrowed by the Library filter
         return AP.targets(library ? library.allPlaylists() : [], AccountPlaylists.playlists, toAccount, filter)
     }
     function firstPick() {
         for (const r of rows) if (!r.header) return r
         return null
     }
-    // gx/gy are already global: the menu is its own window and hands over the
-    // screen position of the row's right edge
     function openAt(parentWindow, gx, gy, t, dl) {
         track = t; download = dl
         rows = rowsFor("")
@@ -56,9 +46,6 @@ Window {
     }
     function close() { visible = false }
 
-    // clicking away closes it. X11 may never make the flyout the focus window, so
-    // it closes once neither it nor its window is active, on a press in any other
-    // melo window, and when its window changes size or place.
     property QtObject presses: typeof UiActivity !== "undefined" ? UiActivity : null
     function closeIfAway() {
         if (visible && !active && !(transientParent && transientParent.active)) visible = false
@@ -87,7 +74,7 @@ Window {
             else if (download && !pop.library.isDownloaded(track.id)) pop.library.download(track.id)
             return
         }
-        pop.library.addTrackToPlaylist(row.id, track)   // adds to library if missing
+        pop.library.addTrackToPlaylist(row.id, track)
         if (download && !pop.library.isDownloaded(track.id)) pop.library.download(track.id)
     }
     function createOnYouTube() {
@@ -105,8 +92,6 @@ Window {
         const t = track, dl = download, typed = filterField.text.trim()
         close()
         if (!prompt) return
-        // what was typed to search for a playlist is the name it was looked
-        // for by, so it is the name to offer
         prompt.promptDialog("New playlist name:", typed, (name) => {
             if (!name || !name.trim()) return
             pop.library.addTrack(t, false)
@@ -115,11 +100,9 @@ Window {
         })
     }
 
-    // same rule as the menus: the blur region follows the size
     function applyGlass() {
         if (!pop.visible) return
         WindowCtl.setBlurRadius((Theme.radii.popover < 0 ? box.height / 2 : Theme.radii.popover))
-        // one send: input, blur and contrast on the face while there is room for a shadow
         if (room > 0 || roomSet) {
             WindowCtl.setShadowRoom(pop, room, Theme.menuBlur, Theme.glassContrast, Theme.glassSaturation)
             roomSet = room > 0
@@ -141,8 +124,6 @@ Window {
         role: "menu"
         borderWidth: 1
         borderRole: "border"
-        // headerGrid: a menu of the grid: its entries ruled cells that butt the frame, the menu's words
-        // and inverted hover (the `menu` scope)
         readonly property bool grid: Theme.headerGrid
         readonly property string themeScope: grid ? "menu" : ""
         implicitHeight: col.implicitHeight + (grid ? 0 : 8)
@@ -192,7 +173,7 @@ Window {
                 }
             }
 
-            Surface {   // create sits above the list, where it is reached first
+            Surface {
                 readonly property string themeScope: "flyout.create"
                 readonly property string themeLabel: "New playlist"
                 width: parent.width; height: Theme.sp(28)
@@ -226,7 +207,6 @@ Window {
                 MouseArea { id: createYtMa; anchors.fill: parent; hoverEnabled: true
                             onClicked: pop.createOnYouTube() }
             }
-            // the group's break; in the grid the rule under the row above is that break
             Rule { role: "divider"; visible: !box.grid; width: parent.width; height: 1 }
 
             ListView {
@@ -241,7 +221,6 @@ Window {
                     id: fRow
                     required property var modelData
                     required property int index
-                    // in the grid the rows run to the frame while nothing scrolls
                     width: ListView.view.width - (box.grid && !rowBar.visible ? 0 : Theme.scrollGutter); height: Theme.sp(modelData.header ? 22 : 28) + (box.grid ? Theme.gridRule : 0)
                     radius: (Theme.radii.menuItem < 0 ? height / 2 : Theme.radii.menuItem)
                     role: rowMa.containsMouse && !modelData.header ? "hover" : ""

@@ -6,17 +6,12 @@ import "pick.js" as PickJs
 import "outline.js" as Painted
 import "reach.js" as Reach
 
-// The appearance editor's overlay in one window: the thing under the pointer
-// while picking, the picked thing, and what a hovered row reaches, each
-// outlined where it is painted. One per melo window, declared at the window's
-// root so it sits in its content item over everything else.
 Item {
     id: host
     objectName: "pickHost"
     anchors.fill: parent
     z: 10000
     enabled: false
-    // over the editor and what it opens too, outlining what an edit reaches there; picking stays in melo's windows
     visible: ThemeEdit.open || ThemeEdit.outlineRoles.length > 0 || ThemeEdit.placesOutline.length > 0
     readonly property var win: host.Window.window
     readonly property bool editorOwned: {
@@ -27,7 +22,6 @@ Item {
     readonly property Item scene: win ? win.contentItem : null
     property Item hoverItem: null
 
-    // every kind item under a scene point, topmost first, without repeats
     function stackAt(x, y) {
         if (!scene) return []
         const items = PickJs.itemsAt(scene, x, y, [host])
@@ -39,25 +33,19 @@ Item {
         return PickJs.withBox(items, PickJs.glyphsUnder(out, ThemeEdit.isGlyph, host.faceOf))
     }
     function faceOf(g) { return PickJs.faceOf(g, ThemeEdit.surfaceOf) }
-    // the stack under the pointer and the one of it Tab has reached
     property var stack: []
     property int stackIndex: -1
     property point hoverPos: Qt.point(-1, -1)
-    // a second click on the same spot takes the next one down
     function pickAt(x, y, clicks) {
         const s = stackAt(x, y)
         return s.length ? s[(Math.max(1, clicks) - 1) % s.length] : null
     }
-    // The pick a click makes, `clicks` its count on the spot: a glyph with no face
-    // stands for its button on the first, is its own on the second
     function pickHere(x, y, clicks) {
         const s = stackAt(x, y), n = Math.max(1, clicks)
         const lone = s.length > 0 && ThemeEdit.isGlyph(s[0]) && host.faceOf(s[0]) === null
         const it = !s.length ? null : lone ? s[Math.max(0, n - 2) % s.length] : s[(n - 1) % s.length]
         ThemeEdit.pick(it, host.win, host.edgeAt(it, x, y), !(lone && n === 1))
     }
-    // a press on a surface's border picks its edge: within the border and two
-    // pixels, never more than a sixth of the surface
     function edgeAt(item, x, y) {
         if (!item || !ThemeEdit.isSurface(item) || item.borderWidth <= 0 || !scene) return false
         const p = scene.mapToItem(item, x, y)
@@ -92,16 +80,12 @@ Item {
         }
         function onPressed(w, pos, clicks) {
             if (w !== host.win) return
-            // what Tab reached, else the click count's step down the stack
             if (clicks <= 1 && host.stackIndex > 0 && host.hoverItem) ThemeEdit.pick(host.hoverItem, w, host.edgeAt(host.hoverItem, pos.x, pos.y))
             else host.pickHere(pos.x, pos.y, clicks)
         }
         function onEnded() { host.hoverItem = null; host.stack = []; host.stackIndex = -1 }
     }
 
-    // the items a hovered row reaches, in this window. Walked from a handler, never
-    // a binding: a binding over the tree re-walks at every item built in the window
-    // (28 s to open the tint popup with its row hovered).
     property var reach: []
     readonly property int reachCount: reach.length
     function refreshReach() {
@@ -112,7 +96,6 @@ Item {
                                   .filter(i => (sc === "" || Theme.scopesOf(i).indexOf(sc) >= 0) && host.onScreen(i))
                   : ThemeEdit.placesOutline.filter(i => host.holds(i) && host.onScreen(i))
         if (r.length !== reach.length || r.some((x, i) => x !== reach[i])) {
-            // a place around another is outlined without the wash, so washes never stack
             const rs = r.map(i => host.rectOf(i)), holds = new Set()
             for (let i = 0; i < r.length; ++i) for (let j = 0; j < r.length; ++j) {
                 const a = rs[i], b = rs[j]
@@ -124,7 +107,6 @@ Item {
         }
     }
     property var reachHolds: new Set()
-    // an item shown in this window
     function holds(it) {
         for (let x = it; x; x = x.parent) if (x === scene) return true
         return false
@@ -136,7 +118,6 @@ Item {
         function onPlacesOutlineChanged() { host.refreshReach() }
     }
     onSceneChanged: refreshReach()
-    // a window shown under a hovered row, once its content is built; each second for what scrolls in
     Connections {
         target: host.win
         function onVisibleChanged() { if (host.win.visible) Qt.callLater(host.refreshReach) }
@@ -147,8 +128,6 @@ Item {
         onTriggered: host.refreshReach()
     }
 
-    // what an edit at the chosen reach changes, in this window: refreshed when
-    // the pick or the reach moves, and each second for what scrolls in
     property var selection: []
     function refreshSelection() {
         if (!host.visible || !scene || !ThemeEdit.item || !ThemeEdit.open) { host.selection = []; return }
@@ -179,8 +158,6 @@ Item {
         onTriggered: host.refreshSelection()
     }
 
-    // re-measured every frame an outline shows: what they follow scrolls,
-    // resizes and animates without telling anyone
     property int tick: 0
     FrameAnimation {
         running: host.visible && (host.hoverItem !== null || host.picked !== null || host.reach.length > 0 || host.selection.length > 0)
@@ -191,7 +168,6 @@ Item {
     component Outline: Rectangle {
         property Item target: null
         property bool strong: false
-        // a tint's places: thicker, the innermost over a wash of the accent
         property bool places: false
         property bool wash: false
         readonly property rect r: (host.tick, target ? host.rectOf(target) : Qt.rect(0, 0, 0, 0))
@@ -201,7 +177,6 @@ Item {
         border.width: places ? 2 : 1
         border.color: Theme.accent
         opacity: strong || places ? 1 : 0.85
-        // a second line inside, so the outline reads on a face the accent matches
         Rectangle {
             anchors.fill: parent; anchors.margins: parent.border.width
             visible: parent.width > 4 && parent.height > 4
@@ -220,7 +195,6 @@ Item {
         Outline { required property var modelData; target: modelData; places: ThemeEdit.outlineRoles.length === 0
                   wash: places && !host.reachHolds.has(modelData) }
     }
-    // a bar pick is outlined by the arranger alone, in the window it shows in
     Outline {
         objectName: "pickedOutline"
         target: ThemeEdit.layoutPick.length > 0 && ThemeEdit.layoutWindow === host.win ? null : host.picked
@@ -235,7 +209,6 @@ Item {
         readonly property rect r: (host.tick, at ? host.rectOf(at) : Qt.rect(0, 0, 0, 0))
         visible: at !== null && r.width > 0
         x: Math.max(0, Math.min(host.width - width, r.x))
-        // above, else below, else inside the top of something the window's size
         y: r.y >= height + 2 ? r.y - height - 2 : r.y + r.height + 2 + height <= host.height ? r.y + r.height + 2 : Math.max(0, r.y) + 2
         width: badgeText.implicitWidth + Theme.gap(12)
         height: badgeText.implicitHeight + Theme.gap(6)

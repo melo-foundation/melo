@@ -1,8 +1,6 @@
 #include <QtTest>
 #include "../../src/core/HostEnv.h"
 
-// A program melo starts gets the system's environment: nothing from the
-// AppImage's mount, the system's own entries kept, and unchanged outside one.
 class TstHostEnv : public QObject {
     Q_OBJECT
 private slots:

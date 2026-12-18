@@ -1,4 +1,3 @@
-// Fixture plugin: an allowlisted fetch, which the host tunnels over fd 3.
 import { readFileSync } from "fs";
 import { join } from "path";
 

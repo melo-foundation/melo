@@ -1,15 +1,10 @@
 .pragma library
 
-// A tint's layers in the colour picker. In the picker a colour following the tint
-// stands for each place's own colour: at no offset it is the place's colour ("place"),
-// with an offset it is that offset from the place.
-
 function copy(v) { return JSON.parse(JSON.stringify(v)) }
 function zero(r) {
     return Math.abs(Number(r.l || 0)) < 1e-4 && (r.c === undefined || Math.abs(Number(r.c) - 1) < 1e-4)
            && Math.abs(Number(r.h || 0)) < 1e-4 && Math.abs(Number(r.dc || 0)) < 1e-4
 }
-// an offset from the place as written in a tint layer: l, c, h; against a grey tint l, dc, hue
 function offsetOf(r) {
     const o = { l: Number(r.l || 0) }
     if (r.c !== undefined) { o.c = Number(r.c); o.h = Number(r.h || 0) }
@@ -17,9 +12,6 @@ function offsetOf(r) {
     return o
 }
 
-// The stack as the picker edits it. `refAt(hex)` is the tint's ref at that colour
-// (ThemeBackend.tintRef(id, hex).ref), `colourOf(ref)` what a ref draws
-// (ThemeBackend.tintColour).
 function toEntry(layers, tint, refAt, colourOf) {
     const c = String(tint.colour), id = String(tint.id)
     const asRef = (off) => Object.assign({ id: id }, off)
@@ -48,9 +40,6 @@ function toEntry(layers, tint, refAt, colourOf) {
     return ls.length === 1 ? ls[0] : { layers: ls }
 }
 
-// The picker's entry back as the tint's layers. A layer whose kind differs from the one
-// it replaces, or a new one, takes the place's colours (`palette(kind)`: the kind runs
-// through a list) and stands still.
 function fromEntry(entry, tint, before, palette) {
     const id = String(tint.id)
     const raw = entry !== null && typeof entry === "object" && Array.isArray(entry.layers) ? entry.layers : [entry]
@@ -83,14 +72,11 @@ function fromEntry(entry, tint, before, palette) {
             o.params = o.params || {}
             if (o.params.speed === undefined) o.params.speed = 0
         }
-        // Natural, or a palette fill with no colours: its own colours, never the place's; the
-        // Natural mark is the picker's (chosen there, or stored), never added here
         if (o.natural || (palette(kind) && !(o.params && Array.isArray(o.params.colours) && o.params.colours.length))) {
             if (o.params) { delete o.params.colours; delete o.params.tints }
         }
         return o
     })
-    // the place's colour alone is no stack: the tint has no layers
     if (out.length === 1 && Object.keys(out[0]).length === 0) return []
     return out
 }

@@ -1,14 +1,5 @@
 .pragma library
 
-// The creator entries every track, card, queue row and Now Playing menu ends
-// with: Go to channel, and Subscribe or Unsubscribe as the current identity
-// stands; several channels share one Go to channel row and its panel. One
-// helper, so the menus cannot drift apart. Subscribe needs a channel id; a
-// YouTube video without one has Go to channel alone, and the page finds it.
-//
-// store: Subscriptions (stateOf(id, otherIds), subscribe(ch), unsubscribe(ch))
-// nav:   CreatorNav (openCreator(ref))
-
 function list(v) {
     if (!v) return []
     if (typeof v === "string") return v.length ? v.split("\n") : []
@@ -17,7 +8,6 @@ function list(v) {
     return out
 }
 
-// [{ id, name }]: one per linked artist, else the uploader's channel
 function creatorsOf(t) {
     if (!t) return []
     const ids = list(t.artistIds), names = list(t.artists)
@@ -32,7 +22,6 @@ function creatorsOf(t) {
     return out
 }
 
-// a YouTube video with no channel id yet: { videoId, name }, its channel found when opened
 function unresolvedOf(t) {
     if (!t || creatorsOf(t).length) return null
     const src = String(t.source || "youtube"), id = String(t.id || "")
@@ -40,36 +29,55 @@ function unresolvedOf(t) {
     return { id: "", videoId: id, name: t.channelName || t.channel || list(t.artists)[0] || t.artist || "" }
 }
 
-// the creator one press acts on: a track with several artists means its first
+function outsideYoutube(t) {
+    const src = String(t.source || "youtube")
+    return src !== "youtube" || String(t.id || "").startsWith("local-")
+}
+
+function artistsOf(t) {
+    if (!t || !outsideYoutube(t) || creatorsOf(t).length) return []
+    const names = list(t.artists), ids = list(t.artistIds)
+    const out = []
+    for (let i = 0; i < names.length; i++) {
+        const id = ids.length === names.length ? ids[i] : ""
+        const owner = /^artist:[^:]+:./.test(id) ? id : ""
+        if (names[i] && !out.some((a) => a.name === names[i] && a.owner === owner))
+            out.push({ artist: true, id: "", owner: owner, name: names[i] })
+    }
+    if (out.length) return out
+    const name = t.channelName || t.channel || t.artist || ""
+    return name ? [{ artist: true, id: "", owner: "", name: name }] : []
+}
+
 function firstCreator(t) {
     const cs = creatorsOf(t)
     return cs.length ? cs[0] : null
 }
 
-// a creator no row names is looked up once, so the next open reads right
 function isSubscribed(store, c) {
     const st = store && c ? store.stateOf(c.id, []) : null
     if (st && !st.subscribed && !st.hidden && typeof store.learn === "function") store.learn([c.id])
     return !!(st && st.subscribed)
 }
 
-// subscribe or unsubscribe as the identity stands; the store follows the Subscribe setting
 function toggleSubscription(store, c) {
     if (!store || !c) return
     if (isSubscribed(store, c)) store.unsubscribe(c)
     else store.subscribe(c)
 }
 
-// panel: (gx, gy, creators) opens the channel list beside the menu (ChannelFlyout)
 function creatorActs(t, store, nav, panel) {
     const cs = creatorsOf(t)
     if (!cs.length) {
         const u = unresolvedOf(t)
-        return u && nav ? [{ label: "Go to channel", rule: true, act: () => nav.openCreator(u) }] : []
+        if (u) return nav ? [{ label: "Go to channel", rule: true, act: () => nav.openCreator(u) }] : []
+        const as = artistsOf(t)
+        if (!as.length || !nav) return []
+        if (as.length === 1) return [{ label: "Go to artist", rule: true, act: () => nav.openCreator(as[0]) }]
+        return panel ? [{ label: "Go to artist", sub: true, rule: true, act: (gx, gy) => panel(gx, gy, as) }] : []
     }
     const acts = []
     if (cs.length > 1) {
-        // several channels: one row to a list of them, each with its own subscribe
         if (panel && nav)
             acts.push({ label: "Go to channel", sub: true, act: (gx, gy) => panel(gx, gy, cs) })
     } else {

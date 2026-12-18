@@ -3,12 +3,10 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// A tint's colours between its ends: its stops, its theme code, and the row that adds and takes them.
 Item {
     id: root
     width: 320; height: 200
 
-    // the colour picker as FillOptionRows reads it, its mid buttons as ColorPicker's
     QtObject {
         id: editor
         property string sourceMode: "tint"
@@ -41,7 +39,6 @@ Item {
         function test_stops_darker_end_first() {
             compare(hexes(Theme.filterColours("tint", { dark: "#000080", mids: ["#ff8000"], light: "#ffffe0" }, true)),
                     ["#000080", "#ff8000", "#ffffe0"])
-            // a light dark end turns the whole ramp round, the colours between with it
             compare(hexes(Theme.filterColours("tint", { dark: "#ffffe0", mids: ["#ff8000", "#008000"], light: "#000080" }, true)),
                     ["#000080", "#008000", "#ff8000", "#ffffe0"])
         }
@@ -54,7 +51,6 @@ Item {
             compare(own.mids, ["#ff8000", "accent"])
             compare(own.light, "#ffffe0")
             compare(Theme.entryToCode(Theme.codeToEntry(code)), code)
-            // a two-colour code leaves mids empty
             const two = Theme.styledOf(Theme.layersOf(Theme.codeToEntry(Theme.entryToCode(
                 { layers: [{ colour: "#1a1a1a" }, { source: "tint", params: { dark: "text", light: "window" } }] })))[1]).own
             verify(two.mids === undefined)
@@ -63,7 +59,6 @@ Item {
             const mid = Theme.tintRampAt({ dark: "#000000", light: "#ffffff" }, 0.5)
             const ends = Theme.tintRampAt({ dark: "#000000", light: "#ffffff" }, 0)
             compare(ends.toString(), "#000000")
-            // OKLab's middle of black and white: lightness one half, a mid grey
             verify(Math.abs(mid.r - mid.g) < 0.01 && mid.r > 0.35 && mid.r < 0.45, mid.toString())
         }
         function test_the_row_adds_and_takes() {

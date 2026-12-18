@@ -8,18 +8,20 @@
 #include <QTemporaryDir>
 #include <QtTest>
 #include <gst/gst.h>
+#include <gst/audio/audio.h>
 #include <atomic>
 #include <thread>
 #include <memory>
+#include <mutex>
 #include "AudioDevices.h"
 #include "AudioEngine.h"
+#include "LibavRanks.h"
 #include "PcmQueue.h"
 #include "SettingsStore.h"
 #include "SidecarService.h"
 #include "StartupSound.h"
 #include "melotestbin.h"
 
-// A device list standing in for the sound server; each sink is a fakesink named by its id.
 class FakeSource : public DeviceSource {
 public:
     QList<OutputDevice> list;
@@ -56,9 +58,9 @@ private slots:
         QVERIFY(qEnvironmentVariableIsSet("MELO_FAKE_SINK"));
         qputenv("MELO_STARTUP_SOUND", "1");
         QVERIFY(!startupMp3().isEmpty());
+        applyLibavRanks(gst_registry_get(), QString());
     }
 
-    // Plays to the end on the sink it is given, then takes its pipeline down.
     void playsTheResourceToTheEnd() {
         StartupSound s;
         GstElement* sink = fake();
@@ -78,7 +80,6 @@ private slots:
         QVERIFY(buffers.load() > 0);
     }
 
-    // ui.startupSound: on when absent, off when saved off; off builds nothing.
     void theSettingTurnsItOff() {
         QVERIFY(StartupSound::wanted(QVariant()));
         QVERIFY(StartupSound::wanted(true));
@@ -107,10 +108,9 @@ private slots:
         QVERIFY(s.active());
     }
 
-    // A theme's startSound: its file, played to the end on the fake sink.
     void playsTheThemesFile() {
         QByteArray pcm;
-        for (int i = 0; i < 8820; ++i) {   // 0.2 s of a 441 Hz tone, 44.1 kHz mono 16-bit
+        for (int i = 0; i < 8820; ++i) {
             const qint16 v = qint16(8000 * ((i / 50) % 2 ? 1 : -1));
             pcm.append(char(v & 0xff)).append(char((v >> 8) & 0xff));
         }
@@ -127,7 +127,6 @@ private slots:
         }
         QCOMPARE(StartupSound::themeSound(QVariantMap{{"src", QUrl::fromLocalFile(path).toString()}}), wav);
         QVERIFY(StartupSound::themeSound(QVariantMap{}).isEmpty());
-        // a plain absolute path too: "C:/..." on Windows
         QCOMPARE(StartupSound::themeSound(QVariantMap{{"src", path}}), wav);
         QVERIFY(StartupSound::themeSound(QVariantMap{{"src", "chime.wav"}}).isEmpty());
         QVERIFY(StartupSound::themeSound(QVariantMap{{"src", QUrl::fromLocalFile(dir.path() + "/gone.wav").toString()}}).isEmpty());
@@ -152,14 +151,14 @@ private slots:
     }
 
     static QByteArray wavOf(int seconds) {
-        const QByteArray pcm(8000 * 2 * seconds, '\0');   // 8 kHz mono 16-bit silence
+        const QByteArray pcm(8000 * 2 * seconds, '\0');
         const auto le32 = [](quint32 v) { QByteArray b(4, 0); for (int i = 0; i < 4; ++i) b[i] = char(v >> (8 * i)); return b; };
         const auto le16 = [](quint16 v) { QByteArray b(2, 0); b[0] = char(v & 0xff); b[1] = char(v >> 8); return b; };
         return "RIFF" + le32(36 + pcm.size()) + "WAVEfmt " + le32(16) + le16(1) + le16(1)
                + le32(8000) + le32(16000) + le16(2) + le16(16) + "data" + le32(pcm.size()) + pcm;
     }
     static QByteArray silentWav(int ms) {
-        const QByteArray pcm(16 * ms, '\0');   // 8 kHz mono 16-bit
+        const QByteArray pcm(16 * ms, '\0');
         const auto le32 = [](quint32 v) { QByteArray b(4, 0); for (int i = 0; i < 4; ++i) b[i] = char(v >> (8 * i)); return b; };
         const auto le16 = [](quint16 v) { QByteArray b(2, 0); b[0] = char(v & 0xff); b[1] = char(v >> 8); return b; };
         return "RIFF" + le32(36 + pcm.size()) + "WAVEfmt " + le32(16) + le16(1) + le16(1)
@@ -171,7 +170,6 @@ private slots:
         return e;
     }
 
-    // No decodebin: the suffix picks one fixed chain, and nothing else is plugged.
     void aFixedChainPerSuffix() {
         StartupSound s;
         QVERIFY(s.play(wavOf(1), fake(), 0.5, QStringLiteral("chime.wav")));
@@ -192,7 +190,6 @@ private slots:
         QVERIFY2(names.contains("wavparse") && !names.contains("decodebin"), qPrintable(names.join(",")));
         QSignalSpy done(&s, &StartupSound::finished);
         QVERIFY(done.wait(10000));
-        // a WAV under an MP3 name, or any other name, plays nothing
         StartupSound t;
         QSignalSpy failed(&t, &StartupSound::finished);
         QVERIFY(t.play(wavOf(1), fake(), 0.5, QStringLiteral("chime.mp3")));
@@ -200,7 +197,91 @@ private slots:
         QVERIFY(!t.play(wavOf(1), fake(), 0.5, QStringLiteral("chime.mkv")));
     }
 
-    // At most kMaxMs; a long file stops there.
+    void anOpusSoundDecodesLikeMusic_data() {
+        QTest::addColumn<bool>("bundled");
+        QTest::newRow("melo's gst-libav") << true;
+        QTest::newRow("a system gst-libav") << false;
+    }
+    void anOpusSoundDecodesLikeMusic() {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("hot.opus"));
+        GError* err = nullptr;
+        GstElement* w = gst_parse_launch(QStringLiteral(
+            "audiotestsrc num-buffers=25 wave=square volume=1.0 ! audio/x-raw,rate=48000,channels=2 ! audioconvert "
+            "! opusenc ! oggmux ! filesink location=\"%1\"").arg(path).toUtf8().constData(), &err);
+        if (!w || err) { if (err) g_error_free(err); QSKIP("no opusenc to make the fixture"); }
+        gst_element_set_state(w, GST_STATE_PLAYING);
+        GstBus* wb = gst_element_get_bus(w);
+        if (GstMessage* m = gst_bus_timed_pop_filtered(wb, 10 * GST_SECOND, GstMessageType(GST_MESSAGE_EOS | GST_MESSAGE_ERROR)))
+            gst_message_unref(m);
+        gst_object_unref(wb);
+        gst_element_set_state(w, GST_STATE_NULL);
+        gst_object_unref(w);
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QByteArray opus = f.readAll();
+        QVERIFY(!opus.isEmpty());
+
+        QFETCH(bool, bundled);
+        StartupSound::setFloatOpus(bundled);
+        const QByteArray want(bundled ? meloOpusDecoderName(gst_registry_get()) : "opusdec");
+        StartupSound s;
+        GstElement* sink = fake();
+        std::atomic<float> peak{0};
+        GstPad* pad = gst_element_get_static_pad(sink, "sink");
+        gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_BUFFER, [](GstPad* p, GstPadProbeInfo* info, gpointer u) {
+            GstCaps* caps = gst_pad_get_current_caps(p);
+            GstAudioInfo ai;
+            const bool f32 = caps && gst_audio_info_from_caps(&ai, caps) && GST_AUDIO_INFO_FORMAT(&ai) == GST_AUDIO_FORMAT_F32LE;
+            if (caps) gst_caps_unref(caps);
+            GstMapInfo map;
+            if (!f32 || !gst_buffer_map(GST_PAD_PROBE_INFO_BUFFER(info), &map, GST_MAP_READ)) return GST_PAD_PROBE_OK;
+            auto* top = static_cast<std::atomic<float>*>(u);
+            for (gsize i = 0; i < map.size / 4; ++i)
+                top->store(std::max(top->load(), std::abs(reinterpret_cast<const float*>(map.data)[i])));
+            gst_buffer_unmap(GST_PAD_PROBE_INFO_BUFFER(info), &map);
+            return GST_PAD_PROBE_OK;
+        }, &peak, nullptr);
+        gst_object_unref(pad);
+        QSignalSpy done(&s, &StartupSound::finished);
+        struct Names { std::mutex m; QStringList list; } names;
+        const auto nameOf = [](GstElement* e) {
+            return QString::fromUtf8(gst_plugin_feature_get_name(GST_PLUGIN_FEATURE(gst_element_get_factory(e))));
+        };
+        QVERIFY(s.prepare(opus, sink, 1.0, QStringLiteral("hot.opus")));
+        GstElement* pipe = GST_ELEMENT(gst_object_get_parent(GST_OBJECT(s.sink())));
+        QVERIFY(pipe);
+        g_signal_connect(pipe, "element-added", G_CALLBACK(+[](GstBin*, GstElement* e, gpointer u) {
+            auto* n = static_cast<Names*>(u);
+            std::lock_guard<std::mutex> l(n->m);
+            n->list << QString::fromUtf8(gst_plugin_feature_get_name(GST_PLUGIN_FEATURE(gst_element_get_factory(e))));
+        }), &names);
+        GstIterator* it = gst_bin_iterate_elements(GST_BIN(pipe));
+        GValue v = G_VALUE_INIT;
+        while (gst_iterator_next(it, &v) == GST_ITERATOR_OK) {
+            std::lock_guard<std::mutex> l(names.m);
+            names.list << nameOf(GST_ELEMENT(g_value_get_object(&v)));
+            g_value_reset(&v);
+        }
+        g_value_unset(&v);
+        gst_iterator_free(it);
+        s.go();
+        QVERIFY(done.wait(10000));
+        g_signal_handlers_disconnect_by_data(pipe, &names);
+        gst_object_unref(pipe);
+        std::lock_guard<std::mutex> l(names.m);
+        QVERIFY2(names.list.contains(QString::fromUtf8(want)), qPrintable(names.list.join(",")));
+        GstPluginFeature* avdec = gst_registry_lookup_feature(gst_registry_get(), "avdec_opus");
+        const bool raised = avdec && gst_plugin_feature_get_rank(avdec) >= kLibavOpusRank;
+        if (avdec) gst_object_unref(avdec);
+        qInfo("startup sound decoder %s, peak %.4f", want.constData(), double(peak.load()));
+        StartupSound::setFloatOpus(false);
+        if (!bundled) return;
+        if (!raised) QSKIP("no gst-libav 1.22 or later: opusdec plays it");
+        QCOMPARE(want, QByteArray("avdec_opus"));
+        QVERIFY2(peak.load() > 1.05f, qPrintable(QString::number(double(peak.load()))));
+    }
+
     void aLongSoundStopsAtTheCap() {
         QCOMPARE(StartupSound::kMaxMs, 10000);
         StartupSound s;
@@ -214,7 +295,6 @@ private slots:
         QVERIFY(!s.active());
     }
 
-    // Readied, it holds its first buffer at the sink until go(), from any thread.
     void preparedWaitsForGo() {
         StartupSound s;
         GstElement* sink = gst_element_factory_make("fakesink", nullptr);
@@ -235,7 +315,6 @@ private slots:
         std::thread([&s] { s.go(); }).join();
         QVERIFY(done.wait(5000));
         QVERIFY(played.load() > 0);
-        // asked before it is ready, it plays as soon as it is
         StartupSound t;
         QSignalSpy tDone(&t, &StartupSound::finished);
         t.go();
@@ -243,7 +322,6 @@ private slots:
         QVERIFY(tDone.wait(5000));
     }
 
-    // What plays, read from the config before the settings and the theme engine load.
     void theEarlyChoiceReadsTheConfig() {
         QTemporaryDir dir;
         const auto write = [&dir](const QString& name, const QJsonObject& o) {
@@ -252,7 +330,6 @@ private slots:
             f.write(QJsonDocument(o).toJson());
         };
         write("settings.v2.json", QJsonObject{{"version", 2}, {"ui", QJsonObject{{"volumeUi", 0.5}}}});
-        // a splash.json from before it named the sound: only the theme can tell
         write("splash.json", QJsonObject{{"show", "melo"}});
         QVERIFY(!StartupSound::early(dir.path()).known);
         write("splash.json", QJsonObject{{"show", "melo"}, {"sound", "/x/chime.ogg"}});
@@ -260,13 +337,11 @@ private slots:
         QVERIFY(e.known && e.wanted);
         QCOMPARE(e.sound, QString("/x/chime.ogg"));
         QCOMPARE(e.gain, 0.125);
-        // melo's chosen, or switched off
         write("settings.v2.json", QJsonObject{{"version", 2}, {"ui", QJsonObject{{"startupSoundSource", "melo"},
                                                                                  {StartupSound::kSettingKey, false}}}});
         e = StartupSound::early(dir.path());
         QVERIFY(e.known && !e.wanted && e.sound.isEmpty());
         QCOMPARE(e.gain, 1.0);
-        // a chosen device: only the device list can tell, outside a fake-sink run
         write("settings.v2.json", QJsonObject{{"version", 2}, {"ui", QJsonObject{{"audioDevice", "usb"}}}});
         QVERIFY(StartupSound::early(dir.path()).known);
         qunsetenv("MELO_FAKE_SINK");
@@ -274,14 +349,12 @@ private slots:
         qputenv("MELO_FAKE_SINK", "1");
     }
 
-    // A muted melo stays silent: no pipeline at volume 0.
     void mutedBuildsNothing() {
         StartupSound s;
         QVERIFY(!s.play(startupMp3(), fake(), 0.0));
         QVERIFY(!s.active());
     }
 
-    // MELO_STARTUP_SOUND=0 skips it for any launch, whatever the setting.
     void theEnvSwitchTurnsItOff() {
         qputenv("MELO_STARTUP_SOUND", "0");
         QVERIFY(!StartupSound::wanted(QVariant()));
@@ -291,13 +364,11 @@ private slots:
         QVERIFY(!s.active());
         qputenv("MELO_STARTUP_SOUND", "1");
         QVERIFY(StartupSound::wanted(true));
-        // unset, a test launch (MELO_FAKE_SINK here) stays silent
         qunsetenv("MELO_STARTUP_SOUND");
         QVERIFY(!StartupSound::wanted(true));
         qputenv("MELO_STARTUP_SOUND", "1");
     }
 
-    // A scratch test config keeps the user's own startup sound setting.
     void testConfigKeepsTheSetting() {
 #ifndef MELO_TEST_CONFIG_SH
         QSKIP("no test-config script in this tree");
@@ -329,7 +400,6 @@ private slots:
 #endif
     }
 
-    // The gain is melo's master gain; the sink is the chosen device's, or a fakesink under MELO_FAKE_SINK.
     void followsMelosVolumeAndOutput() {
         PcmQueue q;
         AudioEngine engine(q);
@@ -340,19 +410,17 @@ private slots:
         GstElementFactory* f = gst_element_get_factory(s.sink());
         QCOMPARE(QByteArray(gst_plugin_feature_get_name(GST_PLUGIN_FEATURE(f))), QByteArray("fakesink"));
 
-        // a chosen device never bypasses MELO_FAKE_SINK
         FakeSource src;
         src.list = {{QStringLiteral("fake:usb-dac"), QStringLiteral("USB DAC")}};
         AudioDevices devices(&src, [](GstElement* sink) {
             gst_object_unref(gst_object_ref_sink(sink ? sink : fake()));
             return true;
         });
-        QVERIFY(!devices.createPlayingSink());   // the system default
+        QVERIFY(!devices.createPlayingSink());
         devices.choose(QStringLiteral("fake:usb-dac"));
         GstElement* dev = devices.createPlayingSink();
         QVERIFY(dev);
         QCOMPARE(QByteArray(GST_OBJECT_NAME(dev)), QByteArray("fake:usb-dac"));
-        // dev is freed inside, so the fakesink can reuse its address: compare names
         GstElement* out = engine.makeOutputSink(dev);
         QVERIFY(out);
         QVERIFY(QByteArray(GST_OBJECT_NAME(out)) != QByteArray("fake:usb-dac"));
@@ -361,7 +429,6 @@ private slots:
         gst_object_unref(gst_object_ref_sink(out));
     }
 
-    // A second launch only raises the running melo: it exits before any audio.
     void aSecondLaunchDoesNotPlay() {
 #ifdef Q_OS_WIN
         QSKIP("a second launch shows a message box on Windows");
@@ -375,7 +442,6 @@ private slots:
         env.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("offscreen"));
         env.insert(QStringLiteral("MELO_FAKE_SINK"), QStringLiteral("1"));
         env.insert(QStringLiteral("MELO_NO_SPLASH"), QStringLiteral("1"));
-        // no session bus: the raise must not reach a melo the user is running
         env.insert(QStringLiteral("DBUS_SESSION_BUS_ADDRESS"), QStringLiteral("unix:path=") + dir.path() + "/nobus");
         p.setProcessEnvironment(env);
         p.setProcessChannelMode(QProcess::MergedChannels);

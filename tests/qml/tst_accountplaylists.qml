@@ -1,9 +1,8 @@
 import QtQuick
 import QtTest
 import "../../src/qml/components/accountplaylists.js" as AP
+import "../../src/qml/components/history.js" as H
 
-// Library's playlist cards: the account's appear only while signed in, as the
-// identity in use, after melo's own; an edit can tell them apart.
 TestCase {
     name: "AccountPlaylists"
 
@@ -17,9 +16,7 @@ TestCase {
     function test_signed_out_shows_none() {
         compare(AP.shown(false, reply, "browser:firefox"), [])
         compare(AP.merged(local, AP.shown(false, reply, "browser:firefox"), "").length, 1)
-        // No account
         compare(AP.shown(true, reply, ""), [])
-        // nothing read yet
         compare(AP.shown(true, null, "browser:firefox"), [])
     }
 
@@ -72,13 +69,10 @@ TestCase {
         compare(AP.cardActions(card("PLsaved"), true), ["play", "shuffle"].concat(copies, ["unsave", "copy"]))
         for (const id of ["FEhistory", "LL", "LM", "WL"])
             compare(AP.cardActions(card(id), true), ["play", "shuffle"].concat(copies, ["copy"]))
-        // an empty one has nothing to copy
         compare(AP.cardActions(AP.accountCard({ playlistId: "PLe", title: "E", count: 0 }), true), ["play", "shuffle", "rename", "delete", "copy"])
         const local = AP.localCard({ playlistId: "local-1", title: "Mine", trackCount: 2 })
         compare(AP.cardActions(local, true), ["play", "shuffle", "download", "rename", "deleteLocal", "copyToYouTube", "fromPlaylist"])
-        // a profile needs tracks to take
         compare(AP.cardActions(AP.localCard({ playlistId: "local-2", title: "E", trackCount: 0 }), true).indexOf("fromPlaylist"), -1)
-        // Copy to YouTube only signed in, and with tracks
         compare(AP.cardActions(local, false).indexOf("copyToYouTube"), -1)
         compare(AP.cardActions(AP.localCard({ playlistId: "local-2", title: "E", trackCount: 0 }), true).indexOf("copyToYouTube"), -1)
     }
@@ -89,14 +83,10 @@ TestCase {
         compare(rows.map((r) => (r.header ? "#" : "") + r.id + ":" + r.account),
                 ["local-1:false", "#:true", "WL:true", "PLown:true"])
         compare(rows[1].title, "YouTube")
-        // never History, Liked or a saved one
         for (const id of ["FEhistory", "LL", "LM", "PLsaved"]) compare(rows.some((r) => r.id === id), false)
-        // signed out: melo's only, no header
         compare(AP.targets(local, acct, false, "").map((r) => r.id), ["local-1"])
-        // the filter reaches both; a section with nothing left has no header
         compare(AP.targets(local, acct, true, "road").map((r) => r.id), ["", "PLown"])
         compare(AP.targets(local, acct, true, "mine").map((r) => r.id), ["local-1"])
-        // melo's playlist under an account id is a row of its own
         compare(AP.targets([{ playlistId: "PLown", title: "Road Trip", trackCount: 25 }], acct, true, "").map((r) => r.id + ":" + r.account),
                 ["PLown:false", ":true", "WL:true", "PLown:true"])
     }
@@ -116,6 +106,9 @@ TestCase {
         compare(AP.videoIdOf({ id: "abcdefghijk" }), "abcdefghijk")
         compare(AP.videoIdOf({ id: "local-9", youtubeId: "abcdefghijk" }), "abcdefghijk")
         compare(AP.videoIdOf({ id: "local-9" }), "")
+        compare(AP.videoIdOf({ id: "sc:1", source: "soundcloud", songVideoId: "abcdefghijk" }), "abcdefghijk")
+        compare(AP.videoIdOf({ id: "sc:1", source: "soundcloud" }), "")
+        compare(AP.videoIdOf({ id: "local-9", songVideoId: "abcdefghijk" }), "abcdefghijk")
     }
 
     function test_the_list_an_edit_leaves() {
@@ -139,6 +132,23 @@ TestCase {
         compare(AP.merged([], reply.playlists, "").length, 3)
     }
 
+    function test_the_filter_hides_history_unless_it_matches() {
+        const hist = { playlistId: "melo:history", title: "History", kind: "history" }
+        compare(AP.merged([], [], "meme shiii", hist).length, 0)
+        compare(AP.merged([], [], "", hist).map((r) => r.playlistId), ["melo:history"])
+        compare(AP.merged([], [], "hist", hist).map((r) => r.playlistId), ["melo:history"])
+        compare(AP.merged([], reply.playlists, "roadtrip").map((r) => r.playlistId), ["PLown"])
+    }
+
+    function test_a_playlist_filter_ignores_width_and_kana() {
+        const kana = [{ playlistId: "PLjp", title: "プレイリスト", count: 2 }, { playlistId: "PLfr", title: "Café", count: 1 }]
+        compare(AP.merged([], kana, "ﾌﾟﾚｲ").map((r) => r.playlistId), ["PLjp"])
+        compare(AP.merged([], kana, "ぷれい").map((r) => r.playlistId), ["PLjp"])
+        compare(AP.merged([], kana, "cafe").map((r) => r.playlistId), ["PLfr"])
+        compare(AP.targets([{ playlistId: "local-1", title: "プレイリスト", trackCount: 1 }], kana, true, "ﾌﾟﾚｲ")
+                  .map((r) => r.id), ["local-1", "", "PLjp"])
+    }
+
     function test_history_is_an_account_card_no_edit_goes_to() {
         const rows = AP.merged(local, [{ playlistId: "WL", title: "Watch later", count: 3 },
                                        { playlistId: "FEhistory", title: "History", thumbnail: "h.jpg", count: -1, subtitle: "", editable: false },
@@ -148,6 +158,20 @@ TestCase {
         compare(rows[2].meta, "")
         compare(rows[2].link, "https://www.youtube.com/feed/history")
         compare(rows[1].link, "https://www.youtube.com/playlist?list=WL")
+    }
+
+    function test_history_card_leads_melos_cards() {
+        const rows = AP.merged(local, [{ playlistId: "FEhistory", title: "History", thumbnail: "h.jpg", count: -1, subtitle: "", editable: false }],
+                               "", H.card({ thumbnail: "p.jpg" }))
+        compare(rows.map((r) => r.playlistId), ["melo:history", "local-1", "FEhistory"])
+        compare(rows[0].title, "History")
+        compare(rows[0].kind, "history")
+        compare(rows[0].thumbnail, "p.jpg")
+        compare(rows[0].account, false)
+        compare(rows[2].title, "YouTube history")
+        compare(H.card(null).thumbnail, "")
+        compare(AP.merged(local, [], "")[0].playlistId, "local-1")
+        compare(AP.cardActions(rows[0], true), [])
     }
 
     ListModel { id: lm }
@@ -162,7 +186,6 @@ TestCase {
         const onReset = () => reset++
         lm.rowsRemoved.connect(onRemoved)
         lm.modelReset.connect(onReset)
-        // signed out: the account's cards go, melo's stay
         AP.sync(lm, AP.merged(local, [], ""))
         compare(lm.count, 1)
         compare(lm.get(0).playlistId, "local-1")

@@ -37,11 +37,10 @@ struct Frame {
     quint32 w = 0, h = 0, x = 0, y = 0;
     int delay = 100;
     quint8 dispose = 0, blend = 0;
-    QByteArray data;   // the zlib stream, IDAT or fdAT bodies joined
+    QByteArray data;
 };
 }
 
-// a chunk list, or empty if the bytes are not a well-formed PNG
 static QList<Chunk> chunksOf(const QByteArray& d) {
     QList<Chunk> out;
     if (d.size() < 8 || memcmp(d.constData(), kSig, 8) != 0) return {};
@@ -60,7 +59,6 @@ static QList<Chunk> chunksOf(const QByteArray& d) {
 }
 
 bool isApng(const QByteArray& d) {
-    // acTL comes before the first IDAT
     if (d.size() < 8 || memcmp(d.constData(), kSig, 8) != 0) return false;
     qsizetype at = 8;
     while (at + 8 <= d.size()) {
@@ -80,7 +78,7 @@ Animation decode(const QByteArray& data, const Caps& caps) {
     const quint32 cw = be32(ihdr.constData()), ch = be32(ihdr.constData() + 4);
     if (cw == 0 || ch == 0 || cw > quint32(caps.maxSide) || ch > quint32(caps.maxSide)) return {};
     int frameCount = -1, plays = 0;
-    QList<QByteArray> colour;   // what a frame's PNG carries besides IHDR and data
+    QList<QByteArray> colour;
     QList<Frame> frames;
     bool sawIdat = false, idatIsFrame = false;
     for (int i = 1; i < cs.size(); ++i) {
@@ -108,7 +106,6 @@ Animation decode(const QByteArray& data, const Caps& caps) {
             if (c.body.size() < 4 || frames.isEmpty()) return {};
             frames.last().data += c.body.mid(4);
         } else if (c.type != "IEND" && !sawIdat) {
-            // PLTE, tRNS, gAMA, cHRM, sRGB, iCCP, sBIT…: the colour every frame shares
             QByteArray raw;
             chunk(raw, c.type.constData(), c.body);
             colour.append(raw);
@@ -137,7 +134,6 @@ Animation decode(const QByteArray& data, const Caps& caps) {
         if (!part.loadFromData(png, "PNG") || part.width() != int(f.w) || part.height() != int(f.h)) return {};
         part = part.convertToFormat(QImage::Format_ARGB32_Premultiplied);
         const QRect r(int(f.x), int(f.y), int(f.w), int(f.h));
-        // dispose "previous" on the first frame is "background"
         const quint8 dispose = (i == 0 && f.dispose == 2) ? 1 : f.dispose;
         const QImage before = dispose == 2 ? canvas.copy(r) : QImage();
         {

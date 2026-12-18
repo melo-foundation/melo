@@ -3,8 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// A dropdown row with `sub` opens its rows beside it; a pick there closes
-// both and runs, Left closes the submenu alone, and a plain row's hover closes it.
 Item {
     id: root
     width: 400; height: 300

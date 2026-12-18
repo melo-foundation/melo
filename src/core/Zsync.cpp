@@ -65,7 +65,6 @@ std::optional<Control> parse(const QByteArray& bytes, QString* error) {
                     || c.seqMatches < 1 || c.seqMatches > 2)
                 return fail(QStringLiteral("bad Hash-Lengths"));
         }
-        // Z-* (gzip recompression) and other tags: the file itself is all melo fetches
     }
     if (!sawVersion) return fail(QStringLiteral("not a zsync file"));
     if (c.length <= 0 || c.blocksize <= 0) return fail(QStringLiteral("no Length or Blocksize"));
@@ -86,7 +85,6 @@ std::optional<Control> parse(const QByteArray& bytes, QString* error) {
     }
     const uchar* p = reinterpret_cast<const uchar*>(bytes.constData()) + pos;
     for (qint64 id = 0; id < n; ++id, p += per) {
-        // the trailing rsumBytes of a then b, both big-endian
         uchar r[4] = { 0, 0, 0, 0 };
         std::memcpy(r + 4 - c.rsumBytes, p, size_t(c.rsumBytes));
         BlockSum& s = c.blocks[size_t(id)];
@@ -99,15 +97,11 @@ std::optional<Control> parse(const QByteArray& bytes, QString* error) {
 
 namespace {
 
-// The rsum of a window keyed as librcksum's hash is: b, then the next block's b
-// when two in a row must match, else a.
 inline quint32 keyOf(const Control& c, Rsum r0, Rsum r1) {
     return quint32(r0.b) << 16 | (c.seqMatches > 1 ? r1.b : quint16(r0.a & c.aMask));
 }
-inline quint32 bucketOf(quint32 key) { return (key * 0x9E3779B1u) >> 12; }   // 2^20 bits
+inline quint32 bucketOf(quint32 key) { return (key * 0x9E3779B1u) >> 12; }
 
-// The source as one padded view: a mapped file plus a copy of its tail followed
-// by zeros, so every window of up to `context` bytes is contiguous.
 struct Source {
     const uchar* map = nullptr;
     qint64 size = 0, split = 0;
@@ -117,7 +111,7 @@ struct Source {
     }
 };
 
-}   // namespace
+}
 
 bool scan(const Control& c, const QString& sourcePath, QFileDevice& out,
           std::vector<char>& have, const std::atomic<bool>* cancel, QString* error) {
@@ -143,13 +137,11 @@ bool scan(const Control& c, const QString& sourcePath, QFileDevice& out,
     src.tail = QByteArray(reinterpret_cast<const char*>(src.map) + src.split, src.size - src.split);
     src.tail.append(QByteArray(context, '\0'));
 
-    // the table, sorted by key, behind a bit filter for the common miss
     std::vector<std::pair<quint32, qint64>> table;
     table.reserve(size_t(n));
     std::vector<quint64> filter((1u << 20) / 64, 0);
     for (qint64 id = 0; id < n; ++id) {
         const BlockSum& s = c.blocks[size_t(id)];
-        // the block after the last is the zero padding past the end
         const quint16 nextB = id + 1 < n ? c.blocks[size_t(id + 1)].b : 0;
         const quint32 key = quint32(s.b) << 16 | (c.seqMatches > 1 ? nextB : s.a);
         table.emplace_back(key, id);
@@ -170,7 +162,7 @@ bool scan(const Control& c, const QString& sourcePath, QFileDevice& out,
 
     const int shift = c.blockShift;
     qint64 x = 0;
-    qint64 nextMatch = -1;   // after a run of matches, the block expected next
+    qint64 nextMatch = -1;
     Rsum r0, r1;
     auto recompute = [&] {
         r0 = rsumBlock(src.at(x, bs), bs);
@@ -233,7 +225,6 @@ bool scan(const Control& c, const QString& sourcePath, QFileDevice& out,
             }
             continue;
         }
-        // roll the window one byte
         const uchar oc = *src.at(x, 1);
         const uchar nc = *src.at(x + bs, 1);
         rsumRoll(r0, oc, nc, shift);
@@ -257,4 +248,4 @@ std::vector<std::pair<qint64, qint64>> missingRanges(const std::vector<char>& ha
     return out;
 }
 
-}   // namespace zsync
+}

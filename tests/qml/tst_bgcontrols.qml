@@ -2,8 +2,6 @@ import QtQuick
 import QtTest
 import "../../src/qml/components/bgcontrols.js" as Bg
 
-// The background's four controls: which rows a type shows, which option each
-// one writes, and what a theme from before them still draws.
 Item {
     TestCase {
         name: "BgControls"
@@ -25,7 +23,6 @@ Item {
                     .filter(c => Bg.shows({ type: t }, c)).join(",")
                 compare(got, want[t], t)
             }
-            // every type the picker offers has a label
             for (const t of Bg.TYPES) verify(Bg.labelOf(t.value).length > 0)
         }
 
@@ -39,13 +36,11 @@ Item {
             compare(Bg.patch({ type: "particles", options: {} }, "amount", 50).options, { count: 50 })
             compare(Bg.patch({ type: "image" }, "amount", 30), { blur: 30 })
             compare(Bg.patch({ type: "orbs" }, "opacity", 0.4), { opacity: 0.4 })
-            // read back, with each type's old default when unset
             compare(Bg.get({ type: "starfield", options: {} }, "motion"), 0.1)
             compare(Bg.get({ type: "orbs", options: { speed: 0.5 } }, "motion"), 0.5)
             compare(Bg.get({ type: "bokeh" }, "amount"), 15)
             compare(Bg.get({ type: "image", blur: 12 }, "amount"), 12)
             compare(Bg.get({ type: "orbs" }, "opacity"), 1)
-            // Still
             verify(!Bg.moves({ type: "orbs", options: { speed: 0 } }))
             verify(Bg.moves({ type: "orbs" }))
             verify(!Bg.moves({ type: "image" }))
@@ -53,16 +48,13 @@ Item {
 
         function test_colours() {
             const theirs = ["#112233", "#445566"]
-            // Theme follows the theme's colours
             const th = Bg.resolve({ type: "orbs", colours: "theme", options: { count: 8 } }, theirs, null)
             compare(th.options.colors, "#112233,#445566")
             compare(th.options.count, 8)
             compare(Bg.colourMode({ colours: "theme" }), "theme")
-            // Custom keeps its own
             const own = Bg.resolve({ type: "starfield", colours: ["#ff0000"] }, theirs, null)
             compare(own.options.palette, ["#ff0000"])
             compare(Bg.colourMode({ colours: ["#ff0000"] }), "custom")
-            // a background from before Colours draws as it did and reads as Custom
             const old = { type: "orbs", options: { colors: "#010101,#020202" } }
             compare(Bg.resolve(old, theirs, null), old)
             compare(Bg.colourMode(old), "custom")
@@ -71,7 +63,6 @@ Item {
             compare(Bg.colours({ type: "particles", options: { color: "#abcdef" } }, theirs), ["#abcdef"])
             compare(Bg.colours({ type: "gradient", gradient: "linear-gradient(135deg, #1a2535 0%, #0a1018 100%)" }, theirs),
                     ["#1a2535", "#0a1018"])
-            // a gradient with Colours is built from them, in its direction
             const g = Bg.resolve({ type: "gradient", colours: "theme", direction: "horizontal" }, theirs, null)
             compare(g.gradient, "linear-gradient(90deg, #112233, #445566)")
             verify(!Bg.horizontal({ gradient: "linear-gradient(180deg, #000, #111)" }))
@@ -84,7 +75,7 @@ Item {
             compare(live.opacity, 0.2)
             compare(live.options.count, 8)
             compare(live.options.speed, 0)
-            compare(cfg.opacity, 0.5)   // the stored one is left alone
+            compare(cfg.opacity, 0.5)
         }
 
         function test_extrasByType() {
@@ -102,7 +93,6 @@ Item {
         }
 
         function test_depth() {
-            // absent or unknown is On the panels, which every theme from before Depth draws
             compare(Bg.depthOf({ type: "orbs" }), "onPanels")
             compare(Bg.depthOf({ type: "orbs", depth: "under" }), "onPanels")
             compare(Bg.depthOf(null), "onPanels")
@@ -111,10 +101,8 @@ Item {
             for (const d of Bg.DEPTHS) compare(Bg.depthOf({ depth: d.value }), d.value)
             compare(Bg.mainPlane("onPanels"), "underAll")
             compare(Bg.mainPlane("overPage"), "overPage")
-            // the mini window has four
             compare(Bg.DEPTHS.map(d => Bg.miniPlane(d.value)),
                     ["underBar", "underBar", "underBar", "underBar", "overBar", "overFrame", "top"])
-            // a row of the editor's, shown with any background
             const e = Bg.EXTRAS.find(x => x.k === "depth")
             verify(Bg.extraShown(e, { type: "orbs" }))
             verify(!Bg.extraShown(e, { type: "none" }))

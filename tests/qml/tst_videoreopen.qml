@@ -3,10 +3,6 @@ import QtQuick
 import QtTest
 import "../../src/qml/components"
 
-// A video window reopened on a warm deck shows its picture at once: the surface
-// follows the deck while the window is closed, and the picture fades in over the
-// poster only in an open window.
-// Run: QT_QPA_PLATFORM=offscreen QML_IMPORT_PATH=tests/qml/stubs qmltestrunner -input tests/qml/tst_videoreopen.qml
 Item {
     width: 200; height: 100
     WindowVideo { id: wv; anchors.fill: parent }
@@ -27,11 +23,11 @@ Item {
             wv.warm = true
             wv.surface.hasFrame = false
             wait(0)
-            wv.surface.hasFrame = true     // the deck's picture, while closed
+            wv.surface.hasFrame = true
             compare(wv.surface.fade, 1)
             wv.open = true
-            compare(wv.surface.fade, 1)    // no poster to fade out
-            wv.surface.hasFrame = false    // no picture yet in an open window: it fades in
+            compare(wv.surface.fade, 1)
+            wv.surface.hasFrame = false
             tryCompare(wv.surface, "fade", 0)
             wv.surface.hasFrame = true
             verify(wv.surface.fade < 1)

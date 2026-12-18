@@ -1,7 +1,3 @@
-// Where a picked thing is painted, in an overlay's coordinates: the rect form
-// of mapToItem (it maps through scale and transform), a text's painted run
-// rather than its box, and every clipping ancestor cut off. Pure, so a test
-// can hand it any item and overlay.
 .pragma library
 
 function isText(item) {
@@ -9,20 +5,17 @@ function isText(item) {
         && item.horizontalAlignment !== undefined && item.text !== undefined
         && item.leftPadding !== undefined
 }
-// a ScrollText: an Item whose label is its first Text child
 function scrollLabel(item) {
     if (item.overflow === undefined || item.contentW === undefined) return null
     const kids = item.children || []
     for (let i = 0; i < kids.length; ++i) if (isText(kids[i])) return kids[i]
     return null
 }
-// the painted run of a Text in its own coordinates
 function textRun(t) {
     const lp = t.leftPadding || 0, rp = t.rightPadding || 0, tp = t.topPadding || 0, bp = t.bottomPadding || 0
     const availW = Math.max(0, t.width - lp - rp), availH = Math.max(0, t.height - tp - bp)
     const cw = Math.min(t.contentWidth, availW), ch = Math.min(t.contentHeight, availH)
     const ha = t.effectiveHorizontalAlignment !== undefined ? t.effectiveHorizontalAlignment : t.horizontalAlignment
-    // Text.AlignRight 2, AlignHCenter 4; AlignBottom 64, AlignVCenter 128
     const fx = ha === 2 ? 1 : ha === 4 ? 0.5 : 0
     const va = t.verticalAlignment
     const fy = va === 64 ? 1 : va === 128 ? 0.5 : 0

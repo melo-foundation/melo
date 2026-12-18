@@ -2,21 +2,17 @@ import QtQuick
 import ".."
 import "../.."
 
-// Look › Media filter: the shared stack, edited in the colour picker as a stack of filters
-// and shown live as it moves; then each target off, on the shared stack, or on its own (mediaFilter { layers, on }, mediaFilterArt … { layers }).
 Column {
     id: mr
     width: parent ? parent.width : 300
     property var menu: null
     property var hostWindow: null
-    property var picker: null          // ColorPicker
-    // the theme's settings now, and where a key goes; tests swap both
+    property var picker: null
     property var settings: Theme.ts
     property var write: (key, value) => AppearanceDraft.setKey(key, value)
 
     readonly property var targets: [ { t: "art", l: "Cover art" }, { t: "channels", l: "Channel pictures" },
                                      { t: "video", l: "Video" }, { t: "visualizer", l: "Visualizer" } ]
-    // the shared entry as written; an older artTone as the layer it reads as
     readonly property var shared: {
         const mf = mr.settings.mediaFilter
         if (mf !== undefined && mf !== null) return mf
@@ -32,7 +28,6 @@ Column {
     function putShared(patch) {
         const out = Object.assign({ layers: mr.sharedLayers, on: mr.on }, patch, { onv: 2 })
         mr.write("mediaFilter", out)
-        // the older keys it replaces go with the first edit
         for (const k of ["artTone", "artDark", "artLight"]) if (mr.settings[k] !== undefined) mr.write(k, null)
     }
     function modeOf(t) {
@@ -52,7 +47,6 @@ Column {
         if (m === "shared") on.push(t)
         mr.putShared({ on: on })
     }
-    // what the picker hands back as the stack's layers: filters only
     function layersFrom(entry) {
         return mr.listOf(entry).filter(l => Theme.isFilter(Theme.sourceOf(l)))
     }
@@ -67,7 +61,6 @@ Column {
         property string label: "Filter"
         property var layers: []
         property var put: (list) => {}
-        // the picker's value as it moves, shown on every target before OK
         property var live: (list) => {}
         ARow {
             objectName: "mediaStack:" + sr.tag
@@ -77,7 +70,6 @@ Column {
             Row {
                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                 spacing: Theme.gap(4)
-                // the layer editor surfaces use, offering filters only
                 PushButton {
                     id: stackEdit
                     objectName: "mediaStackEdit:" + sr.tag
@@ -126,7 +118,7 @@ Column {
                     id: modeBtn
                     objectName: "mediaTargetMode:" + tgt.modelData.t
                     anchors.fill: parent
-                    label: tgt.modes.find(m => m.v === tgt.mode).l + " ▾"; fontSize: 11
+                    label: tgt.modes.find(m => m.v === tgt.mode).l; caret: true; fontSize: 11
                     onClicked: mr.openAt(modeBtn, tgt.modes.map(m => ({ label: m.l, check: m.v === tgt.mode,
                                                                         act: () => mr.setMode(tgt.modelData.t, m.v) })))
                 }

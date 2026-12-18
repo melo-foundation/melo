@@ -1,0 +1,33 @@
+{
+  "format": 1,
+  "errors": [{ "when": { "path": "error" }, "message": "error" }],
+  "search": {
+    "request": {
+      "url": "https://archive.org/advancedsearch.php",
+      "query": { "q": "({query}) AND collection:georgeblood AND mediatype:audio",
+                 "fl[]": ["identifier", "title", "creator"],
+                 "rows": "{limit}", "page": "{page}", "output": "json" }
+    },
+    "rows": {
+      "each": "response.docs[]",
+      "id": "identifier",
+      "title": "title",
+      "artists": "creator",
+      "thumbnail": "https://archive.org/services/img/{row.identifier}",
+      "pageUrl": "https://archive.org/details/{row.identifier}"
+    },
+    "pages": { "type": "page", "limit": 50, "first": 1, "total": "response.numFound" }
+  },
+  "stream": {
+    "request": { "url": "https://archive.org/metadata/{id}" },
+    "errors": [{ "when": { "path": "files", "missing": true }, "missing": true }],
+    "pick": "files[format=Flac][0] | files[format=24bit Flac][0] | files[format=VBR MP3][0]",
+    "smallest": "files[format=VBR MP3][0] | files[format=Flac][0] | files[format=24bit Flac][0]",
+    "url": "https://archive.org/download/{id}/{pick.name}",
+    "pageUrl": "https://archive.org/details/{id}",
+    "duration": { "path": "pick.length", "unit": "s" },
+    "quality": { "codec": { "path": "pick.format", "map": { "Flac": "flac", "24bit Flac": "flac", "VBR MP3": "mp3" } },
+                 "bitrate": { "path": "pick.bitrate", "number": true } }
+  },
+  "match": { "query": "{song.title}" }
+}

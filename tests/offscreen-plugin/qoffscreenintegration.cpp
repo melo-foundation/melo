@@ -86,36 +86,6 @@ QOffscreenIntegration::~QOffscreenIntegration()
         QWindowSystemInterface::handleScreenRemoved(m_screens.takeLast());
 }
 
-/*
-    The offscren platform plugin is configurable with a JSON configuration.
-    The confiuration can be provided either from a file on disk on startup,
-    or at by calling setConfiguration().
-
-    To provide a configuration on startuip, write the config to disk and pass
-    the file path as a platform argument:
-
-        ./myapp -platform offscreen:configfile=/path/to/config.json
-
-    The supported top-level config keys are:
-    {
-        "synchronousWindowSystemEvents": <bool>
-        "windowFrameMargins": <bool>,
-        "screens": [<screens>],
-    }
-
-    "screens" is an array of:
-    {
-        "name": string,
-        "x": int,
-        "y": int,
-        "width": int,
-        "height": int,
-        "logicalDpi": int,
-        "logicalBaseDpi": int,
-        "dpr": double,
-    }
-*/
-
 QJsonObject QOffscreenIntegration::defaultConfiguration() const
 {
     const auto defaultScreen = QJsonObject {
@@ -141,7 +111,6 @@ std::optional<QJsonObject> QOffscreenIntegration::resolveConfigFileConfiguration
     bool hasConfigFile = false;
     QString configFilePath;
     for (const QString &param : paramList) {
-        // Look for "configfile=/path/to/file/"
         QString configPrefix("configfile="_L1);
         if (param.startsWith(configPrefix)) {
             hasConfigFile = true;
@@ -151,7 +120,6 @@ std::optional<QJsonObject> QOffscreenIntegration::resolveConfigFileConfiguration
     if (!hasConfigFile)
         return std::nullopt;
 
-    // Read config file
     if (configFilePath.isEmpty())
         qFatal("Missing file path for -configfile platform option");
     QFile configFile(configFilePath);
@@ -172,7 +140,6 @@ std::optional<QJsonObject> QOffscreenIntegration::resolveConfigFileConfiguration
 
 void QOffscreenIntegration::setConfiguration(const QJsonObject &configuration)
 {
-    // Apply the new configuration, diffing against the current m_configuration
 
     const bool synchronousWindowSystemEvents = configuration["synchronousWindowSystemEvents"].toBool(
         m_configuration["synchronousWindowSystemEvents"].toBool(false));
@@ -181,7 +148,6 @@ void QOffscreenIntegration::setConfiguration(const QJsonObject &configuration)
     m_windowFrameMarginsEnabled = configuration["windowFrameMargins"].toBool(
                 m_configuration["windowFrameMargins"].toBool(true));
 
-    // Diff screens array, using the screen name as the screen identity.
     QJsonArray currentScreens = m_configuration["screens"].toArray();
     QJsonArray newScreens = configuration["screens"].toArray();
 
@@ -236,14 +202,12 @@ void QOffscreenIntegration::setConfiguration(const QJsonObject &configuration)
                      a["width"].toInt(geometry.width()), a["height"].toInt(geometry.height()));
     };
 
-    // Remove removed screens
     for (const QString &remove : std::as_const(removed)) {
         QOffscreenScreen *screen = platformScreenByName(remove, m_screens);
         m_screens.removeAll(screen);
         QWindowSystemInterface::handleScreenRemoved(screen);
     }
 
-    // Add new screens
     for (const QString &add : std::as_const(added)) {
         QJsonValue configValue = screenConfigByName(add, newScreens);
         QJsonObject config  = configValue.toObject();
@@ -262,17 +226,14 @@ void QOffscreenIntegration::setConfiguration(const QJsonObject &configuration)
         QWindowSystemInterface::handleScreenAdded(offscreenScreen);
     }
 
-    // Update present screens
     for (const QString &pres : std::as_const(present)) {
         QOffscreenScreen *screen = platformScreenByName(pres, m_screens);
         Q_ASSERT(screen);
         QJsonObject currentConfig = screenConfigByName(pres, currentScreens).toObject();
         QJsonObject newConfig = screenConfigByName(pres, newScreens).toObject();
 
-        // Name can't change, because it'd be a different screen
         Q_ASSERT(currentConfig["name"] == newConfig["name"]);
 
-        // Geometry
         QRect currentGeomtry = geometryFromConfig(currentConfig);
         QRect newGeomtry = geometryFromConfig(newConfig);
         if (currentGeomtry != newGeomtry) {
@@ -280,7 +241,6 @@ void QOffscreenIntegration::setConfiguration(const QJsonObject &configuration)
             QWindowSystemInterface::handleScreenGeometryChange(screen->screen(), newGeomtry, newGeomtry);
         }
 
-        // logical DPI
         int currentLogicalDpi = currentConfig["logicalDpi"].toInt(96);
         int newLogicalDpi = newConfig["logicalDpi"].toInt(96);
         if (currentLogicalDpi != newLogicalDpi) {
@@ -288,8 +248,6 @@ void QOffscreenIntegration::setConfiguration(const QJsonObject &configuration)
             QWindowSystemInterface::handleScreenLogicalDotsPerInchChange(screen->screen(), newLogicalDpi, newLogicalDpi);
         }
 
-        // The base DPI is more of a platform constant, and should not change, and
-        // there is no handleChange function for it. Print a warning.
         int currentLogicalBaseDpi = currentConfig["logicalBaseDpi"].toInt(96);
         int newLogicalBaseDpi = newConfig["logicalBaseDpi"].toInt(96);
         if (currentLogicalBaseDpi != newLogicalBaseDpi) {
@@ -297,9 +255,6 @@ void QOffscreenIntegration::setConfiguration(const QJsonObject &configuration)
             qWarning("You ain't supposed to change logicalBaseDpi - its a platform constant. Qt may not react to the change");
         }
 
-        // DPR. There is also no handleChange function in Qt at this point, instead
-        // the new DPR value will be used during the next repaint. We could repaint
-        // all windows here, but don't. Print a warning.
         double currentDpr = currentConfig["dpr"].toDouble(1);
         double newDpr = newConfig["dpr"].toDouble(1);
         if (currentDpr != newDpr) {
@@ -308,7 +263,6 @@ void QOffscreenIntegration::setConfiguration(const QJsonObject &configuration)
         }
     }
 
-    // Now the new configuration is the current configuration
     m_configuration = configuration;
 }
 
@@ -375,8 +329,6 @@ QStringList QOffscreenIntegration::themeNames() const
     return QStringList(themeName());
 }
 
-// Restrict the styles to "fusion" to prevent native styles requiring native
-// window handles (eg Windows Vista style) from being used.
 class OffscreenTheme : public QPlatformTheme
 {
 public:

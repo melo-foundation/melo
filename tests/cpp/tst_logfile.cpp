@@ -9,9 +9,6 @@
 #include "LogFile.h"
 #include "LogTail.h"
 
-// <config>/logs/melo.log: rotation at the cap, secrets kept out, fd 2 teed into
-// it, Qt's messages chained to the handler before, and the tail a report takes.
-
 static QStringList g_prevSaw;
 static void prevHandler(QtMsgType, const QMessageLogContext&, const QString& msg) { g_prevSaw << msg; }
 
@@ -47,6 +44,12 @@ private slots:
         QTest::newRow("cookie pair") << QByteArray("set __Secure-3PSID=s3cr3tvalue1 for .youtube.com") << QByteArray("s3cr3tvalue1");
         QTest::newRow("query key") << QByteArray("GET https://ws.audioscrobbler.com/2.0/?method=track.getInfo&api_key=0123456789abcdef0123456789abcdef") << QByteArray("0123456789abcdef");
         QTest::newRow("json token") << QByteArray("{\"visitorData\":\"CgtXYZabc123\",\"ok\":true}") << QByteArray("CgtXYZabc123");
+        QTest::newRow("json password") << QByteArray("[plugin] {\"server\":\"https://music.example\",\"password\":\"hunter2pass\"}") << QByteArray("hunter2pass");
+        QTest::newRow("json secret") << QByteArray("[plugin] {\"clientSecret\":\"x\",\"secret\":\"s3cr3tv4lue\"}") << QByteArray("s3cr3tv4lue");
+        QTest::newRow("json acoustid user key") << QByteArray("{\"acoustidUserKey\":\"uKey12345678\",\"merge\":\"likely\"}") << QByteArray("uKey12345678");
+        QTest::newRow("json acoustid app key") << QByteArray("[settings] {\"acoustidApiKey\":\"appKey987654\"}") << QByteArray("appKey987654");
+        QTest::newRow("acoustid user key pair") << QByteArray("[identity] acoustidUserKey=uKey12345678 set") << QByteArray("uKey12345678");
+        QTest::newRow("acoustid form") << QByteArray("POST client=YOWZFsBKOE&user=formUser4321&meta=recordingids") << QByteArray("formUser4321");
         QTest::newRow("po token") << QByteArray("[potoken] poToken=MnQabcdefghijkl minted") << QByteArray("MnQabcdefghijkl");
         QTest::newRow("cookies.txt line") << QByteArray(".youtube.com\tTRUE\t/\tTRUE\t1893456000\tSAPISID\tnetscapeValue9") << QByteArray("netscapeValue9");
         QTest::newRow("cookies.txt session") << QByteArray("www.youtube.com\tFALSE\t/\tFALSE\t0\tOddName\tsessionValue7") << QByteArray("sessionValue7");
@@ -64,7 +67,80 @@ private slots:
         QFETCH(QByteArray, secret);
         const QByteArray out = LogFile::redact(line);
         QVERIFY2(!out.contains(secret), out.constData());
-        QVERIFY2(out.contains("<redacted>") || out.contains("<googlevideo url>"), out.constData());
+        QVERIFY2(out.contains("<redacted>") || out.contains("<googlevideo url>") || out.contains("?\xe2\x80\xa6"),
+                 out.constData());
+    }
+
+    void googleCookieNamesAreRedacted_data() {
+        QTest::addColumn<QByteArray>("line");
+        QTest::addColumn<QByteArray>("secret");
+        for (const char* name : {"NID", "AEC", "SIDCC", "__Secure-1PSIDTS", "__Secure-ENID"})
+            QTest::newRow(name) << (QByteArray("[signin] ") + name + "=googleValue1; Domain=.google.com") << QByteArray("googleValue1");
+        QTest::newRow("netscape google.com") << QByteArray("[sidecar] .google.com\tTRUE\t/\tTRUE\t1893456000\tOddName\tgoogleValue2")
+                                             << QByteArray("googleValue2");
+        QTest::newRow("cdp json") << QByteArray("[signin] {\"name\":\"SID\",\"value\":\"googleValue3\",\"path\":\"/\"}")
+                                  << QByteArray("googleValue3");
+    }
+    void googleCookieNamesAreRedacted() {
+        QFETCH(QByteArray, line);
+        QFETCH(QByteArray, secret);
+        const QByteArray out = LogFile::redact(line);
+        QVERIFY2(!out.contains(secret), out.constData());
+    }
+
+    void stripsTheQueryOfEveryUrl_data() {
+        QTest::addColumn<QByteArray>("line");
+        QTest::addColumn<QByteArray>("logged");
+        QTest::newRow("subsonic gst error")
+            << QByteArray("[bus] ERROR from source: Not Found | gstsouphttpsrc.c(1460): Not Found (404), "
+                          "URL: http://192.168.1.5:4533/rest/stream?u=x&t=abc&s=def&id=1, Redirect to: (NULL)")
+            << QByteArray("[bus] ERROR from source: Not Found | gstsouphttpsrc.c(1460): Not Found (404), "
+                          "URL: http://192.168.1.5:4533/rest/stream?\xe2\x80\xa6, Redirect to: (NULL)");
+        QTest::newRow("plex")
+            << QByteArray("[sidecar] GET https://plex.lan:32400/library/parts/1/file.flac?X-Plex-Token=plexSecret9 failed")
+            << QByteArray("[sidecar] GET https://plex.lan:32400/library/parts/1/file.flac?\xe2\x80\xa6 failed");
+        QTest::newRow("cover")
+            << QByteArray("QML Image: Error transferring http://192.168.1.5:4533/rest/getCoverArt?id=1&u=x&t=abc&s=def - server replied: Not Found")
+            << QByteArray("QML Image: Error transferring http://192.168.1.5:4533/rest/getCoverArt?\xe2\x80\xa6 - server replied: Not Found");
+        QTest::newRow("json")
+            << QByteArray("{\"url\":\"HTTP://nas.lan/a.mp3?t=abc\",\"ok\":true}")
+            << QByteArray("{\"url\":\"HTTP://nas.lan/a.mp3?\xe2\x80\xa6\",\"ok\":true}");
+        QTest::newRow("youtube watch")
+            << QByteArray("[ytdlp] downloading https://www.youtube.com/watch?v=dQw4w9WgXcQ&pp=ygUEc29uZw&list=PLx1")
+            << QByteArray("[ytdlp] downloading https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PLx1&\xe2\x80\xa6");
+        QTest::newRow("youtube music") << QByteArray("open https://music.youtube.com/watch?v=dQw4w9WgXcQ now")
+                                       << QByteArray("open https://music.youtube.com/watch?v=dQw4w9WgXcQ now");
+        QTest::newRow("youtu.be") << QByteArray("link https://youtu.be/dQw4w9WgXcQ?si=trackMe")
+                                  << QByteArray("link https://youtu.be/dQw4w9WgXcQ?\xe2\x80\xa6");
+        QTest::newRow("youtube lookalike") << QByteArray("get https://youtube.com.evil.example/watch?v=abc&t=1")
+                                           << QByteArray("get https://youtube.com.evil.example/watch?\xe2\x80\xa6");
+        QTest::newRow("user info")
+            << QByteArray("[bus] ERROR | GET http://admin:hunter2@nas.lan:4533/rest/x failed")
+            << QByteArray("[bus] ERROR | GET http://nas.lan:4533/rest/x failed");
+        QTest::newRow("user info and query")
+            << QByteArray("open http://admin:hunter2@nas.lan:4533/rest/stream?t=abc&s=def, then")
+            << QByteArray("open http://nas.lan:4533/rest/stream?\xe2\x80\xa6, then");
+        QTest::newRow("ws") << QByteArray("socket ws://nas.lan/socket?api_key=abc open")
+                            << QByteArray("socket ws://nas.lan/socket?\xe2\x80\xa6 open");
+        QTest::newRow("wss") << QByteArray("socket wss://u:p@jelly.lan/socket?token=abc")
+                             << QByteArray("socket wss://jelly.lan/socket?\xe2\x80\xa6");
+        QTest::newRow("rtsp") << QByteArray("cam rtsp://admin:pw@cam.lan/x?token=abc")
+                              << QByteArray("cam rtsp://cam.lan/x?\xe2\x80\xa6");
+        QTest::newRow("escaped json")
+            << QByteArray("{\"url\":\"http:\\/\\/admin:pw@nas.lan\\/rest\\/stream?u=me&t=abc&s=def\"}")
+            << QByteArray("{\"url\":\"http:\\/\\/nas.lan\\/rest\\/stream?\xe2\x80\xa6\"}");
+        QTest::newRow("escaped youtube")
+            << QByteArray("{\"u\":\"https:\\/\\/www.youtube.com\\/watch?v=abc&pp=x\"}")
+            << QByteArray("{\"u\":\"https:\\/\\/www.youtube.com\\/watch?v=abc&\xe2\x80\xa6\"}");
+        QTest::newRow("trailing punctuation") << QByteArray("(see http://nas/a?t=abc). Or http://nas/b?t=abc!")
+                                              << QByteArray("(see http://nas/a?\xe2\x80\xa6). Or http://nas/b?\xe2\x80\xa6!");
+        QTest::newRow("no query") << QByteArray("[relay] open http://127.0.0.1:4100/s/ab12 what? fine")
+                                  << QByteArray("[relay] open http://127.0.0.1:4100/s/ab12 what? fine");
+    }
+    void stripsTheQueryOfEveryUrl() {
+        QFETCH(QByteArray, line);
+        QFETCH(QByteArray, logged);
+        QCOMPARE(LogFile::redact(line), logged);
     }
 
     void leavesOrdinaryLinesAlone() {
@@ -86,8 +162,6 @@ private slots:
         QCOMPARE(t.first(), QString("n200"));
     }
 
-    // fd 2 and Qt's messages land in the file once each; the handler before
-    // still gets every message
     void teesStderrAndChainsTheHandlerBefore() {
         QTemporaryDir d;
         g_prevSaw.clear();
@@ -95,7 +169,6 @@ private slots:
         QVERIFY(LogFile::startTee(d.path(), false));
         std::fprintf(stderr, "[melo] tee probe one\n");
         qWarning("qt probe two");
-        // a message the handler before prints to stderr itself, as Qt's default does
         qInstallMessageHandler(nullptr);
         LogFile::stopTee();
         qInstallMessageHandler(before);
@@ -107,7 +180,6 @@ private slots:
 
     void qtsOwnStderrCopyIsNotLoggedTwice() {
         QTemporaryDir d;
-        // the handler before prints to fd 2 as Qt's default does without journald
         const QtMessageHandler before = qInstallMessageHandler([](QtMsgType t, const QMessageLogContext& c, const QString& m) {
             std::fprintf(stderr, "%s\n", qPrintable(qFormatLogMessage(t, c, m)));
         });
@@ -119,8 +191,6 @@ private slots:
         QCOMPARE(readAll(d.filePath("melo.log")).count("qt probe three"), 1);
     }
 
-    // A child started while the tee runs writes to stderr after the tee is gone:
-    // it lives, its line reaches the real stderr, and melo's own line the log.
     void childrenGetTheRealStderr() {
         QTemporaryDir d;
         const QString realErr = d.filePath("real-stderr.txt");
@@ -134,11 +204,11 @@ private slots:
         child.setProcessChannelMode(QProcess::ForwardedChannels);
         child.start("/bin/sh", {"-c", "sleep 0.4; echo child-line >&2; echo child-again >&2"});
         QVERIFY(child.waitForStarted());
-        LogFile::stopTee();   // the tee's read end is closed before the child writes
+        LogFile::stopTee();
         QVERIFY(child.waitForFinished(5000));
 
         ::dup2(saved, 2); ::close(saved);
-        QCOMPARE(child.exitStatus(), QProcess::NormalExit);   // SIGPIPE would be a crash exit
+        QCOMPARE(child.exitStatus(), QProcess::NormalExit);
         QCOMPARE(child.exitCode(), 0);
         const QString real = readAll(realErr);
         QVERIFY2(real.contains("child-line\nchild-again\n"), qPrintable(real));
@@ -148,8 +218,6 @@ private slots:
         QVERIFY(!log.contains("child-line"));
     }
 
-    // The real stderr (the journal) gets each line redacted, and a line still
-    // waiting for its newline goes out redacted too.
     void realStderrIsRedacted() {
         QTemporaryDir d;
         const QString realErr = d.filePath("real-stderr.txt");
@@ -169,7 +237,6 @@ private slots:
         QVERIFY2(real.contains("[melo] half SID=<redacted> done\n"), qPrintable(real));
     }
 
-    // the GUI thread's cost: a write to a pipe a worker drains
     void teeCostsLittle() {
         QTemporaryDir d;
         QVERIFY(LogFile::startTee(d.path(), false));
@@ -178,7 +245,7 @@ private slots:
         const qint64 ns = t.nsecsElapsed();
         LogFile::stopTee();
         std::printf("tee: %.2f us per line\n", ns / 2000.0 / 1000.0);
-        QVERIFY(ns / 2000 < 200000);   // well under 0.2 ms a line
+        QVERIFY(ns / 2000 < 200000);
         QCOMPARE(readAll(d.filePath("melo.log")).count("[bench] line"), 2000);
     }
 };

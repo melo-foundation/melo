@@ -1,6 +1,5 @@
 import QtQuick
 
-// BlendSurface's adaptive shader rendered to a texture for BlendRect, in a zero-sized clip.
 Item {
     required property BlendSurface bs
     readonly property alias fill: fill

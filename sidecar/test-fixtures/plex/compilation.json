@@ -1,0 +1,78 @@
+{
+ "MediaContainer": {
+  "size": 1,
+  "allowSync": true,
+  "identifier": "com.plexapp.plugins.library",
+  "librarySectionID": 2,
+  "librarySectionTitle": "Mixes",
+  "Metadata": [
+   {
+    "ratingKey": "12",
+    "key": "/library/metadata/12",
+    "parentRatingKey": "10",
+    "grandparentRatingKey": "9",
+    "guid": "local://12",
+    "parentGuid": "local://10",
+    "grandparentGuid": "mbid://89ad4ac3-39f7-470e-963a-56509c546377",
+    "type": "track",
+    "title": "Sixth",
+    "grandparentKey": "/library/metadata/9",
+    "parentKey": "/library/metadata/10",
+    "librarySectionTitle": "Mixes",
+    "librarySectionID": 2,
+    "librarySectionKey": "/library/sections/2",
+    "grandparentTitle": "Various Artists",
+    "parentTitle": "Gamma Mix",
+    "originalTitle": "Delta Duo",
+    "summary": "",
+    "index": 2,
+    "parentIndex": 1,
+    "parentYear": 2024,
+    "duration": 30000,
+    "addedAt": 1796237141,
+    "Media": [
+     {
+      "id": 6,
+      "duration": 30000,
+      "audioChannels": 2,
+      "audioCodec": "flac",
+      "container": "flac",
+      "Part": [
+       {
+        "id": 6,
+        "key": "/library/parts/6/1796237141/file.flac",
+        "duration": 30000,
+        "file": "/music/Various Artists/Gamma Mix/02 Sixth.flac",
+        "size": 3785358,
+        "container": "flac",
+        "Stream": [
+         {
+          "id": 6,
+          "streamType": 2,
+          "selected": true,
+          "codec": "flac",
+          "index": 0,
+          "channels": 2,
+          "bitrate": 1009,
+          "albumGain": "-0.04",
+          "albumPeak": "0.433868",
+          "albumRange": "4.056375",
+          "audioChannelLayout": "stereo",
+          "bitDepth": 24,
+          "gain": "-0.04",
+          "loudness": "-17.96",
+          "lra": "0.09",
+          "peak": "0.433868",
+          "samplingRate": 48000,
+          "displayTitle": "FLAC (Stereo)",
+          "extendedDisplayTitle": "FLAC (Stereo)"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

@@ -1,8 +1,6 @@
 import QtQuick
 import ".."
 
-// An item view's add transition: the row runs the fade and the transition ends
-// at once, because a view does not move a row while its transition runs.
 Transition {
     id: t
     property int duration: 150

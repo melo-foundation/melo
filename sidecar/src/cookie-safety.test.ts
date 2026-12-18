@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "fs";
-import { tmpdir } from "os";
 import { join } from "path";
 import { setEnv } from "./env";
 import {
@@ -9,6 +8,7 @@ import {
   useFifoForTest, validProfileName,
 } from "./guest-cookies";
 import { privateTmp } from "./ytdlp-proc";
+import { tempDir } from "./test-temp";
 
 const unix = process.platform !== "win32";
 
@@ -29,7 +29,7 @@ describe("profile names", () => {
   });
 
   it("every profile call refuses a bad name before touching a file", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "melo-names-test-"));
+    const dir = tempDir("melo-names-test-");
     setEnv({ dataDir: dir, musicDir: dir, ytdlpPath: "/bin/false", osPrefersDark: false, appVersion: "t" } as any);
     try {
       expect(() => checkProfileName("../x")).toThrow(BAD_PROFILE_NAME);
@@ -44,7 +44,7 @@ describe("profile names", () => {
 });
 
 describe("profiles from before names were checked", () => {
-  const dir = mkdtempSync(join(tmpdir(), "cookie-safety-migrate-"));
+  const dir = tempDir("cookie-safety-migrate-");
   const profiles = join(dir, "guest-cookies");
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
   const mk = (name: string): void => {
@@ -77,14 +77,14 @@ describe("profiles from before names were checked", () => {
 
   it("a long name of astral letters is cut by code points, not halves of one, within a file name's bytes", () => {
     const out = sanitizeProfileName("𝒜".repeat(80));
-    expect(out).toBe("𝒜".repeat(50));   // 4 bytes each, 200 at most
+    expect(out).toBe("𝒜".repeat(50));
     expect(validProfileName(out)).toBe(true);
     expect(validProfileName("𝒜".repeat(64))).toBe(false);
     expect(sanitizeProfileName("é".repeat(70))).toBe("é".repeat(64));
   });
 
   it("reserved and long names migrate once; a second start renames nothing", () => {
-    const d = mkdtempSync(join(tmpdir(), "cookie-safety-migrate2-"));
+    const d = tempDir("cookie-safety-migrate2-");
     try {
       const g = join(d, "guest-cookies");
       mkdirSync(g, { recursive: true });
@@ -99,7 +99,6 @@ describe("profiles from before names were checked", () => {
       const second = migrateProfiles(first.profile);
       expect(second.moved.size).toBe(0);
       expect(second.profile).toBe(first.profile);
-      // a setting naming no file still never comes back unchecked
       expect(validProfileName(migrateProfiles("aux.mp3").profile)).toBe(true);
     } finally {
       rmSync(d, { recursive: true, force: true });
@@ -108,7 +107,6 @@ describe("profiles from before names were checked", () => {
 
   it("are renamed once at start, distinct from each other and from valid ones, and the setting follows", () => {
     mkdirSync(profiles, { recursive: true });
-    // a ':' in a Windows file name opens a stream of "Mood", so no such profile can exist there
     const colon = unix ? ["Mood: Chill"] : [];
     for (const n of ["Default", "Me", ...colon, "Work & Play", "Me!", "🎵 Chill", "Zoe\u0301"]) mk(n);
     setEnv({ dataDir: dir, musicDir: dir, ytdlpPath: "/bin/false", osPrefersDark: false, appVersion: "t" } as any);
@@ -120,7 +118,6 @@ describe("profiles from before names were checked", () => {
     expect(profile).toBe("Mood - Chill");
     expect(listProfiles()).toEqual(["Chill", "Default", "Me", "Me 2", ...(unix ? ["Mood - Chill"] : []), "Work and Play", "Zo\u00e9"]);
     expect(readdirSync(profiles).every((f) => validProfileName(f.replace(/\.(json|txt)$/, "")))).toBe(true);
-    // a second start renames nothing; a setting naming no file is made valid
     expect(migrateProfiles("Me!").moved.size).toBe(0);
     expect(migrateProfiles("Me!").profile).toBe("Me");
     expect(migrateProfiles("Default").profile).toBe("Default");
@@ -129,15 +126,13 @@ describe("profiles from before names were checked", () => {
   it("a new or renamed profile cannot take a name that exists in another case", async () => {
     await expect(createProfile("default")).rejects.toThrow(/A profile named Default exists/);
     expect(() => renameProfile("Chill", "ME")).toThrow(/A profile named Me exists/);
-    renameProfile("Chill", "CHILL");   // its own name in another case
+    renameProfile("Chill", "CHILL");
     expect(listProfiles()).toContain("CHILL");
   });
 });
 
-// Stands in for yt-dlp: says what --cookies is, then writes a jar with YouTube's,
-// Google's and other sites' cookies, more than a pipe buffer holds.
 describe.skipIf(!unix)("reading a browser's cookies", () => {
-  const root = mkdtempSync(join(tmpdir(), "melo-dump-test-"));
+  const root = tempDir("melo-dump-test-");
   const fake = join(root, "yt-dlp");
   const log = join(root, "log");
   const oldCache = process.env.XDG_CACHE_HOME;
@@ -214,7 +209,6 @@ exit 1
   });
 
   it("a Chromium read that times out is taken as a keyring prompt left open", async () => {
-    // the dump's own timeout is 45 s; a short one stands in through the error it gives
     const { readThroughFifo, makeFifo } = await import("./guest-cookies");
     const dir = mkdtempSync(join(root, "fifo-"));
     const f = join(dir, "c.txt");
@@ -237,10 +231,8 @@ describe("Chrome over CDP", () => {
     expect(fromCdpCookies(raw).map((c) => c.domain)).toEqual([".youtube.com", ".youtube.com", ".www.youtube.com"]);
   });
 
-  // Stands in for Chrome: speaks CDP on fds 3 and 4, and on Browser.close
-  // writes into its profile folder before it exits, as its network service does.
   describe.skipIf(!unix)("the import", () => {
-    const root = mkdtempSync(join(tmpdir(), "cookie-safety-chrome-"));
+    const root = tempDir("cookie-safety-chrome-");
     const fake = join(root, "chrome");
     const argsOut = join(root, "args");
     const data = join(root, "User Data");
@@ -300,10 +292,9 @@ new net.Socket({ fd: 3, readable: true, writable: false }).on("data", (d) => {
   });
 });
 
-// A save replaces the jar by rename: a crash mid-write leaves the old one whole.
 describe.skipIf(!unix)("cookie jar saves", () => {
   it("replace the file, never rewrite it in place", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "melo-jar-atomic-"));
+    const dir = tempDir("melo-jar-atomic-");
     setEnv({ dataDir: dir, musicDir: dir, ytdlpPath: "/bin/false", osPrefersDark: false, appVersion: "t" } as any);
     try {
       const { mergeGuestCookies } = await import("./guest-cookies");

@@ -2,9 +2,6 @@ import QtQuick
 import QtTest
 import "../../src/qml/components"
 
-// A row's "artists · album" line: hovered, the name under the pointer is
-// underlined and picked; the album and the gaps pick nothing.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_artistline.qml
 Item {
     id: rootItem
     width: 600; height: 100
@@ -18,6 +15,14 @@ Item {
         font.pixelSize: 12
     }
     ArtistLine {
+        id: owned
+        y: 20
+        width: 500
+        names: ["Kikuo", "Miku"]
+        ids: ["artist:jellyfin:a1", ""]
+        font.pixelSize: 12
+    }
+    ArtistLine {
         id: unlinked
         y: 40
         width: 500
@@ -26,7 +31,6 @@ Item {
         active: true
         font.pixelSize: 12
     }
-    // a Latin name before a CJK album: the album's fallback font is taller than the name's
     ArtistLine {
         id: mixed
         y: 70
@@ -37,7 +41,6 @@ Item {
         font.pixelSize: 11
         font.family: "Liberation Mono, monospace"
     }
-    // what a row draws at rest: the same line as one label
     ScrollText {
         id: restLine
         y: 70
@@ -64,7 +67,6 @@ Item {
             compare(line.pick(line, 5, 5), { id: "UCR1LVH-teuA3-Kfy576TYSw", name: "George Michael" })
             line.track(line, 5, 5)
             compare(line.hot, 0)
-            // the second name sits after the first and its comma
             let x = 0
             for (; x < 400 && line.indexAt(line, x, 5) !== 1; x += 2) {}
             verify(x < 400, "Elton John found")
@@ -74,7 +76,18 @@ Item {
             compare(line.hot, -1)
         }
 
-        // hovered, every piece sits on the rest line's baseline: the album does not drop
+        function test_an_owned_name_picks_its_artist() {
+            verify(owned.linked)
+            owned.active = true
+            tryVerify(() => owned.showing, 1000)
+            wait(20)
+            compare(owned.pick(owned, 5, 5), { artist: true, id: "", owner: "artist:jellyfin:a1", name: "Kikuo" })
+            let hit = -1
+            for (let x = 0; x < 400; x += 2) hit = Math.max(hit, owned.indexAt(owned, x, 5))
+            compare(hit, 0, "Miku is not a link")
+            owned.active = false
+        }
+
         function test_pieces_keep_the_baseline() {
             mixed.active = false
             const base = restLine.mapToItem(mixed, 0, restLine.baselineOffset).y

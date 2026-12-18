@@ -2,15 +2,10 @@ import QtQuick
 import QtTest
 import "../../src/qml/components"
 
-// Cover-and-crop for the image background: the drawn aspect equals the
-// source's, the frame stays covered at every window shape, and the crop point
-// moves the picture (on a mini bar it is the only way to reach the overflow).
 Item {
     id: harness
     width: 400; height: 400
 
-    // A 4:3 stand-in for a photo. No file needed: sourceSize is what the
-    // maths reads, and setting it directly is the same input.
     property real srcW: 3508
     property real srcH: 2480
     property real cropX: 0.5
@@ -70,7 +65,6 @@ Item {
         }
 
         function test_crop_point_moves_the_picture() {
-            // a wide window on a 4:3 source: the overflow is vertical
             harness.width = 1370; harness.height = 90
             harness.cropY = 0
             const top = pic.y
@@ -85,8 +79,6 @@ Item {
                          "0.5 must stay the centred crop every theme already has")
         }
 
-        // The point you pick lands in the middle. Edge interpolation agrees
-        // with this at 0, 0.5 and 1, so only the values between it catch.
         function test_chosen_point_lands_at_the_centre() {
             harness.width = 1370; harness.height = 90
             const pts = [0.2, 0.35, 0.5, 0.65, 0.8]
@@ -98,8 +90,6 @@ Item {
             harness.cropY = 0.5
         }
 
-        // ...unless it cannot: a point near the edge would pull the picture
-        // off the frame, so it stops at the edge and the frame stays covered.
         function test_unreachable_point_stops_at_the_edge() {
             harness.width = 1370; harness.height = 90
             harness.cropY = 0.01

@@ -1,6 +1,3 @@
-// A YouTube title holding an <img src="http://…"> must stay words: melo's text
-// items draw plain text, so the tag never makes Qt fetch the URL. A plain Text
-// left on AutoText is the control: it does ask, which proves the counter sees it.
 #include <QGuiApplication>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
@@ -19,7 +16,6 @@ class CountingNam : public QNetworkAccessManager {
 protected:
     QNetworkReply* createRequest(Operation op, const QNetworkRequest& req, QIODevice* data) override {
         if (req.url().scheme().startsWith(QLatin1String("http"))) ++g_requests;
-        // never leave the machine: every request goes to a closed local port
         QNetworkRequest local(req);
         local.setUrl(QUrl(QStringLiteral("http://127.0.0.1:9/blocked")));
         return QNetworkAccessManager::createRequest(op, local, data);
@@ -52,7 +48,6 @@ class TstPlainText : public QObject {
         if (auto* it = qobject_cast<QQuickItem*>(o)) it->setParentItem(win.contentItem());
         win.resize(400, 100);
         win.show();
-        // the image loader is asynchronous: give it time to ask
         QTest::qWait(400);
         const int n = g_requests;
         delete o;
@@ -61,7 +56,6 @@ class TstPlainText : public QObject {
 
 private slots:
     void imgTagFetchesNothing() {
-        // the channel-name case: a quote closes nothing, the tag still parses as one
         const QByteArray title = "text: '\"><img src=\"http://example.invalid/p.png\"> title'";
         QVERIFY2(requestsFor("import QtQuick\nText { " + title + " }") > 0, "the control fetches the picture");
         QCOMPARE(requestsFor("import QtQuick\nimport \".\"\nInkText { " + title + " }"), 0);

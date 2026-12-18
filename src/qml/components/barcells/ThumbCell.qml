@@ -2,7 +2,6 @@ import QtQuick
 import ".."
 import "../.."
 
-// The artwork; the skeleton's ground shows until the image loads.
 Skeleton {
     required property var host
     implicitWidth: Theme.art(48); implicitHeight: Theme.art(28)
@@ -12,7 +11,7 @@ Skeleton {
     Image {
         id: thumbImg
         anchors.fill: parent
-        source: GridUi.art(PlayerState.trackThumbnail, visible, parent); retainWhileLoading: GridUi.retain; smooth: !GridUi.cellPictures
+        source: GridUi.art(PlayerState.trackThumbnail, visible, parent, GridUi.srcOf(PlayerState.currentTrack)); retainWhileLoading: GridUi.retain; smooth: !GridUi.cellPictures
         sourceSize: GridUi.cellPictures ? GridUi.decodeSize(width, height, Screen.devicePixelRatio, -1) : Qt.size(GridUi.rowPx, 0)
         fillMode: Image.PreserveAspectCrop
         opacity: status === Image.Ready || GridUi.held(status, implicitWidth) ? 1 : 0

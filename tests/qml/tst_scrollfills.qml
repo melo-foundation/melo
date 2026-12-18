@@ -3,10 +3,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// A fill lives in window space, so one rainbow crosses every label rather than
-// restarting in each, and where an item sits is mapToItem, which is not
-// reactive. Reading it a few times a second is right for a still item and
-// wrong for a scrolling one: the pattern rides along and then snaps back.
 Item {
     width: 300; height: 200
     Flickable {
@@ -38,7 +34,6 @@ Item {
             const before = fill.geo0.y
             const tick = Theme.slowTick
             flick.contentY = 250
-            // no wait: the point is that it does not need the tick
             compare(Theme.slowTick, tick, "and this did not happen")
             verify(Math.abs(fill.geo0.y - before) > 200,
                    "the origin moved with the content: " + before + " -> " + fill.geo0.y)

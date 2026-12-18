@@ -1,0 +1,51 @@
+{
+ "playabilityStatus": {
+  "status": "ERROR",
+  "reason": "This video is unavailable",
+  "errorScreen": {
+   "playerInterstitialRenderer": {
+    "content": {
+     "interstitialViewModel": {
+      "title": {
+       "content": "This video is unavailable"
+      },
+      "description": {
+       "content": "Error code: 152 - 18"
+      },
+      "primaryButton": {
+       "buttonViewModel": {
+        "title": "Watch video on YouTube",
+        "onTap": {
+         "innertubeCommand": {
+          "clickTrackingParams": "CAIQ8FsiEwj8hvCnq9iYAxWaWp0JHbm1OQTKAQSoc1LW",
+          "urlEndpoint": {
+           "url": "https://www.youtube.com/watch?v=x8VYWazR5mE&source_ve_path=MTc4NDI0",
+           "target": "TARGET_NEW_WINDOW"
+          }
+         }
+        },
+        "style": "BUTTON_VIEW_MODEL_STYLE_OVERLAY",
+        "trackingParams": "CAIQ8FsiEwj8hvCnq9iYAxWaWp0JHbm1OQQ=",
+        "type": "BUTTON_VIEW_MODEL_TYPE_FILLED"
+       }
+      },
+      "logo": {
+       "sources": [
+        {
+         "url": "https://ssl.gstatic.com/docs/picker/images/youtube_logo_dark.svg",
+         "width": 176,
+         "height": 40
+        }
+       ]
+      },
+      "errorCode": {
+       "content": "Error code: 152 - 18"
+      }
+     }
+    }
+   }
+  },
+  "contextParams": "Q0FFU0FnZ0I=",
+  "errorCode": "PLAYABILITY_ERROR_CODE_EMBEDDER_IDENTITY_DENIED"
+ }
+}

@@ -4,10 +4,6 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// A reader over the page panel samples the panel, and the pictures stack as drawn
-// (page, video, art) whatever order they showed in. The pixel cases need an RHI backend:
-// QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=rhi QSG_RHI_BACKEND=opengl \
-//     qmltestrunner -input tests/qml/tst_groundpage.qml
 Rectangle {
     id: scene
     width: 200; height: 200
@@ -28,14 +24,12 @@ Rectangle {
     Item {
         id: view
         anchors.fill: parent
-        // Main's page panel: drawn as it is, the lowest picture
         GroundPicture {
             id: page
             width: 200; height: 100
             groundOrder: 0
             asDrawn: true
             Rectangle { id: pagePlain; anchors.fill: parent; color: "#a0a0a0" }
-            // an adaptive page panel reads the ground under it
             HueLum { id: pageAdaptive; anchors.fill: parent; visible: false; backdrop: Theme.backdrop; lum: -1 }
         }
         GroundPicture {
@@ -69,7 +63,6 @@ Rectangle {
         function grey(c) { return Math.round(c.r * 255) }
         function copies() { return groundRead.children[0].children.filter(c => c.modelData !== undefined) }
         function stack() {
-            // drawn in z order, ties in child order
             return copies().map((c, i) => ({ c: c, i: i }))
                            .sort((a, b) => a.c.z - b.c.z || a.i - b.i).map(e => e.c.modelData)
         }

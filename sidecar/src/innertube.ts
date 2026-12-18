@@ -2,10 +2,11 @@ import { localePref, loadSettings } from "./settings";
 import { createHash } from "crypto";
 import type { CookieSource } from "./settings";
 import { assertBrowserAllowed } from "./browser-access";
-import { getGuestCookies, clearGuestCache, captureResponseCookies, dumpBrowserCookies, dropBrowserCookieFile, hasSignInCookie, KeyringError, KEYRING_FAILED, withConsent } from "./guest-cookies";
+import { getGuestCookies, clearGuestCache, captureResponseCookies, dumpBrowserCookies, dropBrowserCookieFile, hasSignInCookie, jarSignedIn, KeyringError, KEYRING_FAILED, withConsent } from "./guest-cookies";
 import { USER_AGENT } from "./platform";
 import { withFeedback, feedbackBody, feedbackProcessed, type Feedback } from "./feedback";
 import { webClientVersion, musicClientVersion, noteClientVersion } from "./client-version";
+import { timeoutSignal } from "./request-timeout";
 
 interface Cookie {
   domain: string;
@@ -19,19 +20,19 @@ export interface SearchResult {
   channel: string;
   duration: number;
   thumbnail: string;
-  // "752K views" / "2 years ago": present in every renderer
   views?: string;
   age?: string;
-  // the uploader's channel, or on YouTube Music the first linked artist's (UC…)
   channelId?: string;
-  // YouTube Music only, where its byline links them
   artists?: string[];
-  artistIds?: string[];   // one UC… per artist, same order
+  artistIds?: string[];
   album?: string;
   albumId?: string;
   year?: number;
-  explicit?: boolean;     // YouTube Music's E badge
-  feedback?: Feedback;    // a signed-in feed item's Not interested and Don't recommend channel
+  explicit?: boolean;
+  feedback?: Feedback;
+  shownTitle?: string;
+  shownArtist?: string;
+  shownAlbum?: string;
 }
 
 export interface ChipItem {
@@ -51,39 +52,30 @@ export interface SearchPlaylistResult {
   title: string;
   channel: string;
   channelId?: string;
-  videoCount: number;      // 0: not given (a YouTube Music album says none)
+  videoCount: number;
   thumbnail: string;
-  kind?: string;           // YouTube Music's own label: "Album", "Single", "EP", "Playlist"
+  kind?: string;
   year?: number;
-  browseId?: string;       // a YouTube Music album's MPRE page: it opens as that page
-  at?: number;             // YouTube Music's unfiltered page: the tracks it ranks above this one
+  browseId?: string;
+  at?: number;
 }
 
 export interface SearchChannelResult {
   channelId: string;
   title: string;
   thumbnail: string;
-  subscribers: string;     // "15.8M subscribers"; "" when hidden
+  subscribers: string;
 }
 
-// One entry per browser. The account menu asks about every installed browser;
-// with a single slot, asking about Firefox would evict the browser in use, and
-// its next request would pay for a fresh extraction.
 const browserCookies = new Map<string, Cookie[]>();
-// who each identity is, keyed like identityKey(); cleared with the cookies
 const accountCache = new Map<string, AccountInfo | null>();
-const premiumCache = new Map<string, boolean>();   // by browser
+const premiumCache = new Map<string, boolean>();
 let cachedVisitorData: string | null = null;
 
-// Reads in flight, so callers asking at once share one read (and one prompt).
 const browserReads = new Map<string, Promise<Cookie[]>>();
-// Browsers whose keyring gave no key this session. Each read would prompt
-// again, so none is made until the browser is picked again.
 const unreadBrowsers = new Map<string, KeyringError>();
 
-/** The browser's YouTube cookies, read once a session (see dumpBrowserCookies). */
 async function extractBrowserCookies(browser: string): Promise<Cookie[]> {
-  // turned off: what was read before is not used either
   assertBrowserAllowed(browser);
   const hit = browserCookies.get(browser);
   if (hit) return hit;
@@ -92,7 +84,7 @@ async function extractBrowserCookies(browser: string): Promise<Cookie[]> {
   let read = browserReads.get(browser);
   if (!read) {
     read = dumpBrowserCookies(browser).then((all) => {
-      assertBrowserAllowed(browser);   // turned off while the read ran
+      assertBrowserAllowed(browser);
       const cookies = all.map((c) => ({ domain: c.domain, name: c.name, value: c.value }));
       if (browserReads.get(browser) === read) browserCookies.set(browser, cookies);
       return cookies;
@@ -105,14 +97,10 @@ async function extractBrowserCookies(browser: string): Promise<Cookie[]> {
   return read;
 }
 
-/** The browser's keyring gave no key this session. */
 export function browserUnread(browser: string): boolean {
   return unreadBrowsers.has(browser);
 }
 
-/** yt-dlp said the browser's keyring gave no key: remembered as a read's
- *  would be, but only when melo's own read of that browser also came back
- *  without the sign-in cookies (a stream run's jar is not seen). */
 export function noteKeyringFailure(browser: string, stderr: string | undefined): void {
   if (!browser || !stderr || !KEYRING_FAILED.test(stderr)) return;
   const held = browserCookies.get(browser);
@@ -121,7 +109,6 @@ export function noteKeyringFailure(browser: string, stderr: string | undefined):
   browserCookies.delete(browser);
 }
 
-/** The keyring denial is forgotten: the next read asks it again. */
 export function retryBrowser(browser: string): void {
   unreadBrowsers.delete(browser);
 }
@@ -137,9 +124,6 @@ export function clearCookieCache(): void {
   clearGuestCache();
 }
 
-/**
- * Resolve cookies based on source setting.
- */
 export async function resolveCookies(source: CookieSource, browser: string, profile: string): Promise<Cookie[]> {
   switch (source) {
     case "browser":
@@ -151,11 +135,6 @@ export async function resolveCookies(source: CookieSource, browser: string, prof
   }
 }
 
-// Thumbnails come as 360x202 and 720x404; WebP has no scaled decode, so a 720
-// for a 360 card decodes 4x the pixels (28% of cycles during a scroll). Take
-// the smallest that covers the target, else the biggest. The target is
-// `ui.thumbQuality`, which Qt also sizes its decode from (GridUi.cardPx);
-// saveSettings refreshes the sidecar's copy when it changes.
 const THUMB_WIDTH: Record<string, number> = { low: 180, medium: 360, high: 720 };
 export function wantedThumbWidth(): number {
   try {
@@ -177,10 +156,6 @@ function getCookieValue(cookies: Cookie[], name: string): string | undefined {
   return cookies.find((c) => c.name === name)?.value;
 }
 
-/**
- * Compute SAPISIDHASH for YouTube API auth
- * Format: SHA1(timestamp + " " + SAPISID + " " + origin)
- */
 function computeSapisidHash(sapisid: string, origin: string): string {
   const timestamp = Math.floor(Date.now() / 1000);
   const input = `${timestamp} ${sapisid} ${origin}`;
@@ -188,9 +163,6 @@ function computeSapisidHash(sapisid: string, origin: string): string {
   return `${timestamp}_${hash}`;
 }
 
-// The cookies a browser would send to this host (RFC 6265 domain-match). Sent
-// the whole Google jar, youtube.com redirects to accounts.google.com/
-// CookieMismatch and the home-page scrape finds no ytInitialData.
 export function cookiesForHost(cookies: Cookie[], host: string): Cookie[] {
   const h = host.toLowerCase();
   return cookies.filter((c) => {
@@ -199,10 +171,6 @@ export function cookiesForHost(cookies: Cookie[], host: string): Cookie[] {
   });
 }
 
-// Who a signed-in session is, from InnerTube's account_menu (what youtube.com's
-// avatar menu calls): name, @handle and photo from its header; no header means
-// signed out (null). Searched for, not walked by path, so a moved wrapper does
-// not read as signed out.
 export interface AccountInfo { name: string; handle: string; photo: string }
 
 export function findKey(o: any, key: string, depth = 0): any {
@@ -228,8 +196,6 @@ export function parseAccountMenu(data: any): AccountInfo | null {
   };
 }
 
-// Premium from the top bar's logo, as yt-dlp's _is_premium_subscriber reads it;
-// null when the response carries no logo
 export function parsePremium(data: any): boolean | null {
   const logo = findKey(data?.topbar, "topbarLogoRenderer");
   if (!logo) return null;
@@ -240,10 +206,6 @@ export function identityKey(source: CookieSource, browser: string, profile: stri
   return source === "browser" ? `browser:${browser}` : source === "guest" ? `guest:${profile}` : "none";
 }
 
-// Forget what a browser held. Its cookies and the account they name are read
-// once and kept, and a sign-in or sign-out in the browser changes neither;
-// dropping them makes the next status, and the next request, read the store
-// again.
 export function forgetBrowser(browser: string): void {
   browserCookies.delete(browser);
   dropBrowserCookieFile(browser);
@@ -251,15 +213,12 @@ export function forgetBrowser(browser: string): void {
   premiumCache.delete(browser);
 }
 
-// Whether the browser's account is Premium, from the home page's top bar: one
-// request per browser, kept like the account. null: not known (no answer).
 export async function fetchBrowserPremium(browser: string): Promise<boolean | null> {
   const hit = premiumCache.get(browser);
   if (hit !== undefined) return hit;
   const origin = "https://www.youtube.com";
   try {
     const headers = await buildHeaders(origin, "browser", browser, "");
-    // signed out: nobody to be Premium
     if (!headers["Authorization"]) { premiumCache.set(browser, false); return false; }
     headers["User-Agent"] = USER_AGENT;
     const res = await fetch(`${origin}/youtubei/v1/browse?prettyPrint=false`, {
@@ -280,18 +239,19 @@ export async function fetchBrowserPremium(browser: string): Promise<boolean | nu
   }
 }
 
-// Signed in means YouTube names an account: during a sign-out the auth cookie
-// can outlive YouTube's acceptance of it. Only a request with no answer falls
-// back to the cookie, so a network blip does not read as a sign-out.
 export function signedInFrom(hasCookie: boolean, asked: { answered: boolean; account: AccountInfo | null }): boolean {
   if (!hasCookie) return false;
   return asked.answered ? asked.account !== null : true;
 }
 
-// Who an identity is signed in as. No Authorization header means no signed-in
-// cookie, so there is nobody to ask about and no request is made. A signed-out
-// answer is cached (with the cookies, so a switch or a failure clears it); a
-// failed request is not, so the next open of the menu asks again.
+export function guestSignedIn(profile: string): boolean {
+  return !!accountCache.get(identityKey("guest", "", profile)) && jarSignedIn(profile);
+}
+export function setAccountForTest(profile: string, info: AccountInfo | null | undefined): void {
+  const key = identityKey("guest", "", profile);
+  if (info === undefined) accountCache.delete(key); else accountCache.set(key, info);
+}
+
 export async function fetchAccountInfo(source: CookieSource, browser: string, profile: string): Promise<AccountInfo | null> {
   const key = identityKey(source, browser, profile);
   if (accountCache.has(key)) return accountCache.get(key) ?? null;
@@ -306,41 +266,51 @@ export async function fetchAccountInfo(source: CookieSource, browser: string, pr
       clientName: "WEB", clientVersion: webClientVersion(), hl: localePref().hl, gl: localePref().gl,
     } } }),
   });
-  // a refused sign-in: the browser's cookies are read again next time
   if (res.status === 401 && source === "browser") forgetBrowser(browser);
-  // no answer is not "no account": the caller falls back to the cookie
   if (!res.ok) throw new Error(`account_menu ${res.status}`);
   const info = parseAccountMenu(await res.json());
   accountCache.set(key, info);
   return info;
 }
 
-// The auth cookie as this host sees it: SAPISIDHASH comes from document.cookie,
-// which on youtube.com holds only youtube.com's cookies. Counting a SAPISID a
-// signed-out Chromium left on .google.com.br would sign requests with a hash of
-// a cookie youtube.com never sees.
+export async function accountWith(cookies: Cookie[], timeoutMs = 15000): Promise<{ answered: boolean; account: AccountInfo | null }> {
+  const origin = "https://www.youtube.com";
+  const headers = headersFor(origin, cookies);
+  if (!headers["Authorization"]) return { answered: true, account: null };
+  headers["User-Agent"] = USER_AGENT;
+  try {
+    const res = await fetch(`${origin}/youtubei/v1/account/account_menu?prettyPrint=false`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ context: { client: {
+        clientName: "WEB", clientVersion: webClientVersion(), hl: localePref().hl, gl: localePref().gl,
+      } } }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (res.status === 401 || res.status === 403) return { answered: true, account: null };
+    if (!res.ok) return { answered: false, account: null };
+    return { answered: true, account: parseAccountMenu(await res.json()) };
+  } catch { return { answered: false, account: null }; }
+}
+
 export function authCookie(cookies: Cookie[], host: string): string {
   const seen = cookiesForHost(cookies, host);
   return getCookieValue(seen, "SAPISID") || getCookieValue(seen, "__Secure-3PAPISID") || "";
 }
 
-// The same question buildHeaders asks. It sends an Authorization header
-// exactly when this is true, so anything reporting "signed in" to the user
-// agrees with what goes on the wire.
 export function hasAuthCookie(cookies: Cookie[]): boolean {
   return !!authCookie(cookies, "www.youtube.com");
 }
 
-/**
- * Build request headers with cookies + optional SAPISIDHASH auth.
- * Shared by all InnerTube API callers and watchtime reporting.
- */
 export async function buildHeaders(origin: string, cookieSource: CookieSource, browser: string, profile: string): Promise<Record<string, string>> {
   let cookies: Cookie[] = [];
   try {
     cookies = await resolveCookies(cookieSource, browser, profile);
-  } catch { /* continue without cookies */ }
+  } catch { }
+  return headersFor(origin, cookies);
+}
 
+export function headersFor(origin: string, cookies: Cookie[]): Record<string, string> {
   const ytCookies = cookiesForHost(cookies, new URL(origin).hostname);
   const cookieHeader = ytCookies.map((c) => `${c.name}=${c.value}`).join("; ");
 
@@ -362,9 +332,6 @@ export async function buildHeaders(origin: string, cookieSource: CookieSource, b
   return headers;
 }
 
-/**
- * Fetch YouTube Music home page via InnerTube browse API.
- */
 export interface HomeResult {
   sections: HomeSection[];
   chips: HomeChip[];
@@ -374,7 +341,8 @@ export interface HomeResult {
   browser: string;
 }
 
-export async function fetchMusicHome(cookieSource: CookieSource, browser: string, profile: string, params?: string): Promise<HomeResult> {
+export async function fetchMusicHome(cookieSource: CookieSource, browser: string, profile: string, params?: string,
+                                     hl?: string): Promise<HomeResult> {
   const origin = "https://music.youtube.com";
 
   let cookies: Cookie[] = [];
@@ -398,7 +366,7 @@ export async function fetchMusicHome(cookieSource: CookieSource, browser: string
       client: {
         clientName: "WEB_REMIX",
         clientVersion: musicClientVersion(),
-        hl: localePref().hl,
+        hl: hl || localePref().hl,
         gl: localePref().gl,
       },
     },
@@ -421,15 +389,11 @@ export async function fetchMusicHome(cookieSource: CookieSource, browser: string
 
   const data = await res.json();
   const home = parseMusicHome(data);
-  if (home.visitorData) musicVisitorData = home.visitorData;
+  if (home.visitorData && !hl) musicVisitorData = home.visitorData;
   return { sections: home.sections, chips: home.chips, continuation: home.continuation,
            authStatus, cookieCount: ytCookies.length, browser };
 }
 
-// The rest of the home page. YouTube Music sends two or three shelves and a
-// token for the next ones, loaded as the page is scrolled. A continuation is
-// answered only for the visitor that opened the page, so the first page's
-// visitorData goes with it.
 export async function fetchMusicHomeContinuation(token: string, cookieSource: CookieSource, browser: string, profile: string): Promise<{ sections: HomeSection[]; continuation: string }> {
   const origin = "https://music.youtube.com";
   const headers = await buildHeaders(origin, cookieSource, browser, profile);
@@ -446,44 +410,37 @@ export async function fetchMusicHomeContinuation(token: string, cookieSource: Co
   return parseMusicHomeContinuation(await res.json());
 }
 
-// A home item is a playlist, a song (Quick picks, first on a signed-in page),
-// an album, an artist or a podcast episode (the Podcasts chip).
 export type HomeItemKind = "playlist" | "album" | "song" | "artist" | "episode";
 export interface HomeItem {
   kind: HomeItemKind;
-  videoId: string;      // a song's
-  playlistId: string;   // what opening it plays: a playlist, an album's playlist, an artist's radio
+  videoId: string;
+  playlistId: string;
   title: string;
   description: string;
   channel: string;
   thumbnail: string;
-  artists?: string[];   // a song's, where its byline links them
+  artists?: string[];
   artistIds?: string[];
-  channelId?: string;   // an artist's own page; a song's or album's first artist
+  channelId?: string;
   album?: string;
   albumId?: string;
   year?: number;
-  browseId?: string;    // an album's MPRE page
-  feedback?: Feedback;  // a signed-in home item's Not interested and Don't recommend channel
-  duration?: number;    // an episode's, in seconds
-  snippet?: string;     // an episode's description, its first line
-  progress?: number;    // an episode's, played percent
-  showId?: string;      // an episode's podcast, as its playlist
+  browseId?: string;
+  feedback?: Feedback;
+  duration?: number;
+  snippet?: string;
+  progress?: number;
+  showId?: string;
 }
-// strapline: the header's line over the title (Listen again's account name, Similar to)
 export interface HomeSection { title: string; strapline?: string; items: HomeItem[] }
 export interface HomeChip { text: string; params: string; isSelected: boolean }
 let musicVisitorData = "";
 
-/**
- * Fetch topic filter chips from the YouTube homepage HTML.
- * Tracks are fetched separately via yt-dlp (more reliable).
- */
 export async function fetchRecommendedChips(cookieSource: CookieSource, browser: string, profile: string): Promise<ChipItem[]> {
   let cookies: Cookie[] = [];
   try {
     cookies = await resolveCookies(cookieSource, browser, profile);
-  } catch { /* continue without cookies */ }
+  } catch { }
 
   const ytCookies = cookiesForHost(cookies, "www.youtube.com");
   const cookieHeader = ytCookies.map((c) => `${c.name}=${c.value}`).join("; ");
@@ -508,7 +465,6 @@ export async function fetchRecommendedChips(cookieSource: CookieSource, browser:
   const match = html.match(/var\s+ytInitialData\s*=\s*(\{.+?\});\s*<\/script>/s);
   if (!match) return [];
 
-  // Cache visitorData for chip continuation requests
   const vdMatch = html.match(/"visitorData"\s*:\s*"([^"]+)"/);
   if (vdMatch) cachedVisitorData = vdMatch[1];
 
@@ -516,9 +472,6 @@ export async function fetchRecommendedChips(cookieSource: CookieSource, browser:
   return parseChipsFromBrowse(data);
 }
 
-/**
- * Fetch recommended videos filtered by a topic chip via continuation token.
- */
 export async function fetchRecommendedByChip(token: string, cookieSource: CookieSource, browser: string, profile: string, count: number = 30): Promise<RecommendedResult> {
   const origin = "https://www.youtube.com";
   const headers = await buildHeaders(origin, cookieSource, browser, profile);
@@ -556,11 +509,7 @@ export async function fetchRecommendedByChip(token: string, cookieSource: Cookie
   return { tracks: parsed.tracks, chips, continuation: parsed.continuation };
 }
 
-// One line per recommended page: which visitor identity the request rode on
-// vs the innertube visitorData, plus a content sample — for pinning down the
-// reported "one generic page mid-feed" (not reproducible synthetically).
 function logRecPage(kind: string, headers: Record<string, string>, tracks: SearchResult[]): void {
-  // whether each identity is there, never any part of it
   const vi = /VISITOR_INFO1_LIVE=[^;]+/.test(headers["Cookie"] || "") ? "set" : "-";
   console.error(
     `[rec] ${kind}: ${tracks.length} tracks cookieVisitor=${vi} ` +
@@ -569,9 +518,6 @@ function logRecPage(kind: string, headers: Record<string, string>, tracks: Searc
   );
 }
 
-/**
- * Fetch next page of recommended videos using a pagination continuation token.
- */
 export async function fetchRecommendedContinuation(
   token: string,
   cookieSource: CookieSource,
@@ -659,7 +605,6 @@ export function parseChipContinuationResponse(data: any, count: number): { track
     for (const item of items) {
       if (results.length >= count) break;
 
-      // Direct video item (videoRenderer or lockupViewModel)
       const parsed = parseRichItemVideo(item);
       if (parsed && parsed.title && isFeedRecommendation(parsed.id)) {
         results.push(parsed);
@@ -669,11 +614,9 @@ export function parseChipContinuationResponse(data: any, count: number): { track
       skipShelf(item);
     }
 
-    // Extract pagination continuation token
     continuation = extractContinuationToken(items) || continuation;
   }
 
-  // Also check appendContinuationItemsAction for pagination tokens
   for (const action of actions) {
     const items = action?.appendContinuationItemsAction?.continuationItems;
     if (!Array.isArray(items)) continue;
@@ -692,17 +635,10 @@ export function parseChipContinuationResponse(data: any, count: number): { track
   return { tracks: results, continuation };
 }
 
-// Feed lockups carry videos (11-char ids) and RD mixes — both are real
-// recommendations melo renders. Anything else a lockup can hold (PL
-// playlists, podcasts) would enter as a fake unplayable "track".
 function isFeedRecommendation(id: string): boolean {
   return /^[\w-]{11}$/.test(id) || id.startsWith("RD");
 }
 
-// Curated shelves ("Trending", "Popular music videos", …) ride the feed as
-// single labeled bands of ~12 GENERIC items. Flattened into the
-// recommendations they read as "12 mainstream things in a row" mid-feed.
-// Drop them; the feed's own rich items are the actual recommendations.
 function skipShelf(item: any): void {
   const shelf = item?.richSectionRenderer?.content?.richShelfRenderer;
   if (shelf?.contents?.length) {
@@ -711,12 +647,10 @@ function skipShelf(item: any): void {
   }
 }
 
-/** Extract a video from a richItemRenderer (handles both videoRenderer and lockupViewModel) */
 function parseRichItemVideo(item: any): SearchResult | null {
   const content = item?.richItemRenderer?.content;
   if (!content) return null;
 
-  // Old format: videoRenderer
   const vr = content.videoRenderer;
   if (vr?.videoId) {
     return withFeedback(withChannelId({
@@ -728,7 +662,6 @@ function parseRichItemVideo(item: any): SearchResult | null {
     }, runsChannelId(vr.ownerText?.runs) || runsChannelId(vr.longBylineText?.runs)), vr.menu);
   }
 
-  // New format: lockupViewModel
   const lvm = content.lockupViewModel;
   if (lvm?.contentId) {
     const v = parseLockupVideo(lvm);
@@ -741,7 +674,7 @@ function parseRichItemVideo(item: any): SearchResult | null {
 
 export interface SearchFilters {
   sort?: "relevance" | "date" | "views" | "rating";
-  type?: "any" | "video" | "channel" | "playlist" | "movie" | "song" | "album";   // song, album: YouTube Music
+  type?: "any" | "video" | "channel" | "playlist" | "movie" | "song" | "album";
   uploadDate?: "any" | "hour" | "today" | "week" | "month" | "year";
   duration?: "any" | "short" | "medium" | "long";
 }
@@ -749,54 +682,43 @@ export interface SearchFilters {
 export interface InnerTubeSearchResult {
   results: SearchResult[];
   playlists: SearchPlaylistResult[];
-  channels?: SearchChannelResult[];   // YouTube search only
+  channels?: SearchChannelResult[];
   continuation?: string;
 }
 
-/**
- * Encode search filters into YouTube's protobuf params format.
- * Structure: { 1: sort, 2: { 1: uploadDate, 2: type, 3: duration } }
- */
 export function encodeSearchParams(filters: SearchFilters): string | undefined {
   const bytes: number[] = [];
 
-  // Field 1 (varint): sort; YouTube answers every other value with relevance
   const sortMap: Record<string, number> = { views: 3 };
   if (filters.sort && sortMap[filters.sort]) {
-    bytes.push(8, sortMap[filters.sort]); // tag = (1<<3)|0 = 8
+    bytes.push(8, sortMap[filters.sort]);
   }
 
-  // Field 2 (embedded message): filters
   const inner: number[] = [];
 
-  // date, type and duration: the values youtube.com's own filter panel sends
   const dateMap: Record<string, number> = { today: 2, week: 3, month: 4, year: 5 };
   if (filters.uploadDate && dateMap[filters.uploadDate]) {
-    inner.push(8, dateMap[filters.uploadDate]); // inner field 1
+    inner.push(8, dateMap[filters.uploadDate]);
   }
 
   const typeMap: Record<string, number> = { video: 1, channel: 2, playlist: 3, movie: 4 };
   if (filters.type && typeMap[filters.type]) {
-    inner.push(16, typeMap[filters.type]); // inner field 2
+    inner.push(16, typeMap[filters.type]);
   }
 
-  const durMap: Record<string, number> = { short: 4, medium: 5, long: 2 };   // under 3, 3-20, over 20 min
+  const durMap: Record<string, number> = { short: 4, medium: 5, long: 2 };
   if (filters.duration && durMap[filters.duration]) {
-    inner.push(24, durMap[filters.duration]); // inner field 3
+    inner.push(24, durMap[filters.duration]);
   }
 
   if (inner.length > 0) {
-    bytes.push(18, inner.length, ...inner); // tag = (2<<3)|2 = 18, then length
+    bytes.push(18, inner.length, ...inner);
   }
 
   if (bytes.length === 0) return undefined;
   return Buffer.from(bytes).toString("base64");
 }
 
-/**
- * Search YouTube via InnerTube search API.
- * Returns both videos and playlists in a single response.
- */
 export async function fetchSearch(
   query: string,
   cookieSource: CookieSource,
@@ -838,9 +760,6 @@ export async function fetchSearch(
   return parseSearchResponse(data);
 }
 
-/**
- * Fetch next page of search results using a continuation token.
- */
 export async function fetchSearchContinuation(
   token: string,
   cookieSource: CookieSource,
@@ -895,7 +814,6 @@ function parseSearchContinuationResponse(data: any): InnerTubeSearchResult {
       }
     }
 
-    // Extract continuation token from the continuationItems array
     out.continuation = extractContinuationToken(items);
   }
 
@@ -903,12 +821,8 @@ function parseSearchContinuationResponse(data: any): InnerTubeSearchResult {
   return out;
 }
 
-/** "2,678,290 views" -> "2.7M views": the lockups already write it this way. */
 function compactViews(text: string): string {
   const t = (text || "").trim();
-  // Already compact ("752K views"): leave it. Stripping non-digits reads that
-  // as 752 and hands back "752 views" — the suffix, and three orders of
-  // magnitude, gone.
   if (/[KMB]\s*views?$/i.test(t)) return t;
   const n = Number(t.replace(/[^\d]/g, ""));
   if (!Number.isFinite(n) || n <= 0) return t;
@@ -920,7 +834,6 @@ function compactViews(text: string): string {
   return n + " views";
 }
 
-/** A Short in a search page's Shorts row: a title and views, no channel or length. */
 function parseShortsLockup(s: any): SearchResult | null {
   const id = s?.onTap?.innertubeCommand?.reelWatchEndpoint?.videoId;
   if (!id) return null;
@@ -929,14 +842,12 @@ function parseShortsLockup(s: any): SearchResult | null {
     title: s.overlayMetadata?.primaryText?.content || "",
     channel: "",
     duration: 0,
-    // the row's own picture is portrait; cards are 16:9
     thumbnail: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
     views: compactViews(s.overlayMetadata?.secondaryText?.content || ""),
     age: "",
   };
 }
 
-// A video in a shelf can also stand on its own on the same page: the first one shows.
 function dropRepeats(results: SearchResult[]): void {
   const seen = new Set<string>();
   let w = 0;
@@ -947,8 +858,6 @@ function dropRepeats(results: SearchResult[]): void {
 function parseSearchItems(items: any[], out: InnerTubeSearchResult): void {
   const { results, playlists } = out;
   for (const item of items) {
-    // A vertical shelf ("Latest from …", "People also watched"): items like the page's own.
-    // As many as YouTube shows before its "+6 more" (2), and Shorts likewise (3).
     const list = item?.shelfRenderer?.content?.verticalListRenderer;
     if (Array.isArray(list?.items)) {
       parseSearchItems(list.items.slice(0, list.collapsedItemCount || undefined), out);
@@ -963,7 +872,6 @@ function parseSearchItems(items: any[], out: InnerTubeSearchResult): void {
       continue;
     }
 
-    // Video (old format)
     const vr = item?.videoRenderer;
     if (vr?.videoId) {
       results.push(withChannelId({
@@ -978,7 +886,6 @@ function parseSearchItems(items: any[], out: InnerTubeSearchResult): void {
       continue;
     }
 
-    // A film: plays as a video, byline "YouTube Movies & TV"
     const mr = item?.movieRenderer;
     if (mr?.videoId) {
       results.push(withChannelId({
@@ -993,7 +900,6 @@ function parseSearchItems(items: any[], out: InnerTubeSearchResult): void {
 
     const cr = item?.channelRenderer;
     if (typeof cr?.channelId === "string" && cr.channelId.startsWith("UC")) {
-      // the subscriber count sits in either field; the other holds the @handle
       const counts = [cr.videoCountText?.simpleText, cr.subscriberCountText?.simpleText];
       (out.channels ??= []).push({
         channelId: cr.channelId,
@@ -1004,7 +910,6 @@ function parseSearchItems(items: any[], out: InnerTubeSearchResult): void {
       continue;
     }
 
-    // Playlist (old format)
     const pr = item?.playlistRenderer;
     if (pr?.playlistId) {
       playlists.push(withChannelId({
@@ -1017,7 +922,6 @@ function parseSearchItems(items: any[], out: InnerTubeSearchResult): void {
       continue;
     }
 
-    // lockupViewModel (new format — used for both videos and playlists)
     const lvm = item?.lockupViewModel;
     if (lvm?.contentId) {
       if (lvm.contentType === "LOCKUP_CONTENT_TYPE_VIDEO") {
@@ -1057,14 +961,12 @@ export function parseSearchResponse(data: any): InnerTubeSearchResult {
     }
   }
 
-  // Extract continuation token from the sectionListRenderer contents
   out.continuation = extractContinuationToken(sections);
   dropRepeats(out.results);
 
   return out;
 }
 
-// a channel avatar can come protocol-relative ("//yt3.ggpht.com/…"); Qt reads that as file://
 export function absoluteUrl(u: string): string {
   return u.startsWith("//") ? "https:" + u : u;
 }
@@ -1074,8 +976,6 @@ export function parseLockupVideo(lvm: any, stored = true): SearchResult | null {
   const raw = meta?.title?.content || "";
   const title = stored ? decodeTitle(raw) : raw;
 
-  // rows[0] is the channel; the row after it carries the view count and the
-  // age, which is the information a wide row has space for and lacked
   let channel = "";
   let views = "";
   let age = "";
@@ -1100,8 +1000,6 @@ export function parseLockupVideo(lvm: any, stored = true): SearchResult | null {
                        firstChannelId(lvm.metadata));
 }
 
-// The first channel page a renderer links to: a lockup links its one channel
-// from the avatar and the byline.
 export function firstChannelId(o: any, depth = 0): string {
   if (!o || typeof o !== "object" || depth > 14) return "";
   const id = o.browseEndpoint?.browseId;
@@ -1125,7 +1023,6 @@ function withChannelId<T extends object>(o: T, id: string): T & { channelId?: st
   return id ? { ...o, channelId: id } : o;
 }
 
-/** A lockup's length from its thumbnail badge, in either of YouTube's two forms. */
 export function lockupDuration(thumbVm: any): number {
   let duration = 0;
   for (const o of Array.isArray(thumbVm?.overlays) ? thumbVm.overlays : []) {
@@ -1155,7 +1052,6 @@ export function parseLockupPlaylist(lvm: any): SearchPlaylistResult | null {
     || lvm.contentImage?.thumbnailViewModel;
   const thumbnail = pickThumb(thumbVm?.image?.sources);
 
-  // Video count from overlay badge
   let videoCount = 0;
   const overlays = thumbVm?.overlays;
   if (Array.isArray(overlays)) {
@@ -1176,12 +1072,10 @@ export function parseLockupPlaylist(lvm: any): SearchPlaylistResult | null {
 
 export interface VideoInfo {
   views: string;
-  // "1.8B" — the unit-free form, for a meta rail that labels it itself
   viewsShort: string;
   published: string;
   age: string;
   likes: string;
-  // "LIKE", "DISLIKE" or "INDIFFERENT" for a signed-in request; "" when absent
   likeStatus: string;
   subscribers: string;
   description: string;
@@ -1190,15 +1084,11 @@ export interface VideoInfo {
 export interface NextResult {
   autoplay: SearchResult | null;
   suggestions: SearchResult[];
-  // secondaryResults ends in a continuation item: the related list is paged,
-  // 20 at a time
   continuation: string;
   info: VideoInfo | null;
-  chips: QueueChip[];       // YouTube Music's Up next chips; YouTube has none
+  chips: QueueChip[];
 }
 
-// All, Discover and the moods over YouTube Music's Up next; picking one asks
-// /next with its playlistId and params
 export interface QueueChip {
   label: string;
   selected: boolean;
@@ -1206,16 +1096,11 @@ export interface QueueChip {
   params: string;
 }
 
-/**
- * Fetch "up next" autoplay video + related suggestions for a videoId
- * via InnerTube next endpoint. Uses browser cookies for personalized results.
- */
 export async function fetchNext(videoId: string, cookieSource: CookieSource, browser: string, profile: string): Promise<NextResult> {
   const data = await fetchNextData(videoId, cookieSource, browser, profile);
   return data ? parseNextResponse(data) : { autoplay: null, suggestions: [], continuation: "", info: null, chips: [] };
 }
 
-/** The /next response as YouTube sent it; null on an HTTP error. */
 export async function fetchNextData(videoId: string, cookieSource: CookieSource, browser: string, profile: string): Promise<any | null> {
   const origin = "https://www.youtube.com";
   const headers = await buildHeaders(origin, cookieSource, browser, profile);
@@ -1245,11 +1130,9 @@ export async function fetchNextData(videoId: string, cookieSource: CookieSource,
 
 export const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
 
-// A video's rating, as YouTube names it; INDIFFERENT is neither, and removes either.
 export type Rating = "LIKE" | "DISLIKE" | "INDIFFERENT";
 const RATING_PATH: Record<Rating, string> = { LIKE: "like", DISLIKE: "dislike", INDIFFERENT: "removelike" };
 
-/** The body of a like, a dislike or their removal: the video and nothing else. */
 export function likeRequest(videoId: string, rating: Rating): { path: string; body: any } {
   return {
     path: `/youtubei/v1/like/${RATING_PATH[rating]}`,
@@ -1260,12 +1143,10 @@ export function likeRequest(videoId: string, rating: Rating): { path: string; bo
   };
 }
 
-/** Rates a video as the signed-in account. Throws on any refusal. */
 export async function setRating(videoId: string, rating: Rating, cookieSource: CookieSource, browser: string, profile: string): Promise<void> {
   if (!VIDEO_ID.test(videoId)) throw new Error("not a video id");
   const origin = "https://www.youtube.com";
   const headers = await buildHeaders(origin, cookieSource, browser, profile);
-  // YouTube answers 401 without a signed-in cookie: no request is made
   if (!headers["Authorization"]) throw new Error("like 401: not signed in");
   headers["User-Agent"] = USER_AGENT;
   if (!(rating in RATING_PATH)) throw new Error("not a rating");
@@ -1279,14 +1160,11 @@ export async function setRating(videoId: string, rating: Rating, cookieSource: C
   if (!res.ok) throw new Error(`like ${res.status}`);
 }
 
-// One feed item's feedback, or its undo, on the service whose feed issued the
-// token; an unprocessed answer is the call's error.
 export async function sendFeedback(token: string, service: DataSource, cookieSource: CookieSource, browser: string, profile: string): Promise<void> {
   if (!token) throw new Error("no feedback token");
   const body = feedbackBody(token);
   const origin = service === "ytmusic" ? MUSIC_ORIGIN : "https://www.youtube.com";
   const headers = await buildHeaders(origin, cookieSource, browser, profile);
-  // feedback tokens belong to a signed-in feed: no request without the account
   if (!headers["Authorization"]) throw new Error("feedback 401: not signed in");
   if (service === "ytmusic") {
     if (!feedbackProcessed(await musicPost("feedback", body, cookieSource, browser, profile)))
@@ -1306,7 +1184,6 @@ export async function sendFeedback(token: string, service: DataSource, cookieSou
   if (!feedbackProcessed(await res.json())) throw new Error("feedback not processed");
 }
 
-/** Next page of the related list, from the token the previous page ended on. */
 export async function fetchNextContinuation(token: string, cookieSource: CookieSource, browser: string, profile: string): Promise<{ suggestions: SearchResult[]; continuation: string }> {
   const origin = "https://www.youtube.com";
   const headers = await buildHeaders(origin, cookieSource, browser, profile);
@@ -1342,7 +1219,6 @@ export async function fetchNextContinuation(token: string, cookieSource: CookieS
   return { suggestions, continuation: continuationToken(items) };
 }
 
-/** The trailing continuationItemRenderer of a results array, if there is one. */
 function continuationToken(items: any): string {
   if (!Array.isArray(items)) return "";
   for (const item of items)
@@ -1352,10 +1228,6 @@ function continuationToken(items: any): string {
   return "";
 }
 
-// A video's stored title can itself be HTML-escaped ("&lt;i&gt;", "can&#39;t"), and
-// YouTube's web search shows it decoded once; every other source sends it as stored.
-// One pass, so a typed "&lt;" (stored "&amp;lt;") stays "&lt;". Names and descriptions
-// are never escaped and never go through this.
 const NAMED: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'" };
 export function decodeTitle(s: string): string {
   if (!s || s.indexOf("&") < 0) return s;
@@ -1407,19 +1279,16 @@ function parseVideoInfo(watchNext: any): VideoInfo | null {
 export function parseNextResponse(data: any): NextResult {
   const watchNext = data?.contents?.twoColumnWatchNextResults;
 
-  // 1. Extract autoplay videoId
   let autoplay: SearchResult | null = null;
   const autoplayId = watchNext?.autoplay?.autoplay?.sets?.[0]
     ?.autoplayVideo?.watchEndpoint?.videoId;
 
-  // 2. Extract suggestions from secondaryResults
   const suggestions: SearchResult[] = [];
   const results = relatedItems(watchNext?.secondaryResults?.secondaryResults?.results);
   if (Array.isArray(results)) {
     for (const item of results) {
       const parsed = parseNextItem(item);
       if (parsed) {
-        // If this is the autoplay video, capture its full info
         if (parsed.id === autoplayId && !autoplay) {
           autoplay = parsed;
         } else {
@@ -1429,7 +1298,6 @@ export function parseNextResponse(data: any): NextResult {
     }
   }
 
-  // a signed-in autoplay is often not in the related list: the player's Up next carries it
   if (!autoplay && autoplayId) autoplay = upNextVideo(data?.playerOverlays?.playerOverlayRenderer, autoplayId);
 
   return {
@@ -1441,13 +1309,11 @@ export function parseNextResponse(data: any): NextResult {
   };
 }
 
-// A signed-in related list sits in an itemSectionRenderer behind a chip cloud.
 function relatedItems(results: any): any[] | undefined {
   if (!Array.isArray(results)) return undefined;
   return results.flatMap((r: any) => Array.isArray(r?.itemSectionRenderer?.contents) ? r.itemSectionRenderer.contents : [r]);
 }
 
-/** The autoplay video from the Up next overlay or the end screen; its id and picture at least. */
 function upNextVideo(overlay: any, id: string): SearchResult {
   const a = overlay?.autoplay?.playerOverlayAutoplayRenderer;
   if (a?.videoId === id && textOf(a.videoTitle)) {
@@ -1474,20 +1340,17 @@ function upNextVideo(overlay: any, id: string): SearchResult {
 }
 
 function parseNextItem(item: any): SearchResult | null {
-  // New format: lockupViewModel
   const lvm = item?.lockupViewModel;
   if (lvm && lvm.contentId && lvm.contentType === "LOCKUP_CONTENT_TYPE_VIDEO") {
     const meta = lvm.metadata?.lockupMetadataViewModel;
     const title = decodeTitle(meta?.title?.content || "");
 
-    // Channel name is in the first metadataRow's first part
     let channel = "";
     const rows = meta?.metadata?.contentMetadataViewModel?.metadataRows;
     if (Array.isArray(rows) && rows.length > 0) {
       channel = rows[0]?.metadataParts?.[0]?.text?.content || "";
     }
 
-    // Thumbnail: try direct thumbnailViewModel first, then collectionThumbnailViewModel
     const thumbVm = lvm.contentImage?.thumbnailViewModel
       || lvm.contentImage?.collectionThumbnailViewModel?.primaryThumbnail?.thumbnailViewModel;
     const thumbnail = pickThumb(thumbVm?.image?.sources);
@@ -1495,7 +1358,6 @@ function parseNextItem(item: any): SearchResult | null {
                          firstChannelId(lvm.metadata));
   }
 
-  // Old format: compactVideoRenderer
   const cvr = item?.compactVideoRenderer;
   if (cvr?.videoId) {
     const title = decodeTitle(cvr.title?.simpleText || cvr.title?.runs?.[0]?.text || "");
@@ -1522,7 +1384,6 @@ function lastThumb(t: any): string {
   return Array.isArray(list) && list.length ? absoluteUrl(String(list[list.length - 1].url ?? "")) : "";
 }
 
-// "1 hr 8 min", "9 min 7 sec"
 export function parseSpokenDuration(text: string): number {
   let secs = 0;
   for (const [, n, unit] of text.matchAll(/(\d+)\s*(hr|hour|min|sec)/g))
@@ -1539,7 +1400,6 @@ function parseEpisode(ep: any): HomeItem | null {
   const durText = textOf(prog.durationText).replace(/^\s*•\s*/, "");
   const date = textOf(ep.subtitle);
   const snippet = (textOf(ep.description).split("\n").find((l) => l.trim()) || "").trim();
-  // a show's MPSP page is its playlist, MPSPPL… → PL…
   return { kind: "episode", videoId, playlistId: "", title: decodeTitle(textOf(ep.title)),
            description: [date, durText].filter(Boolean).join(" • "), channel: textOf(ep.secondTitle),
            thumbnail: lastThumb(ep.thumbnail), duration: parseSpokenDuration(durText), snippet: snippet.slice(0, 300),
@@ -1561,12 +1421,10 @@ function homeItemOf(it: any): HomeItem | null {
     const first = cols[0]?.musicResponsiveListItemFlexColumnRenderer?.text;
     const videoId = findKey(first, "watchEndpoint")?.videoId || findKey(song, "watchEndpoint")?.videoId || "";
     if (!videoId) return null;
-    // the artist is the second column up to its first separator
     const runs = cols[1]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs || [];
     const artist: string[] = [];
     for (const r of runs) { if (String(r.text).includes("•")) break; artist.push(r.text) }
     const channel = artist.join("").trim();
-    // Quick picks put the album in a third column
     const albumRuns = cols[2]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs || [];
     return rememberMusic<HomeItem>({ kind: "song", videoId, playlistId: "", title: decodeTitle(textOf(first)), description: channel, channel,
                            thumbnail: lastThumb(song.thumbnail), ...bylineInfo([...runs, ...albumRuns]) });
@@ -1584,11 +1442,8 @@ function homeItemOf(it: any): HomeItem | null {
   if (bid.startsWith("VL")) return { ...base, ...by, kind: "playlist", playlistId: bid.slice(2) };
   if (nav.watchPlaylistEndpoint?.playlistId) return { ...base, ...by, kind: "playlist", playlistId: nav.watchPlaylistEndpoint.playlistId };
   if (bid.startsWith("RD")) return { ...base, ...by, kind: "playlist", playlistId: bid };
-  // an album opens from its MPRE page; its playlist is what Play, Save and Sync use
   if (bid.startsWith("MPRE")) return overlay ? { ...base, ...by, kind: "album", playlistId: overlay, browseId: bid } : null;
-  // an artist is kept only with a radio to play
   if (bid.startsWith("UC")) return overlay ? { ...base, kind: "artist", playlistId: overlay, channelId: bid } : null;
-  // a podcast opens as its playlist
   if (bid.startsWith("MPSP")) return { ...base, ...by, kind: "playlist", playlistId: bid.slice(4) };
   return null;
 }
@@ -1628,14 +1483,10 @@ export function parseMusicHomeContinuation(data: any): { sections: HomeSection[]
   return { sections: parseShelves(list?.contents), continuation: nextContinuation(list) };
 }
 
-// ---- YouTube Music search and suggestions (Settings → Source) ----
-
 export type DataSource = "youtube" | "ytmusic";
-// A continuation is answered only by the service that issued it.
 const YTM_TOKEN = "ytm:";
 const MUSIC_ORIGIN = "https://music.youtube.com";
 
-// Search filter params, as YouTube Music's own chips send them.
 const YTM_SONGS = "EgWKAQIIAWoMEA4QChADEAQQCRAF";
 const YTM_VIDEOS = "EgWKAQIQAWoMEA4QChADEAQQCRAF";
 const YTM_PLAYLISTS = "EgeKAQQoAEABagwQDhAKEAMQBBAJEAU=";
@@ -1646,23 +1497,23 @@ function ytmFallback(what: string, why: unknown): void {
 }
 
 export async function musicPost(endpoint: string, body: Record<string, unknown>,
-                         cookieSource: CookieSource, browser: string, profile: string, hl?: string): Promise<any> {
+                         cookieSource: CookieSource, browser: string, profile: string, hl?: string,
+                         o: { visitor?: boolean; signal?: AbortSignal } = {}): Promise<any> {
   const headers = await buildHeaders(MUSIC_ORIGIN, cookieSource, browser, profile);
-  // hl: another language for this one call (a creator's own, for names in their script)
   const client: Record<string, string | undefined> = {
     clientName: "WEB_REMIX", clientVersion: musicClientVersion(),
     hl: hl || localePref().hl, gl: localePref().gl,
   };
-  if (musicVisitorData) client.visitorData = musicVisitorData;
+  if (musicVisitorData && o.visitor !== false) client.visitorData = musicVisitorData;
   const res = await fetch(`${MUSIC_ORIGIN}/youtubei/v1/${endpoint}?prettyPrint=false`, {
     method: "POST", headers, body: JSON.stringify({ context: { client }, ...body }),
+    signal: o.signal ? AbortSignal.any([o.signal, timeoutSignal()]) : timeoutSignal(),
   });
   if (cookieSource === "guest") captureResponseCookies(profile, res);
   if (!res.ok) throw new Error(`YouTube Music ${endpoint} failed: ${res.status} ${res.statusText}`);
   return res.json();
 }
 
-/** The YouTube Music params for melo's filters; undefined when YouTube Music has no equivalent. */
 export function musicSearchParams(f?: SearchFilters): string | undefined {
   if (f?.sort && f.sort !== "relevance") return undefined;
   if (f?.uploadDate && f.uploadDate !== "any") return undefined;
@@ -1677,23 +1528,17 @@ export function musicSearchParams(f?: SearchFilters): string | undefined {
   }
 }
 
-// googleusercontent art is sized by its URL; the list stops at 120 px for songs
 export function musicThumb(sources: any[] | undefined): string {
   const url = pickThumb(sources);
   const want = wantedThumbWidth();
   return /=w\d+-h\d+/.test(url) ? url.replace(/=w\d+-h\d+/, `=w${want}-h${want}`) : url;
 }
 
-// "881M views" is compacted like YouTube's; "110M plays" is already short
 function musicViews(segs: string[], fallback: string): string {
   const v = segs.find((s) => /views?$/i.test(s));
   return v ? compactViews(v) : fallback;
 }
 
-// A byline's linked runs: each artist links to its channel, the album to its
-// MPRE page; a bare four-digit run is the year. An uploader's own channel
-// (USER_CHANNEL) is not an artist.
-// channelId is the first linked artist, else the uploader.
 export interface BylineInfo {
   artists?: string[]; artistIds?: string[]; channelId?: string; album?: string; albumId?: string; year?: number;
 }
@@ -1720,13 +1565,11 @@ export function bylineInfo(runs: any[] | undefined): BylineInfo {
   return out;
 }
 
-/** A byline's channel ids alone, for cards whose names come from elsewhere. */
 export function channelIds(runs: any[] | undefined): Pick<BylineInfo, "channelId" | "artistIds"> {
   const b = bylineInfo(runs);
   return { ...(b.channelId ? { channelId: b.channelId } : {}), ...(b.artistIds ? { artistIds: b.artistIds } : {}) };
 }
 
-// googleusercontent art is square album art, sized by its URL
 export function isMusicArt(url: string): boolean {
   return /^https:\/\/(lh\d|yt\d)\.(googleusercontent|ggpht)\.com\//.test(url) && /=w\d+-h\d+/.test(url);
 }
@@ -1734,9 +1577,6 @@ export function musicArtAt(url: string, px: number): string {
   return url.replace(/=w\d+-h\d+/, `=w${px}-h${px}`);
 }
 
-// What YouTube Music said about a track, by video id: a track queued from a
-// search keeps only {id,title,channel,...}, so adding it to the library later
-// finds its album here. Tracks with an album only; 5000 entries, oldest out.
 export interface MusicTrackInfo { title: string; artist: string; artists?: string[]; artistIds?: string[]; channelId?: string; album: string; albumId?: string; year?: number; cover?: string }
 const musicInfo = new Map<string, MusicTrackInfo>();
 function rememberMusic<T extends { title: string; channel: string; thumbnail: string } & BylineInfo>(t: T): T {
@@ -1762,7 +1602,6 @@ function columnText(r: any, i: number): string {
   return textOf(r?.flexColumns?.[i]?.musicResponsiveListItemFlexColumnRenderer?.text);
 }
 
-/** One musicResponsiveListItemRenderer: a song or video, or an album or playlist. Artists, podcasts and profiles are dropped. */
 export function parseMusicListItem(r: any): MusicListItem {
   if (!r) return null;
   const title = columnText(r, 0);
@@ -1775,7 +1614,6 @@ export function parseMusicListItem(r: any): MusicListItem {
     const duration = parseDuration(segs.find((s) => /^\d+(:\d\d)+$/.test(s))
                                    || textOf(r.fixedColumns?.[0]?.musicResponsiveListItemFixedColumnRenderer?.text) || "");
     const by = bylineInfo(runs);
-    // an artist page's top songs name the album in a column of its own
     if (!by.album) {
       const alb = (r.flexColumns?.[3]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs || [])
         .find((x: any) => String(x?.navigationEndpoint?.browseEndpoint?.browseId || "").startsWith("MPRE"));
@@ -1790,13 +1628,11 @@ export function parseMusicListItem(r: any): MusicListItem {
   const overlayList: string = findKey(r.overlay, "watchPlaylistEndpoint")?.playlistId || "";
   let playlistId = "";
   if (bid.startsWith("VL")) playlistId = bid.slice(2);
-  else if (bid.startsWith("MPRE")) playlistId = overlayList;   // an album plays as its playlist
+  else if (bid.startsWith("MPRE")) playlistId = overlayList;
   if (!playlistId) return null;
-  // the artist or author is the linked run; unlinked, it follows the type label when there is one
   const linked = runs.find((x) => x?.navigationEndpoint?.browseEndpoint)?.text;
   const channel = linked || (segs.length >= 3 ? segs[1] : segs[0]) || "";
   const count = segs.map((s) => s.match(/^([\d,]+)\s+(songs?|tracks?|videos?)$/i)).find(Boolean);
-  // "Album • Daft Punk • 2013": the label leads, unlinked, when the row has one
   const kind = segs.length >= 2 && !runs[0]?.navigationEndpoint && segs[0] !== channel
                && !/^\d{4}$/.test(segs[0]) ? segs[0] : "";
   const { year } = bylineInfo(runs);
@@ -1818,8 +1654,6 @@ function collectMusicItems(items: any[] | undefined, out: InnerTubeSearchResult,
   }
 }
 
-// The unfiltered page's top result: an album or playlist is a row ranked first; a song or
-// video counts as a track above everything after it
 function collectMusicCard(card: any, out: InnerTubeSearchResult, rank: { tracks: number }): void {
   const run = card?.title?.runs?.[0];
   const bid: string = run?.navigationEndpoint?.browseEndpoint?.browseId || "";
@@ -1846,12 +1680,10 @@ function shelfContinuation(shelf: any): string {
   return t ? YTM_TOKEN + t : "";
 }
 
-/** A search page: every shelf's rows, plus the rows the unfiltered page lists one per section. */
 export function parseMusicSearch(data: any): InnerTubeSearchResult {
   const out: InnerTubeSearchResult = { results: [], playlists: [] };
   const tabs = data?.contents?.tabbedSearchResultsRenderer?.tabs;
   const sections = tabs?.[0]?.tabRenderer?.content?.sectionListRenderer?.contents;
-  // the page's own order: each album or playlist keeps how many tracks it ranks below
   const rank = { tracks: 0 };
   for (const s of Array.isArray(sections) ? sections : []) {
     if (s?.musicCardShelfRenderer) collectMusicCard(s.musicCardShelfRenderer, out, rank);
@@ -1883,15 +1715,10 @@ export function parseMusicSearchContinuation(data: any): InnerTubeSearchResult {
   return out;
 }
 
-/**
- * YouTube Music search. The tracks are the Songs (or Videos) list, which pages;
- * with no filter, the albums and playlists come from the unfiltered page.
- */
 export async function fetchMusicSearch(query: string, cookieSource: CookieSource, browser: string, profile: string,
                                        filters?: SearchFilters): Promise<InnerTubeSearchResult> {
   const params = musicSearchParams(filters) ?? YTM_SONGS;
   const ask = (p?: string) => musicPost("search", { query, ...(p ? { params: p } : {}) }, cookieSource, browser, profile);
-  // Any is the songs with the top page's albums and playlists; a type is its own list
   const any = (filters?.type ?? "any") === "any";
   const [list, top] = await Promise.all([ask(params), any ? ask().catch(() => null) : null]);
   const r = parseMusicSearch(list);
@@ -1899,14 +1726,43 @@ export async function fetchMusicSearch(query: string, cookieSource: CookieSource
   return r;
 }
 
+export async function musicSearchIn(query: string, cookieSource: CookieSource, browser: string, profile: string,
+                                    filters: SearchFilters | undefined, hl: string): Promise<SearchResult[]> {
+  const params = musicSearchParams(filters) ?? YTM_SONGS;
+  return parseMusicSearch(await musicPost("search", { query, params }, cookieSource, browser, profile, hl)).results;
+}
+
+export async function searchSongsSignedOut(query: string, signal?: AbortSignal): Promise<SearchResult[]> {
+  return parseMusicSearch(await musicPost("search", { query, params: YTM_SONGS }, "none", "", "", undefined,
+                                          { visitor: false, ...(signal ? { signal } : {}) })).results;
+}
+
+export function parseMusicVideoRows(data: any): Array<SearchResult & { videoType?: string }> {
+  const types = new Map<string, string>();
+  const walk = (o: any, depth: number): void => {
+    if (!o || typeof o !== "object" || depth > 16) return;
+    const r = o.musicResponsiveListItemRenderer;
+    if (r) {
+      const w = findKey(r.overlay, "watchEndpoint") ?? findKey(r.flexColumns, "watchEndpoint");
+      const type = w?.watchEndpointMusicSupportedConfigs?.watchEndpointMusicConfig?.musicVideoType;
+      const id = r.playlistItemData?.videoId || w?.videoId;
+      if (typeof id === "string" && typeof type === "string") types.set(id, type.replace(/^MUSIC_VIDEO_TYPE_/, ""));
+      return;
+    }
+    for (const v of Array.isArray(o) ? o : Object.values(o)) walk(v, depth + 1);
+  };
+  walk(data, 0);
+  return parseMusicSearch(data).results.map((r) => types.has(r.id) ? { ...r, videoType: types.get(r.id)! } : r);
+}
+
+export async function searchVideosSignedOut(query: string, signal?: AbortSignal): Promise<Array<SearchResult & { videoType?: string }>> {
+  return parseMusicVideoRows(await musicPost("search", { query, params: YTM_VIDEOS }, "none", "", "", undefined,
+                                             { visitor: false, ...(signal ? { signal } : {}) }));
+}
+
 const SINGLE_WAIT_MS = 2500;
 export interface SingleInfo { browseId: string; duration: number; track?: SearchResult }
 
-/**
- * Search's singles, read from their album pages after the results show: each one's
- * summed length, and a one-track single's song, which it then lists as. A page that
- * fails or takes over 2.5 s is left out.
- */
 export async function singlesInfo(browseIds: string[],
                                   fetchAlbum: (browseId: string) => Promise<MusicAlbum | null>): Promise<SingleInfo[]> {
   const out = await Promise.all(browseIds.filter((id) => id.startsWith("MPRE")).map(async (browseId) => {
@@ -1924,7 +1780,6 @@ export async function fetchMusicSearchContinuation(token: string, cookieSource: 
   return parseMusicSearchContinuation(await musicPost("search", { continuation: raw }, cookieSource, browser, profile));
 }
 
-/** Search from the chosen source; YouTube Music falls back to YouTube when it fails, finds nothing or cannot filter that way. */
 export async function searchFrom(source: DataSource, query: string, cookieSource: CookieSource, browser: string, profile: string,
                                  filters?: SearchFilters): Promise<InnerTubeSearchResult> {
   if (source === "ytmusic" && musicSearchParams(filters) !== undefined) {
@@ -1937,7 +1792,6 @@ export async function searchFrom(source: DataSource, query: string, cookieSource
   return fetchSearch(query, cookieSource, browser, profile, filters);
 }
 
-/** The next page from whichever service issued the token; a failed YouTube Music page ends the list. */
 export async function searchContinuationFrom(token: string, cookieSource: CookieSource, browser: string, profile: string): Promise<InnerTubeSearchResult> {
   if (!token.startsWith(YTM_TOKEN)) return fetchSearchContinuation(token, cookieSource, browser, profile);
   try { return await fetchMusicSearchContinuation(token, cookieSource, browser, profile); }
@@ -1953,23 +1807,21 @@ export interface MusicAlbum {
   artists?: string[];
   artistIds?: string[];
   channelId?: string;
-  kind: string;            // "Album", "Single", "EP"
+  kind: string;
   year?: number;
   thumbnail: string;
-  playlistId: string;      // the OLAK5uy_ list its play button plays
+  playlistId: string;
   tracks: SearchResult[];
-  continuation: string;    // raw; a shelf of more than 100 tracks pages
+  continuation: string;
 }
 
-// An album page's rows carry no art and, unless a track's artist differs,
-// no artist: both come from the header
 function albumTracks(items: any[] | undefined, album: { title: string; artist: string; artists?: string[]; artistIds?: string[];
                      year?: number; thumbnail: string; browseId: string }): SearchResult[] {
   const out: SearchResult[] = [];
   for (const it of items || []) {
     const r = it?.musicResponsiveListItemRenderer;
     const id: string = r?.playlistItemData?.videoId || findKey(r?.overlay, "watchEndpoint")?.videoId || "";
-    if (!id) continue;   // greyed out: not playable here
+    if (!id) continue;
     const runs: any[] = r.flexColumns?.[1]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs || [];
     const own = bylineInfo(runs);
     const artists = own.artists ?? album.artists;
@@ -1986,7 +1838,6 @@ function albumTracks(items: any[] | undefined, album: { title: string; artist: s
   return out;
 }
 
-/** A YouTube Music album page (browse MPRE…): its header and its track shelf. Null when the page has neither. */
 export function parseMusicAlbum(data: any, browseId: string): MusicAlbum | null {
   const two = data?.contents?.twoColumnBrowseResultsRenderer;
   const header = findKey(two?.tabs, "musicResponsiveHeaderRenderer");
@@ -2010,8 +1861,6 @@ export function parseMusicAlbum(data: any, browseId: string): MusicAlbum | null 
 
 const ALBUM_MAX_PAGES = 4;
 
-/** The album page and, for a shelf over 100 tracks, its further pages: one complete list. */
-// album pages for 5 minutes: a search reads its singles, and opening one reads it again
 const ALBUM_CACHE_MS = 5 * 60_000;
 const albumCache = new Map<string, { at: number; album: MusicAlbum }>();
 export function clearAlbumCacheForTest(): void { albumCache.clear(); }
@@ -2049,7 +1898,6 @@ function panelItems(data: any): { items: any[]; continuation: string } {
     if (o.playlistPanelContinuation) { found.list = o.playlistPanelContinuation; return; }
     for (const v of Object.values(o)) walk(v, depth + 1);
   };
-  // a continuation response repeats the first page under contents
   walk(data?.continuationContents ?? data?.contents, 0);
   const list = found.list;
   const token = list?.continuations?.[0]?.nextRadioContinuationData?.continuation
@@ -2074,14 +1922,11 @@ export function parsePanelVideo(item: any): SearchResult | null {
   });
 }
 
-// ---- YouTube Music track info, for tagging ----
-
-// type: ATV is an art track (the album's audio), OMV an official music video, UGC an upload
 export interface MusicWatchInfo {
   videoId: string;
   type: string;
   title: string;
-  artist: string;            // the byline's artist segment, "A & B" as written
+  artist: string;
   artists?: string[];
   artistIds?: string[];
   channelId?: string;
@@ -2089,8 +1934,9 @@ export interface MusicWatchInfo {
   album?: string;
   albumId?: string;
   year?: number;
-  cover: string;             // the largest thumbnail; square art only for an ATV
-  counterpart?: MusicWatchInfo;   // an OMV's audio track, when YouTube Music pairs one
+  duration?: number;
+  cover: string;
+  counterpart?: MusicWatchInfo;
 }
 
 function watchInfoOf(v: any): MusicWatchInfo | null {
@@ -2099,14 +1945,15 @@ function watchInfoOf(v: any): MusicWatchInfo | null {
     ?.watchEndpointMusicConfig?.musicVideoType || "";
   const thumbs: any[] = (v.thumbnail?.thumbnails || []).filter((t: any) => typeof t?.url === "string");
   const segs = textOf(v.longBylineText).split(/\s+•\s+/).map((s: string) => s.trim());
+  const duration = parseDuration(textOf(v.lengthText));
   return {
     videoId: v.videoId, type: type.replace(/^MUSIC_VIDEO_TYPE_/, ""), title: decodeTitle(textOf(v.title)),
     artist: segs[0] || textOf(v.shortBylineText), cover: thumbs.length ? absoluteUrl(thumbs[thumbs.length - 1].url) : "",
+    ...(duration > 0 ? { duration } : {}),
     ...bylineInfo(v.longBylineText?.runs),
   };
 }
 
-/** The asked-for track in a /next queue, with its audio counterpart when the queue pairs one. */
 export function parseMusicWatchInfo(data: any, videoId: string): MusicWatchInfo | null {
   for (const item of panelItems(data).items) {
     const w = item?.playlistPanelVideoWrapperRenderer;
@@ -2118,7 +1965,6 @@ export function parseMusicWatchInfo(data: any, videoId: string): MusicWatchInfo 
   return null;
 }
 
-/** One track's YouTube Music info: /next for the video alone, one request; hl asks for another language's names. */
 export async function fetchMusicWatchInfo(videoId: string, cookieSource: CookieSource, browser: string, profile: string,
                                           hl?: string): Promise<MusicWatchInfo | null> {
   const data = await musicPost("next", { videoId, isAudioOnly: true, enablePersistentPlaylistPanel: true },
@@ -2128,7 +1974,6 @@ export async function fetchMusicWatchInfo(videoId: string, cookieSource: CookieS
 
 const isTrack = (t: SearchResult | null): t is SearchResult => t !== null;
 
-/** The Up next chips; only those that refill the queue (Save opens a dialog). */
 export function parseQueueChips(data: any): QueueChip[] {
   const queue = data?.contents?.singleColumnMusicWatchNextResultsRenderer?.tabbedRenderer
     ?.watchNextTabbedResultsRenderer?.tabs?.[0]?.tabRenderer?.content?.musicQueueRenderer;
@@ -2146,7 +1991,6 @@ export function parseQueueChips(data: any): QueueChip[] {
   return out;
 }
 
-/** The radio's queue as suggestions: the playing track left out, the one after it the autoplay. */
 export function parseMusicNext(data: any, videoId: string): NextResult {
   const { items, continuation } = panelItems(data);
   const tracks = items.map(parsePanelVideo).filter(isTrack).filter((t) => t.id !== videoId);
@@ -2161,9 +2005,14 @@ export function parseMusicNextContinuation(data: any): { suggestions: SearchResu
 
 const RADIO_BODY = { isAudioOnly: true, enablePersistentPlaylistPanel: true, tunerSettingValue: "AUTOMIX_SETTING_NORMAL" };
 
+let musicWatchSeen: ((info: MusicWatchInfo) => void) | undefined;
+export function onMusicWatch(fn: ((info: MusicWatchInfo) => void) | undefined): void { musicWatchSeen = fn; }
+
 export async function fetchMusicNext(videoId: string, cookieSource: CookieSource, browser: string, profile: string): Promise<NextResult> {
-  return parseMusicNext(await musicPost("next", { videoId, playlistId: "RDAMVM" + videoId, ...RADIO_BODY },
-                                        cookieSource, browser, profile), videoId);
+  const data = await musicPost("next", { videoId, playlistId: "RDAMVM" + videoId, ...RADIO_BODY }, cookieSource, browser, profile);
+  const own = parseMusicWatchInfo(data, videoId);
+  if (own) try { musicWatchSeen?.(own); } catch { }
+  return parseMusicNext(data, videoId);
 }
 
 export async function fetchMusicNextContinuation(token: string, cookieSource: CookieSource, browser: string, profile: string): Promise<{ suggestions: SearchResult[]; continuation: string }> {
@@ -2171,10 +2020,6 @@ export async function fetchMusicNextContinuation(token: string, cookieSource: Co
   return parseMusicNextContinuation(await musicPost("next", { continuation: raw, ...RADIO_BODY }, cookieSource, browser, profile));
 }
 
-/**
- * One chip's list, shaped as suggestions. Its own chips are relative to it,
- * so they are left out: the row keeps the chips of the track it came from.
- */
 export async function fetchMusicChip(videoId: string, playlistId: string, params: string,
                                      cookieSource: CookieSource, browser: string, profile: string): Promise<NextResult> {
   const data = await musicPost("next", { videoId, playlistId, ...(params ? { params } : {}), ...RADIO_BODY },
@@ -2182,7 +2027,6 @@ export async function fetchMusicChip(videoId: string, playlistId: string, params
   return { ...parseMusicNext(data, videoId), chips: [] };
 }
 
-/** A mix's queue from YouTube Music's /next, the seed included; null when it has none. */
 export async function fetchMusicRadio(playlistId: string, cookieSource: CookieSource, browser: string, profile: string): Promise<SearchResult[] | null> {
   const videoId = playlistId.startsWith("RDAMVM") ? playlistId.slice(6) : undefined;
   const data = await musicPost("next", { playlistId, ...(videoId ? { videoId } : {}), ...RADIO_BODY },
@@ -2191,11 +2035,6 @@ export async function fetchMusicRadio(playlistId: string, cookieSource: CookieSo
   return tracks.length ? tracks : null;
 }
 
-/**
- * Suggestions from the chosen source. YouTube Music's radio supplies the list;
- * YouTube's /next, asked alongside, supplies the track info and is the
- * fallback when YouTube Music fails or sends nothing.
- */
 export async function nextFrom(source: DataSource, videoId: string, cookieSource: CookieSource, browser: string, profile: string): Promise<NextResult> {
   if (source !== "ytmusic") return fetchNext(videoId, cookieSource, browser, profile);
   const web = fetchNext(videoId, cookieSource, browser, profile)

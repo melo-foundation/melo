@@ -1,11 +1,3 @@
-// A signed-in account's playlists: YouTube's (FEplaylist_aggregation: Watch
-// later, Liked videos, its own and saved ones), then YouTube Music's
-// (FEmusic_liked_playlists) not already listed. A live list, never written
-// into library.v2.json; the last read is kept per identity for the next start.
-//
-// Shapes follow YouTube.js (Innertube.getPlaylists, LockupView, GridPlaylist)
-// and ytmusicapi (get_library_playlists); the test fixtures are hand-built in
-// them (test-fixtures/signed-in/README.txt).
 import { join } from "path";
 import { existsSync, readFileSync } from "fs";
 import { dataDir } from "./env";
@@ -21,13 +13,12 @@ export interface AccountPlaylist {
   playlistId: string;
   title: string;
   thumbnail: string;
-  count: number;      // -1 when the subtitle names none
-  subtitle: string;   // YouTube's own line, localized
-  editable?: false;   // History: read only, no edit goes to it
-  saved?: true;       // someone else's, in the library: only unsaving goes to it
+  count: number;
+  subtitle: string;
+  editable?: false;
+  saved?: true;
 }
 
-// "25 songs", "1,204 tracks", "3 episodes": the count when the subtitle has one
 const COUNT = /^([\d][\d,.\s ]*)\s+\S+$/;
 function countOf(segments: string[]): number {
   for (const s of segments) {
@@ -42,12 +33,9 @@ function lastThumb(t: any): string {
   return Array.isArray(list) && list.length ? absoluteUrl(String(list[list.length - 1].url ?? "")) : "";
 }
 
-// SE (Episodes for later) is a podcast queue YouTube refuses to serve as a playlist
 const REFUSED = new Set(["SE"]);
-// the account's own lists, never saved from anyone
 const SPECIAL = new Set(["WL", "LL", "LM"]);
 
-/** A youtube.com card's byline names its channel only when the playlist is someone else's. */
 function bylineChannel(rows: any[]): boolean {
   for (const r of rows) for (const p of r?.metadataParts ?? [])
     for (const run of p?.text?.commandRuns ?? [])
@@ -55,20 +43,17 @@ function bylineChannel(rows: any[]): boolean {
   return false;
 }
 
-/** One YouTube Music grid card: a VL browse is a playlist; "New playlist" and anything else is not. */
 export function playlistOf(card: any): AccountPlaylist | null {
   const bid: string = card?.navigationEndpoint?.browseEndpoint?.browseId
     || findKey(card?.title, "browseEndpoint")?.browseId || "";
   if (!bid.startsWith("VL") || bid.length < 3 || REFUSED.has(bid.slice(2))) return null;
   const subtitle = textOf(card.subtitle);
   const id = bid.slice(2);
-  // the account's own card offers Delete in its menu; any other is saved
   const saved = !SPECIAL.has(id) && !findKey(card.menu, "deletePlaylistEndpoint");
   return { playlistId: id, title: textOf(card.title), thumbnail: lastThumb(card.thumbnailRenderer),
            count: countOf(subtitle.split("•")), subtitle, ...(saved ? { saved: true as const } : {}) };
 }
 
-/** Every playlist a FEmusic_liked_playlists page (or its continuation) lists, and the token for more. */
 export function parseLibraryPlaylists(data: any): { playlists: AccountPlaylist[]; continuation: string } {
   const playlists: AccountPlaylist[] = [];
   let continuation = "";
@@ -90,7 +75,6 @@ export function parseLibraryPlaylists(data: any): { playlists: AccountPlaylist[]
 
 const LOCKUP_LISTS = new Set(["LOCKUP_CONTENT_TYPE_PLAYLIST", "LOCKUP_CONTENT_TYPE_ALBUM", "LOCKUP_CONTENT_TYPE_PODCAST"]);
 
-/** One youtube.com playlist card: a lockupViewModel, or the older gridPlaylistRenderer / playlistRenderer. */
 export function webPlaylistOf(o: any): AccountPlaylist | null {
   const lvm = o?.lockupViewModel;
   if (lvm) {
@@ -123,7 +107,6 @@ export function webPlaylistOf(o: any): AccountPlaylist | null {
            subtitle: textOf(r.shortBylineText) || textOf(r.longBylineText), ...(saved ? { saved: true as const } : {}) };
 }
 
-/** Every playlist a youtube.com FEplaylist_aggregation page (or its continuation) lists, and the token for more. */
 export function parseYoutubePlaylists(data: any): { playlists: AccountPlaylist[]; continuation: string } {
   const playlists: AccountPlaylist[] = [];
   let continuation = "";
@@ -143,7 +126,6 @@ export function parseYoutubePlaylists(data: any): { playlists: AccountPlaylist[]
   return { playlists, continuation };
 }
 
-/** YouTube's list first, History right after Watch later and Liked videos, then YouTube Music's playlists it does not hold. */
 export function mergeAccountPlaylists(youtube: AccountPlaylist[], music: AccountPlaylist[], history?: AccountPlaylist): AccountPlaylist[] {
   const out: AccountPlaylist[] = [];
   for (const p of [...youtube, ...music]) if (!out.some((x) => x.playlistId === p.playlistId)) out.push(p);
@@ -155,7 +137,6 @@ export function mergeAccountPlaylists(youtube: AccountPlaylist[], music: Account
   return out;
 }
 
-/** What a library page holds, for the log: signed-in flag, renderers and the browse ids of its cards. */
 export function describeLibraryPage(data: any): string {
   const params = (data?.responseContext?.serviceTrackingParams ?? []).flatMap((s: any) => s?.params ?? []);
   const logged = params.find((p: any) => p?.key === "logged_in")?.value ?? "?";
@@ -174,13 +155,11 @@ export function describeLibraryPage(data: any): string {
 }
 
 const WEB = "https://www.youtube.com", MUSIC = "https://music.youtube.com";
-// a page every 1.5 s, as the subscription list reads; 10 pages per list at most
 const PAGE_GAP_MS = 1500;
 const MAX_PAGES = 10;
 
 type Parse = (data: any) => { playlists: AccountPlaylist[]; continuation: string };
 
-/** Every page of one list; each page's shape goes to the log. */
 async function readList(origin: string, browseId: string, parse: Parse, who: Ident): Promise<AccountPlaylist[]> {
   let r = await net.post(origin, "browse", { browseId }, who);
   if (r.status !== 200 || !r.data) throw new Error(`${browseId} ${r.status}`);
@@ -198,7 +177,6 @@ async function readList(origin: string, browseId: string, parse: Parse, who: Ide
   return out;
 }
 
-/** The account's whole playlist list with its History card, youtube.com's order first; an error only when neither site's list answers. */
 export async function fetchAccountPlaylists(who: Ident): Promise<AccountPlaylist[]> {
   const fail = (e: unknown) => { console.error(`[account] playlists: ${String(e).split("\n")[0]}`); return e instanceof Error ? e : new Error(String(e)); };
   const youtube = await readList(WEB, "FEplaylist_aggregation", parseYoutubePlaylists, who).catch(fail);
@@ -211,9 +189,6 @@ export async function fetchAccountPlaylists(who: Ident): Promise<AccountPlaylist
                                history instanceof Error ? undefined : history);
 }
 
-// ---- the last read, per identity ----
-
-// a fresh read waits 60 s after the last one
 export const READ_GAP_MS = 60_000;
 interface Cached { at: number; playlists: AccountPlaylist[] }
 const cachePath = (key: string) => join(dataDir(), "account", "playlists-" + encodeURIComponent(key) + ".json");
@@ -238,17 +213,14 @@ export function storeAccountPlaylists(key: string, playlists: AccountPlaylist[],
   writeFileAtomic(cachePath(key), JSON.stringify(c));
 }
 
-// identity -> when an edit last went through; a read begun before it is stale
 const editedAt = new Map<string, number>();
 
-/** After an edit went through: the list as it now stands, and the next fresh ask reads again. */
 export function patchAccountPlaylists(key: string, change: (list: AccountPlaylist[]) => AccountPlaylist[]): void {
   editedAt.set(key, Date.now());
   const c = cachedAccountPlaylists(key);
   storeAccountPlaylists(key, change(c ? c.playlists.slice() : []), 0);
 }
 
-/** @internal tests */
 export function forgetAccountPlaylistsForTest(): void { memo.clear(); editedAt.clear(); }
 
 export interface AccountPlaylistsDeps {
@@ -257,23 +229,16 @@ export interface AccountPlaylistsDeps {
   now?: () => number;
 }
 
-/**
- * The list for an identity: none while signed out; else the last read when it
- * is recent or not fresh asked, else read again. A failed read keeps the last.
- */
 export async function accountPlaylists(key: string, fresh: boolean, deps: AccountPlaylistsDeps)
   : Promise<{ signedIn: boolean; identity: string; playlists: AccountPlaylist[]; at: number }> {
   if (!(await deps.signedIn().catch(() => false))) return { signedIn: false, identity: key, playlists: [], at: 0 };
   const now = (deps.now ?? Date.now)();
   const c = cachedAccountPlaylists(key);
-  // at 0: an edit went through since, so a fresh ask reads again
   if (c && (!fresh || (c.at > 0 && now - c.at < READ_GAP_MS))) return { signedIn: true, identity: key, ...c };
-  // one read at a time per identity: a start and a Library open share it
   let p = reading.get(key);
   if (!p) {
     const begun = Date.now();
     p = deps.read().then((playlists) => {
-      // an edit landed mid-read: this list may predate it, so it stays stale
       if ((editedAt.get(key) ?? 0) >= begun) return { at: 0, playlists: cachedAccountPlaylists(key)?.playlists ?? playlists };
       storeAccountPlaylists(key, playlists, now);
       return { at: now, playlists };

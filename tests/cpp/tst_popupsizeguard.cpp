@@ -2,8 +2,6 @@
 #include <QWindow>
 #include "PopupSizeGuard.h"
 
-// A popup unsized at its show event gets 1 px, never 0: Wayland ends the client for 0. The event
-// is sent by hand, as offscreen already sizes a new platform window to 1x1.
 class TstPopupSizeGuard : public QObject {
     Q_OBJECT
 private slots:

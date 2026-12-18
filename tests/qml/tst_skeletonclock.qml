@@ -5,9 +5,6 @@ import "../../src/qml/components"
 import "../../src/qml/components/skeletonmodel.js" as SkeletonModel
 import "../../src/qml/views"
 
-// The shimmer clock runs while a skeleton is on screen and stops once none is:
-// a view's placeholders removed into its delegate pool stop counting.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_skeletonclock.qml
 Item {
     id: rootItem
     width: 900; height: 600
@@ -32,6 +29,18 @@ Item {
             verify(!SkeletonClock.sweep.running, "the clock stops with nothing on screen")
         }
 
+        function test_the_menu_gradient_stays_still_without_a_menu_bar() {
+            idle()
+            lone.visible = true
+            verify(SkeletonClock.sweep.running)
+            compare(SkeletonClock.menuSweepers, 0)
+            const at = () => Array.from(SkeletonClock.menuGradient.stops).map((s) => s.position + "/" + s.color).join(" ")
+            const sheen = SkeletonClock.sheen, was = at()
+            tryVerify(() => SkeletonClock.sheen !== sheen, 1000)
+            compare(at(), was)
+            lone.visible = false
+        }
+
         function test_a_lone_skeleton_runs_the_clock_while_shown() {
             idle()
             lone.visible = true
@@ -52,10 +61,8 @@ Item {
             SkeletonModel.addBlanks(m, 12)
             tryVerify(() => SkeletonClock.sweepers > 0, 2000, "placeholders on screen count in")
             verify(SkeletonClock.sweep.running)
-            // the load came back empty: the placeholders fade out into the pool
             m.clear()
             idle()
-            // and the pooled delegates count in again when reused
             SkeletonModel.addBlanks(m, 12)
             tryVerify(() => SkeletonClock.sweepers > 0, 2000, "reused placeholders count in")
             verify(SkeletonClock.sweep.running)

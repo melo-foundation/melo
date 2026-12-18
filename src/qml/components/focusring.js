@@ -1,12 +1,7 @@
 .pragma library
-// The theme's focus ring on `host`, built the first time the control takes focus while
-// the theme sets one, then kept and shown or hidden: a control never focused pays nothing.
-// focused, radius: functions the ring binds; box: optional { w, h } functions
 let comp = null
-// what says focus came from the keyboard: UiActivity in the app; a test may set its own
 let modality = null
 function setModality(m) { modality = m }
-// built on keyboard focus only; none to ask (a test, a preview) is any focus
 function byKeys(activity) {
     const m = modality !== null ? modality : activity
     return !m || m.keyFocus === true

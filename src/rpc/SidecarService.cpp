@@ -2,6 +2,9 @@
 #include "SidecarProcess.h"
 #include "RpcClient.h"
 #include "paths.h"
+#include "../core/BrowserRegistry.h"
+#include "../core/ProcessStarts.h"
+#include "../core/jsvalue.h"
 #include "../plugins/PluginJsGuard.h"
 
 #include <QCoreApplication>
@@ -19,12 +22,9 @@ SidecarService::SidecarService(QObject* parent)
       proc_(new SidecarProcess(this)),
       rpc_(new RpcClient(proc_, this)) {
     connect(proc_, &SidecarProcess::started, this, &SidecarService::initialize);
-    // The sidecar died. It is not ready again until initialize() has answered,
-    // which is what sets ready_ back to true.
     connect(proc_, &SidecarProcess::exited, this, [this] {
-        // a download dies with its process; a restart that needs one reports it again
         if (ytdlpState_ == QLatin1String("downloading")) setYtdlpStatus({}, 0, 0);
-        setStreamStats({});   // the tally is the sidecar's, and dies with it
+        setStreamStats({});
         if (!ready_) return;
         ready_ = false;
         emit readyChanged();
@@ -37,13 +37,15 @@ SidecarService::SidecarService(QObject* parent)
     });
     connect(rpc_, &RpcClient::notification, this,
             [this](const QString& method, const QJsonObject& params) {
+        if (method.startsWith(QLatin1String("secrets/"))) { emit secretsNotified(method, params); return; }
         emit notified(method, params);
         if (method == "library/changed") emit libraryChanged();
         else if (method == "library/delta") emit libraryDelta(params);
+        else if (method == "library/shown") emit libraryShown(params);
         else if (method == "job/done")
             emit jobDone(params["jobId"].toString(), params["ok"].toBool(), params["result"].toObject());
         else if (method == "plugins/changed")
-            emit pluginsChanged(params.value("plugins").toArray());
+            setPlugins(params.value("plugins").toArray());
         else if (method == "plugins/settingsChanged")
             emit pluginSettingsChanged(params.value("id").toString());
         else if (method == "ytdlp/stale")
@@ -76,7 +78,6 @@ void SidecarService::setStreamStats(const QString& line) {
 }
 
 int SidecarService::ytdlpTimeoutMs(int normalMs) const {
-    // the sidecar gives the binary 300 s and each SHA2-256SUMS file 30 s
     return ytdlpState_ == QLatin1String("downloading") ? normalMs + 330000 : normalMs;
 }
 
@@ -98,22 +99,17 @@ void SidecarService::initialize() {
     const QString dataDir = meloConfigDir();
     const QString musicDir = QStandardPaths::writableLocation(QStandardPaths::MusicLocation);
 #ifdef Q_OS_WIN
-    // user-writable self-updating copy under the config dir, seeded from the
-    // yt-dlp.exe bundled beside melo.exe (CI deploy)
     const QString ytdlp = meloConfigDir() + "/bin/yt-dlp.exe";
     const QString ytdlpSeed = meloAppDir() + "/yt-dlp.exe";
 #else
-    // Never seeded from PATH: a distro's yt-dlp can be months old and would
-    // count as fresh for a day. The sidecar downloads the signed release.
-    const QString shared = QDir::homePath() + "/.local/share/melo/bin/yt-dlp";
-    // MELO_CONFIG_DIR: a test instance updates its own copy, never the user's binary
+    const QString shared = QDir::homePath() + "/.local/share/" + meloAppName() + "/bin/yt-dlp";
+    const QString release = QDir::homePath() + "/.local/share/melo/bin/yt-dlp";
     const bool own = !qEnvironmentVariableIsEmpty("MELO_CONFIG_DIR");
     const QString ytdlp = own ? meloConfigDir() + "/bin/yt-dlp" : shared;
-    const QString ytdlpSeed = own && QFileInfo::exists(shared) ? shared : QString();
+    const QString seedFrom = own ? shared : release;
+    const QString ytdlpSeed = seedFrom != ytdlp && QFileInfo::exists(seedFrom) ? seedFrom : QString();
 #endif
 
-    // The silence scan's ffmpeg: beside the binary in an install or AppImage,
-    // the vendored build in a dev tree, else empty and the sidecar uses PATH.
 #ifdef Q_OS_WIN
     QString ffmpeg = meloAppDir() + QStringLiteral("/ffmpeg.exe");
 #else
@@ -124,8 +120,6 @@ void SidecarService::initialize() {
 #endif
     if (!QFileInfo(ffmpeg).isExecutable()) ffmpeg.clear();
 
-    // The plugin sandbox launcher, found the way ffmpeg is. Empty keeps plugins
-    // with a sidecar entry from starting on Linux and Windows.
     QString pluginBox;
 #if defined(Q_OS_LINUX) || defined(Q_OS_WIN)
 #ifdef Q_OS_WIN
@@ -140,6 +134,29 @@ void SidecarService::initialize() {
     else pluginBox = QDir::toNativeSeparators(pluginBox);
 #endif
 
+#ifdef Q_OS_WIN
+    QString readings = meloAppDir() + QStringLiteral("/melo-mecab.exe");
+#else
+    QString readings = meloAppDir() + QStringLiteral("/melo-mecab");
+#endif
+    QString readingsDic;
+#ifdef MELO_DEV_READINGS
+    if (!QFileInfo::exists(readings)) readings = QStringLiteral(MELO_DEV_READINGS);
+    readingsDic = meloReadingsDic(readings, QStringLiteral(MELO_DEV_READINGS), QStringLiteral(MELO_DEV_READINGS_DIC));
+#endif
+    if (!QFileInfo(readings).isExecutable()) readings.clear();
+    else readings = QDir::toNativeSeparators(readings);
+    if (!readingsDic.isEmpty()) readingsDic = QDir::toNativeSeparators(readingsDic);
+
+    QString smb;
+#if defined(Q_OS_LINUX)
+    smb = meloAppDir() + QStringLiteral("/melo-smb");
+#ifdef MELO_DEV_SMB
+    if (!QFileInfo::exists(smb)) smb = QStringLiteral(MELO_DEV_SMB);
+#endif
+    if (!QFileInfo(smb).isExecutable()) smb.clear();
+#endif
+
     const bool dark = QGuiApplication::styleHints()->colorScheme() != Qt::ColorScheme::Light;
 
     QJsonObject params{
@@ -149,10 +166,14 @@ void SidecarService::initialize() {
         {"ytdlpSeedPath", ytdlpSeed},
         {"ffmpegPath", ffmpeg},
         {"pluginBoxPath", pluginBox},
+        {"readingsPath", readings},
+        {"smbPath", smb},
+        {"readingsDicPath", readingsDic},
         {"osPrefersDark", dark},
         {"appVersion", QCoreApplication::applicationVersion()},
+        {"appName", meloAppName()},
     };
-    auto* c = rpc_->call("initialize", params, 15000);
+    auto* c = rpc_->call("initialize", withProcessStarts(params), 15000);
     connect(c, &RpcCall::finished, this, [this](const QJsonValue& r) {
         std::fprintf(stderr, "[melo] sidecar ready: %s\n",
                      QJsonDocument(r.toObject()).toJson(QJsonDocument::Compact).constData());
@@ -164,17 +185,13 @@ void SidecarService::initialize() {
     });
 }
 
-// The QML entry points refuse a call chain that started in plugin JS: a
-// plugin can call melo's own QML functions, and those call these.
 static bool refusedForPlugin(const QString& method) { return meloRefusePluginCall(method); }
 
-// An rpc answer is built in the callback's engine: the sidecar is shared with
-// other engines, and qjsEngine(this) names only the first to wrap it.
-static void answer(QObject* self, const QJSValue& cb, const QVariantMap& reply) {
+static void answer(QObject* self, const QJSValue& cb, const QJsonObject& reply) {
     if (!cb.isCallable()) return;
     QJSEngine* e = meloValueEngine(cb);
     if (!e) e = qjsEngine(self);
-    if (e) cb.call({ e->toScriptValue(reply) });
+    if (e) cb.call({ rpcAnswer(e, reply) });
 }
 
 void SidecarService::search(const QString& query, const QVariantMap& filters) {
@@ -209,18 +226,21 @@ void SidecarService::rpc(const QString& method, const QVariantMap& params,
                          const QJSValue& callback, int timeoutMs) {
     auto cb = std::make_shared<QJSValue>(callback);
     if (refusedForPlugin(method)) {
-        // answered later, once the plugin's JS is off the stack
         QMetaObject::invokeMethod(this, [this, cb] {
             answer(this, *cb, {{"ok", false}, {"error", QStringLiteral("refused: called from plugin code")}});
         }, Qt::QueuedConnection);
         return;
     }
-    auto* c = call(method, QJsonObject::fromVariantMap(params), timeoutMs);
-    connect(c, &RpcCall::finished, this, [this, cb](const QJsonValue& r) {
-        answer(this, *cb, {{"ok", true}, {"result", r.toVariant()}});
+    auto* c = call(method, rpcParams(withBrowserRegistry(method, params)), timeoutMs);
+    connect(c, &RpcCall::finished, this, [this, cb, method](const QJsonValue& r) {
+        const QJsonObject started = browserStartParams(method, r);
+        if (!started.isEmpty()) call(QStringLiteral("signin/browserStart"), started, 5000);
+        answer(this, *cb, {{"ok", true}, {"result", r}});
     });
-    connect(c, &RpcCall::failed, this, [this, cb](int, const QString& m) {
-        answer(this, *cb, {{"ok", false}, {"error", m}});
+    connect(c, &RpcCall::failed, this, [this, cb](int, const QString& m, const QJsonValue& data) {
+        QJsonObject a{{"ok", false}, {"error", m}};
+        if (data.isObject()) a["data"] = data;
+        answer(this, *cb, a);
     });
 }
 
@@ -228,7 +248,7 @@ void SidecarService::listPlugins() {
     if (refusedForPlugin(QStringLiteral("plugins/list"))) return;
     auto* c = call("plugins/list", {}, 10000);
     connect(c, &RpcCall::finished, this, [this](const QJsonValue& r) {
-        emit pluginsChanged(r.toObject().value("plugins").toArray());
+        setPlugins(r.toObject().value("plugins").toArray());
     });
     connect(c, &RpcCall::failed, this, [this](int, const QString& m) {
         emit rpcFailed("plugins/list", m);
@@ -239,7 +259,7 @@ void SidecarService::setPluginEnabled(const QString& id, bool on) {
     if (refusedForPlugin(QStringLiteral("plugins/setEnabled"))) return;
     auto* c = call("plugins/setEnabled", QJsonObject{{"id", id}, {"on", on}}, 10000);
     connect(c, &RpcCall::finished, this, [this](const QJsonValue& r) {
-        emit pluginsChanged(r.toObject().value("plugins").toArray());
+        setPlugins(r.toObject().value("plugins").toArray());
     });
     connect(c, &RpcCall::failed, this, [this](int, const QString& m) {
         emit rpcFailed("plugins/setEnabled", m);
@@ -251,7 +271,7 @@ void SidecarService::setPluginGrants(const QString& id, const QJsonObject& grant
     auto* c = call("plugins/setGrants",
                    QJsonObject{{"id", id}, {"grants", grants}}, 10000);
     connect(c, &RpcCall::finished, this, [this](const QJsonValue& r) {
-        emit pluginsChanged(r.toObject().value("plugins").toArray());
+        setPlugins(r.toObject().value("plugins").toArray());
     });
     connect(c, &RpcCall::failed, this, [this](int, const QString& m) {
         emit rpcFailed("plugins/setGrants", m);
@@ -262,7 +282,7 @@ void SidecarService::rescanPlugins() {
     if (refusedForPlugin(QStringLiteral("plugins/rescan"))) return;
     auto* c = call("plugins/rescan", QJsonObject{}, 10000);
     connect(c, &RpcCall::finished, this, [this](const QJsonValue& r) {
-        emit pluginsChanged(r.toObject().value("plugins").toArray());
+        setPlugins(r.toObject().value("plugins").toArray());
     });
     connect(c, &RpcCall::failed, this, [this](int, const QString& m) {
         emit rpcFailed("plugins/rescan", m);
@@ -281,8 +301,8 @@ void SidecarService::pluginSearch(const QString& sourceId, const QString& query,
         emit pluginSearchResults(sourceId, o.value("tracks").toArray(),
                                  o.value("continuation").toString(), append, query);
     });
-    connect(c, &RpcCall::failed, this, [this, sourceId, query](int, const QString&) {
-        emit pluginSearchFailed(sourceId, query);
+    connect(c, &RpcCall::failed, this, [this, sourceId, query](int, const QString& m, const QJsonValue& data) {
+        emit pluginSearchFailed(sourceId, query, m, data.toObject().toVariantMap());
     });
 }
 
@@ -290,7 +310,7 @@ void SidecarService::sendPlayerEvent(const QString& type, const QVariantMap& pay
     if (!ready()) return;
     call("player/event",
          QJsonObject{{"type", type}, {"payload", QJsonObject::fromVariantMap(payload)}},
-         5000);   // result ignored
+         5000);
 }
 
 int SidecarService::requestsInFlight() const { return rpc_ ? rpc_->inFlight() : 0; }

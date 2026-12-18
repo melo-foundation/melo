@@ -3,52 +3,66 @@ import QtQuick.Controls as QQC
 import ".."
 import "../components"
 import "../components/creatorpage.js" as CP
+import "../components/names.js" as Names
 
-// Channel page, shaped like YouTube Music's artist page: banner, avatar, name,
-// Subscribe, Play / Shuffle / Radio, then the shelves (creatorpage.js decides
-// which). A shelf's More opens its whole list here, or a playlist in the
-// playlist view. Back walks the creators opened from this page, then leaves.
-// Discography mode swaps the shelves for ChannelDiscography under the same header.
 HostedView {
     id: view
-    // a container scope: everything on the page
     readonly property string themeScope: "channel"
     property var trackMenu: null
-    // the sidecar call; a test hands in its own
     property var rpc: (method, params, cb) => sidecar.rpc(method, params, cb)
     readonly property var subs: typeof Subscriptions !== "undefined" ? Subscriptions : null
     readonly property bool hasPlayer: typeof PlayerState !== "undefined"
     signal back()
     signal openPlaylist(string playlistId, string title, var album)
+    signal openTracks(string id, string title, var tracks)
     signal playlistMenu(string playlistId, string title, var album, real sceneX, real sceneY, var creator)
     signal creatorMenu(var ref, real sceneX, real sceneY)
-    signal linkMenu(var creator, real sceneX, real sceneY)   // the header's ⋯: Copy link, Open in browser
-    // "library-layout", shared by every list: grid | list | compact
+    signal linkMenu(var creator, real sceneX, real sceneY)
     property string layout: "grid"
     signal changeLayout(string mode)
 
-    // ---------- geometry: the music grids' tile math ----------
     readonly property int availW: Math.max(0, width - GridUi.padX - Theme.mainScrollGutter)
     readonly property int cols: GridUi.colsFor(availW, GridUi.growth)
     readonly property real cellW: GridUi.cellWFor(availW, GridUi.growth)
 
-    // ---------- state ----------
-    property var ref: null              // { id, name } as asked
-    property var creator: null          // creator/sections' creator
+    property var ref: null
+    property var group: null
+    property string ytId: ""
+    readonly property bool hasYoutube: view.ytId.length > 0 || (!!view.ref && !!view.ref.videoId)
+    property var early: ({})
+    property var creator: null
     property var hdr: CP.header(null)
     property bool loading: false
     property string error: ""
-    property var sections: []           // creatorpage.js sections; secModel mirrors them
-    property int gen: 0                 // a reply for an older open is dropped
-    property var history: []            // earlier creators of this visit, for Back
-    property string mode: "page"        // "page" | "list" (a More)
-    property var rawSections: []        // creator/sections' sections, for Discography
+    property var sections: []
+    property int gen: 0
+    property var history: []
+    property string mode: "page"
+    property var rawSections: []
     ListModel { id: secModel }
 
-    // Page (the shelves) or Discography (the whole list), kept as a setting
+    property var presses: Names.shownPresses()
+    function applyShown(changes) {
+        disco.applyShown(changes)
+        Names.takeShown(presses, changes, showNow)
+    }
+    function rowPress(id, down) { Names.rowPress(presses, id, down, showNow) }
+    signal shelfShown(string key, int at, var item)
+    function showNow(changes) {
+        const owner = view.creator ? view.creator.name : ""
+        for (const c of changes) {
+            for (const p of CP.showIn(view.sections, c, owner)) view.shelfShown(p.section.key, p.at, p.item)
+            const places = CP.showIn([{ items: view.listItems }], c, owner)
+            if (places.length) {
+                view.listItems = view.listItems.slice()
+                for (const p of places) listModel.set(p.at, CP.rowOf(p.item, p.at))
+            }
+        }
+    }
+
     readonly property bool hasSettings: typeof Settings !== "undefined" && Settings !== null
     property string pageMode: hasSettings && Settings.uiGet("channel-mode", "page") === "discography" ? "discography" : "page"
-    readonly property bool discoShown: view.pageMode === "discography" && view.mode === "page" && view.error.length === 0
+    readonly property bool discoShown: view.pageMode === "discography" && view.mode === "page" && view.error.length === 0 && view.hasYoutube
     function setPageMode(m) {
         if (m === view.pageMode) return
         view.pageMode = m
@@ -56,7 +70,6 @@ HostedView {
         view.mode = "page"
         view.syncDisco()
     }
-    // Discography shows the creator once it is known, skeletons until then
     function syncDisco() {
         if (view.pageMode !== "discography") return
         if (view.creator) disco.show(view.creator, view.rawSections)
@@ -66,12 +79,14 @@ HostedView {
 
     function sectionAt(key) { return view.sections.find((s) => s.key === key) || null }
 
-    // the section rows, set in place so a shelf's delegate (and its skeletons) persist
     function syncSections() {
         const secs = view.sections
         for (let i = 0; i < secs.length; i++) {
             const r = { key: secs[i].key, title: secs[i].title, layout: secs[i].layout,
-                        hasMore: !!secs[i].more, loading: secs[i].loading === true }
+                        hasMore: !!secs[i].more, loading: secs[i].loading === true,
+                        sourceName: secs[i].sourceName || "", sourceHead: secs[i].sourceHead === true,
+                        error: secs[i].error || "", owner: secs[i].owner || "", peopleRow: secs[i].people === true,
+                        offer: secs[i].offer || "" }
             if (i < secModel.count) secModel.set(i, r)
             else secModel.append(r)
         }
@@ -79,18 +94,17 @@ HostedView {
         for (const s of secs) view.sectionFilled(s.key)
     }
 
-    // push: opened from this page, so Back comes back to it
     function open(r, push) {
-        if (!r || !(r.id || r.videoId)) return
+        if (!r || !(r.id || r.videoId || (r.artist === true && (r.owner || r.name)))) return
         if (push && view.ref) {
             view.history = view.history.concat([{ ref: view.ref, creator: view.creator, hdr: view.hdr, about: view.about, raw: view.rawSections,
-                                                  sections: view.sections, y: flick.contentY }])
+                                                  sections: view.sections, y: flick.contentY, group: view.group, ytId: view.ytId }])
         } else if (!push) view.history = []
         load(r)
     }
     function load(r) {
         const g = ++view.gen
-        console.log("[channel-ui] open " + (r.id || "video " + r.videoId))
+        console.log("[channel-ui] open " + (r.id || (r.videoId ? "video " + r.videoId : "artist " + (r.owner || "name"))))
         const t0 = Date.now()
         view.mode = "page"
         view.ref = r
@@ -101,6 +115,9 @@ HostedView {
         view.aboutLoading = false
         view.error = ""
         view.loading = true
+        view.group = null
+        view.early = ({})
+        view.ytId = r.id || ""
         view.hdr = Object.assign(CP.header(null), { name: r.name || "" })
         view.sections = CP.skeletonSections(view.cols)
         syncSections()
@@ -108,8 +125,7 @@ HostedView {
         view.rawSections = []
         if (view.pageMode !== "discography") disco.reset()
         view.syncDisco()
-        // a video's channel: found first, then opened as any other
-        if (!r.id) {
+        if (!r.id && r.videoId) {
             view.rpc("creator/resolve", { videoId: r.videoId, name: r.name || "" }, (res) => {
                 if (g !== view.gen) return
                 const c = res.ok && res.result && res.result.id ? res.result : null
@@ -121,10 +137,84 @@ HostedView {
             })
             return
         }
-        view.rpc("creator/sections", { id: r.id }, (res) => {
+        view.rpc("artist/page", { id: r.id || "", owner: r.owner || "", name: r.name || "", token: g },
+                 (res) => view.pageLanded(g, r, res.ok && res.result ? res.result : null))
+        if (r.id) view.loadYoutube(g, r.id, t0)
+    }
+
+    function pageLanded(g, r, page) {
+        if (g !== view.gen) return
+        view.group = page
+        const lib = page ? CP.librarySection(page.library, page.name || r.name || "") : null
+        const libAlbums = page ? CP.libraryAlbumSection(page.libraryAlbums) : null
+        let secs = CP.withPart(view.sections, "library", "", (lib ? [lib] : []).concat(libAlbums ? [libAlbums] : [])
+                                                                 .concat(CP.offerSections(page ? page.offers : [])))
+        const yt = page && page.youtube ? page.youtube : view.ytId
+        if (!yt) secs = CP.withPart(secs, "youtube", "", [])
+        for (const slot of page ? page.slots : [])
+            secs = CP.withPart(secs, "source", slot.owner, view.early[slot.owner] ? CP.slotSections(slot, view.early[slot.owner])
+                                                                                   : CP.slotSkeleton(slot, view.cols))
+        view.sections = secs
+        if (!view.ytId && yt) { view.ytId = yt; view.loadYoutube(g, yt, Date.now()) }
+        if (!yt) {
+            view.loading = false
+            view.hdr = Object.assign(CP.header(null), { name: (page && page.name) || r.name || "", meta: "Artist", kind: "artist" })
+            for (const o in view.early) view.headFrom(view.early[o])
+            if (!secs.length) view.error = "Nothing by " + (view.hdr.name || "this artist") + " here"
+        }
+        view.early = ({})
+        syncSections()
+        console.log("[channel-ui] artist " + (page ? page.group : "-") + " library=" + (lib ? lib.items.length : 0)
+                    + " youtube=" + (yt || "-") + " sources=" + (page ? page.slots.map((x) => x.source).join(",") : "-"))
+    }
+
+    function artistSection(p) {
+        if (!p || p.token !== view.gen) return
+        if (!view.group) { const e = Object.assign({}, view.early); e[p.owner] = p; view.early = e; return }
+        const slot = view.group.slots.find((x) => x.owner === p.owner)
+        if (!slot) return
+        view.sections = CP.withPart(view.sections, "source", p.owner, CP.slotSections(slot, p))
+        if (!view.creator) view.headFrom(p)
+        syncSections()
+    }
+    function headFrom(p) {
+        if (!p || p.ok === false || view.hdr.avatar) return
+        if (p.picture) view.hdr = Object.assign({}, view.hdr, { avatar: p.picture, banner: p.banner || view.hdr.banner || "" })
+    }
+    function retrySource(owner) {
+        const slot = view.group ? view.group.slots.find((x) => x.owner === owner) : null
+        if (!slot) return
+        const g = view.gen
+        view.sections = CP.withPart(view.sections, "source", owner, CP.slotSkeleton(slot, view.cols))
+        syncSections()
+        view.rpc("artist/source", { owner: owner, token: g }, (res) => {
+            if (g !== view.gen) return
+            view.artistSection(res.ok && res.result ? res.result : { token: g, owner: owner, ok: false })
+        })
+    }
+
+    function answerOffer(owner, same) {
+        if (!view.group || !view.group.owner) return
+        const g = view.gen, r = view.ref
+        view.rpc(same ? "artist/link" : "artist/apart", { owner: view.group.owner, with: owner }, (res) => {
+            if (g !== view.gen) return
+            if (same) { view.load(r); return }
+            view.sections = view.sections.filter((x) => x.key !== "offer~" + owner)
+            syncSections()
+        })
+    }
+
+    function loadYoutube(g, id, t0) {
+        view.rpc("creator/sections", { id: id }, (res) => {
             if (g !== view.gen) return
             view.loading = false
             if (!res.ok || !res.result || !res.result.creator) {
+                const others = view.sections.filter((x) => CP.isLibraryKey(x.key) || CP.isSourceKey(x.key))
+                if (others.length || (view.group && view.group.slots.length)) {
+                    view.sections = others
+                    syncSections()
+                    return
+                }
                 view.sections = []
                 syncSections()
                 view.error = (res.error && (res.error.message || res.error)) || "Channel not found"
@@ -135,9 +225,7 @@ HostedView {
             view.creator = c
             view.rawSections = res.result.sections || []
             view.hdr = page.header
-            view.sections = page.sections
-            // the top ten's request goes out before the shelves fill, so songs 6–10 keep
-            // their skeleton places while it is out (and the columns do not re-split)
+            view.sections = CP.withPart(view.sections, "youtube", "", page.sections)
             view.loadDetails(g)
             syncSections()
             view.syncDisco()
@@ -150,7 +238,6 @@ HostedView {
         })
     }
 
-    // the channel's About panel: views, joined, country, links, its description
     property var about: null
     property bool aboutLoading: false
     function loadAbout(g) {
@@ -162,7 +249,6 @@ HostedView {
         })
     }
 
-    // the top songs' playlist: their durations and albums
     property bool detailsPending: false
     function loadDetails(g) {
         const sec = view.sectionAt("topSongs")
@@ -180,11 +266,9 @@ HostedView {
             view.sectionFilled("topSongs")
         })
     }
-    // two columns of songs from the width the card shelves below gain their fifth column (GridUi.colsFor), so both change together
     readonly property int songColsFrom: 5
     readonly property bool wideSongs: view.cols >= view.songColsFrom
 
-    // A channel tab's first page, under its sort when it has one
     function fetchTab(id, tab, sort, cb) {
         view.rpc("creator/tab", { id: id, tab: tab }, (r) => {
             if (!r.ok || !r.result) { cb(null); return }
@@ -194,7 +278,6 @@ HostedView {
             view.rpc("creator/tabMore", { id: id, token: token }, (m) => cb(m.ok ? m.result : null))
         })
     }
-    // a tab that fails is asked once more before its shelf goes
     function loadTab(g, sec, again) {
         if (!sec) return
         fetchTab(view.creator.id, sec.tab, sec.sort, (page) => {
@@ -212,18 +295,18 @@ HostedView {
         })
     }
 
-    // ViewHost: the creator on show and the way back; none while a page or a More is up
     property real restoreY: NaN
     function snapshot() {
         if (loading || view.mode !== "page" || !view.ref) return null
         return ({ cur: { ref: view.ref, creator: view.creator, hdr: view.hdr, about: view.about, raw: view.rawSections,
-                         sections: view.sections }, history: view.history, y: flick.contentY })
+                         sections: view.sections, group: view.group, ytId: view.ytId }, history: view.history, y: flick.contentY })
     }
     function restore(k) {
         const h = k.cur
         ++view.gen
         view.history = k.history
         view.ref = h.ref; view.creator = h.creator; view.hdr = h.hdr; view.sections = h.sections; view.about = h.about; view.aboutLoading = false; view.rawSections = h.raw
+        view.group = h.group || null; view.ytId = h.ytId !== undefined ? h.ytId : (h.ref && h.ref.id) || ""
         view.loading = false; view.error = ""
         syncSections()
         view.refreshSub()
@@ -245,6 +328,7 @@ HostedView {
             view.history = view.history.slice(0, -1)
             ++view.gen
             view.ref = h.ref; view.creator = h.creator; view.hdr = h.hdr; view.sections = h.sections; view.about = h.about; view.aboutLoading = false; view.rawSections = h.raw
+            view.group = h.group || null; view.ytId = h.ytId !== undefined ? h.ytId : (h.ref && h.ref.id) || ""
             view.loading = false; view.error = ""
             syncSections()
             view.refreshSub()
@@ -256,7 +340,6 @@ HostedView {
         view.back()
     }
 
-    // ---------- subscribe ----------
     property bool subscribed: false
     function refreshSub() {
         const r = CP.channelRef(view.creator)
@@ -275,7 +358,6 @@ HostedView {
         else view.subs.subscribe(ch)
     }
 
-    // ---------- play ----------
     readonly property var playTracks: CP.playable(view.sections)
     function playAll(shuffle) {
         const ts = view.playTracks.slice()
@@ -286,11 +368,10 @@ HostedView {
     }
     function radio() { if (view.playTracks.length) Player.startRadio(view.playTracks[0].id) }
 
-    // a click on an item; list: the items it sits among, so a track plays from there
     function activate(item, list) {
         if (!item) return
         if (item.type === "track") {
-            if (item.live) { Player.playTrackData(item.track); return }
+            if (item.live) { Player.playTrackData(Names.playerTrack(item.track)); return }
             const ts = CP.tracksOf(list)
             const at = ts.findIndex((t) => t.id === item.track.id)
             Player.playQueue(ts, Math.max(0, at))
@@ -298,20 +379,23 @@ HostedView {
             view.openPlaylist(item.playlistId, item.title, item.album || null)
         } else if (item.type === "creator" || item.type === "show") {
             view.open(item.ref, true)
+        } else if (item.type === "palbum") {
+            view.openAlbum(item)
+        } else if (item.type === "lalbum") {
+            view.openTracks("album:" + item.album, item.title, typeof Library !== "undefined" ? Library.albumTracks(item.album) : [])
         }
     }
     function menuFor(item, sx, sy) {
-        if (!item) return
+        if (!item || item.type === "palbum" || item.type === "lalbum" || (item.ref && item.ref.artist)) return
         if (item.type === "track") { if (view.trackMenu) view.trackMenu(item.track, sx, sy) }
         else if (item.type === "release" || item.type === "playlist")
             view.playlistMenu(item.playlistId, item.title, item.album || null, sx, sy, item.creator)
         else view.creatorMenu(item.ref, sx, sy)
     }
 
-    // ---------- More: a section's whole list ----------
     property string listTitle: ""
     property var listItems: []
-    property var listMore: null         // { tab } while a tab has another page
+    property var listMore: null
     property string listCont: ""
     property bool listFetching: false
     ListModel { id: listModel }
@@ -320,6 +404,7 @@ HostedView {
         const m = sec ? sec.more : null
         if (!m) return
         if (m.kind === "playlist") { view.openPlaylist(m.playlistId, m.title, null); return }
+        if (m.kind === "items") { view.showList(m.title, sec.items); return }
         const g = view.gen
         view.mode = "list"
         view.listTitle = m.title
@@ -350,6 +435,36 @@ HostedView {
             })
         }
     }
+    function showList(title, items) {
+        view.mode = "list"
+        view.listTitle = title
+        view.listItems = items
+        view.listCont = ""
+        view.listMore = null
+        view.listFetching = false
+        CP.applyRows(listModel, items)
+        grid.positionViewAtBeginning()
+        moreList.positionViewAtBeginning()
+    }
+    function openAlbum(item) {
+        const g = view.gen, title = item.title
+        view.mode = "list"
+        view.listTitle = title
+        view.listItems = []
+        view.listCont = ""
+        view.listMore = null
+        view.listFetching = true
+        CP.applyRows(listModel, CP.placeholders(view.cols * 2))
+        grid.positionViewAtBeginning()
+        moreList.positionViewAtBeginning()
+        view.rpc("artist/album", { source: item.source, id: item.albumId }, (r) => {
+            if (g !== view.gen || view.mode !== "list" || view.listTitle !== title) return
+            view.listFetching = false
+            const tracks = r.ok && r.result && r.result.tracks ? Array.from(r.result.tracks) : []
+            view.listItems = CP.itemsOf(tracks.map((t) => ({ type: "track", track: t })), view.hdr.name)
+            CP.applyRows(listModel, view.listItems)
+        })
+    }
     function listMoreNow() {
         if (view.listFetching || !view.listCont.length || view.mode !== "list") return
         const g = view.gen, title = view.listTitle
@@ -372,23 +487,18 @@ HostedView {
         if (v.count && ((v.contentHeight > 0 && v.contentHeight <= v.height) || v.atYEnd)) listMoreNow()
     }
 
-    // headerGrid: the top bar is a row of the window's grid: Back, the modes and the layout cells
-    // sharing its rules, the frame's at the sides
     readonly property bool ruled: Theme.headerGrid
     readonly property real rule: Theme.gridRule
     readonly property real cellH: Theme.ctl(26) + 2 * rule
     readonly property color ruleColour: Theme.roleColour(Theme.scoped("border", view))
-    // ---------- top bar ----------
     Item {
         id: topBar
         x: view.ruled ? 0 : GridUi.padLeft
         y: view.ruled ? 0 : Theme.pageHeaderAir
         z: view.ruled ? 1 : 0
         width: view.ruled ? parent.width : Math.max(0, parent.width - GridUi.padX)
-        // its tallest control; stacked, the Page / Discography strip under Back and the layout
         readonly property real rowH: view.ruled ? view.cellH : Math.max(backBtn.height, layoutTgl.height, modeBox.visible && !stacked ? modeBox.height : 0,
                                               listTitleText.text.length ? listTitleText.height : 0)
-        // too narrow for Back, the strip and the layout on one line: the strip wraps to a second
         readonly property bool stacked: modeBox.visible && backBtn.implicitWidth + modeBox.width + layoutTgl.width + Theme.gap(24) > width
         height: view.ruled ? (stacked ? 2 * view.cellH - view.rule : view.cellH)
               : stacked ? rowH + Theme.gap(6) + modeBox.height : rowH
@@ -412,9 +522,8 @@ HostedView {
             readonly property string themeLabel: "Back"
             x: view.ruled ? Theme.ctl(9) : 0
             y: Math.round((topBar.rowH - height) / 2)
-            text: "← Back"
+            text: Theme.mark("back") + " " + qsTr("Back")
             ink: Theme.linkButtons ? "link" : backMa.containsMouse ? "text" : "textDim"
-            // a cell of the grid's tool row speaks as its other keys do
             step: view.ruled && Theme.typeOn ? "label@12" : ""
             font { pixelSize: Theme.fs(12, view.ruled ? "label" : ""); family: Theme.fontFamily
                    weight: view.ruled ? Theme.fw(Font.Normal, "label@12") : Font.Normal }
@@ -431,7 +540,6 @@ HostedView {
             layout: view.layout
             onChanged_: (mode) => view.changeLayout(mode)
         }
-        // Page / Discography
         Item {
             id: modeBox
             objectName: "channelModes"
@@ -439,7 +547,7 @@ HostedView {
                : topBar.stacked ? 0 : layoutTgl.x - Theme.gap(12) - width
             y: view.ruled ? (topBar.stacked ? view.cellH - view.rule : 0)
                : topBar.stacked ? topBar.rowH + Theme.gap(6) : Math.round((topBar.rowH - height) / 2)
-            visible: view.mode === "page"
+            visible: view.mode === "page" && view.hasYoutube
             width: modeRow.width; height: view.ruled ? view.cellH : 26
             SegmentTrack { readonly property string themeScope: "channel.modes"; readonly property string themeLabel: "Page and Discography track"; strip: modeRow; style: Theme.chips; separator: Theme.chipSeparator }
             Row {
@@ -489,20 +597,18 @@ HostedView {
         font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
     }
 
-    // ---------- the page ----------
     Flickable {
         id: flick
         objectName: "channelPage"
         QQC.ScrollBar.vertical: flickBar
         anchors.top: topBar.bottom
-        // in the grid the page runs from rule to frame; its column keeps the page inset, the banner runs past it
         anchors.topMargin: view.ruled ? 0 : Theme.pageHeaderAir
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         anchors.bottomMargin: view.ruled ? 0 : GridUi.padBottom
         anchors.leftMargin: view.ruled ? 0 : GridUi.padLeft; anchors.rightMargin: view.ruled ? 0 : GridUi.padRight
-        visible: view.mode === "page" && view.pageMode === "page" && view.error.length === 0
+        visible: view.mode === "page" && (view.pageMode === "page" || !view.hasYoutube) && view.error.length === 0
         contentHeight: pageCol.implicitHeight + 20
         clip: true
 
@@ -512,9 +618,7 @@ HostedView {
             width: parent.width - Theme.mainScrollGutter - (view.ruled ? GridUi.padLeft + GridUi.padRight : 0)
             spacing: Theme.gap(18)
 
-            // ---- header: ChannelHeader sits here in Page mode ----
             Item { id: pageSlot; width: parent.width; height: head.height }
-            // ---- shelves ----
             Repeater {
                 model: secModel
                 Column {
@@ -525,8 +629,18 @@ HostedView {
                     required property string layout
                     required property bool hasMore
                     required property bool loading
-                    readonly property bool people: key === "similar"
-                    // songs are rows in every layout; in list and compact every shelf is
+                    required property string sourceName
+                    required property bool sourceHead
+                    required property string error
+                    required property string owner
+                    required property bool peopleRow
+                    required property string offer
+                    readonly property bool people: key === "similar" || peopleRow
+                    readonly property bool failed: layout === "error"
+                    readonly property bool overflow: {
+                        const s = view.sections.find((x) => x.key === secCol.key)
+                        return !!s && CP.hasMore(s, view.cols, view.layout, view.wideSongs)
+                    }
                     readonly property bool songRows: layout === "rows"
                     readonly property bool asRows: !people && (songRows || view.layout !== "grid")
                     readonly property bool compact: view.layout === "compact"
@@ -534,7 +648,6 @@ HostedView {
                     spacing: Theme.gap(8)
                     objectName: "section-" + key
 
-                    // the items behind the rows, for clicks
                     property var items: []
                     ListModel { id: rowsModel }
                     function fill() {
@@ -543,24 +656,97 @@ HostedView {
                         const n = s.loading ? CP.placeholderCount(s, view.cols, view.layout, view.wideSongs)
                                             : CP.shownCount(s, view.cols, view.layout, view.wideSongs)
                         secCol.items = s.loading ? [] : s.items.slice(0, n)
-                        // wide, the songs past the page's five hold their places until they land
                         const pad = secCol.key === "topSongs" && view.detailsPending && view.wideSongs
                                     ? Math.max(0, CP.songsFor(true) - secCol.items.length) : 0
                         CP.applyRows(rowsModel, s.loading ? CP.placeholders(n) : secCol.items.concat(CP.placeholders(pad)))
+                    }
+                    function itemShown(at, item) {
+                        if (at >= items.length) return
+                        items = items.slice()
+                        items[at] = item
+                        rowsModel.set(at, CP.rowOf(item, at))
                     }
                     Component.onCompleted: fill()
                     Connections {
                         target: view
                         function onSectionFilled(k) { if (k === secCol.key) secCol.fill() }
+                        function onShelfShown(k, at, item) { if (k === secCol.key) secCol.itemShown(at, item) }
                         function onColsChanged() { secCol.fill() }
                         function onLayoutChanged() { secCol.fill() }
                         function onWideSongsChanged() { secCol.fill() }
                     }
 
+                    Row {
+                        objectName: "sourceHead-" + secCol.key
+                        visible: secCol.sourceHead
+                        height: visible ? Theme.sp(22) : 0
+                        spacing: Theme.gap(6)
+                        readonly property string themeScope: "channel.source"
+                        readonly property string themeLabel: "Source heading"
+                        Icon { name: "source"; ink: "textDim"; size: Theme.sp(14); anchors.verticalCenter: parent.verticalCenter }
+                        InkText {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: secCol.sourceName
+                            ink: "textDim"
+                            font { pixelSize: Theme.fs(12); weight: Theme.weightMedium; family: Theme.fontFamily }
+                        }
+                    }
+                    Row {
+                        objectName: "offer-" + secCol.owner
+                        visible: secCol.layout === "offer"
+                        height: visible ? Theme.btnH : 0
+                        spacing: Theme.gap(10)
+                        readonly property string themeScope: "channel.offer"
+                        readonly property string themeLabel: "Same artist?"
+                        InkText {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "Same artist?"
+                            ink: "text"
+                            font { pixelSize: Theme.fs(12); weight: Theme.weightMedium; family: Theme.fontFamily }
+                        }
+                        InkText {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: secCol.offer
+                            ink: "textDim"
+                            font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
+                        }
+                        PushButton {
+                            objectName: "offerLink-" + secCol.owner
+                            anchors.verticalCenter: parent.verticalCenter
+                            label: "Link"
+                            onClicked: view.answerOffer(secCol.owner, true)
+                        }
+                        PushButton {
+                            objectName: "offerApart-" + secCol.owner
+                            anchors.verticalCenter: parent.verticalCenter
+                            label: "Not the same"
+                            onClicked: view.answerOffer(secCol.owner, false)
+                        }
+                    }
+                    Row {
+                        objectName: "sourceError-" + secCol.key
+                        visible: secCol.failed
+                        height: visible ? Theme.btnH : 0
+                        spacing: Theme.gap(10)
+                        InkText {
+                            anchors.verticalCenter: parent.verticalCenter
+                            readonly property string themeScope: "channel.error"
+                            text: secCol.error
+                            ink: "textDim"
+                            font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
+                        }
+                        PushButton {
+                            objectName: "retry-" + secCol.key
+                            readonly property string themeScope: "channel.retry"
+                            anchors.verticalCenter: parent.verticalCenter
+                            label: "Retry"
+                            onClicked: view.retrySource(secCol.owner)
+                        }
+                    }
                     Item {
+                        visible: !secCol.failed && secCol.layout !== "offer"
                         width: parent.width
-                        height: Theme.sp(24)
-                        // `headingRule`: a rule under the heading, inside its height
+                        height: visible ? Theme.sp(24) : 0
                         Rule { role: "divider";
                             visible: Theme.headingRule > 0
                             anchors.bottom: parent.bottom
@@ -583,7 +769,7 @@ HostedView {
                             objectName: "more-" + secCol.key
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
-                            visible: secCol.hasMore && !secCol.loading
+                            visible: secCol.hasMore && secCol.overflow && !secCol.loading
                             text: visible ? "More" : ""
                             ink: Theme.linkButtons ? "link" : moreMa.containsMouse ? "text" : "textDim"
                             font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
@@ -592,8 +778,6 @@ HostedView {
                         }
                     }
 
-                    // songs and episodes: numbered rows across the page, two
-                    // columns of them once the page is wide and there are enough
                     Grid {
                         id: rowGrid
                         objectName: "rows-" + secCol.key
@@ -622,6 +806,7 @@ HostedView {
                                 compact: secCol.compact
                                 title: model.title
                                 thumbnail: model.thumbnail
+                                artSource: GridUi.srcOf(model)
                                 square: secCol.key === "topSongs" || (!!item && item.type !== "track")
                                 artists: item && item.artists ? item.artists : []
                                 byline: item ? (item.byline || item.sub || "") : ""
@@ -635,13 +820,13 @@ HostedView {
                                 canQueue: !!item && item.type === "track" && !item.live
                                 onActivated: view.activate(sRow.item, secCol.items)
                                 onMenu: (sx, sy) => view.menuFor(sRow.item, sx, sy)
-                                onQueue: if (sRow.item) Player.addToQueue([sRow.item.track])
+                                onQueue: if (sRow.item) Player.addToQueue([Names.playerTrack(sRow.item.track)])
                                 onOpenArtist: (r) => view.open(r, true)
+                                onPressed_: (down) => view.rowPress(sRow.videoId, down)
                             }
                         }
                     }
 
-                    // everything else: the grid's tiles, a row of them
                     Flow {
                         visible: !secCol.asRows && !secCol.people
                         width: parent.width
@@ -665,9 +850,11 @@ HostedView {
                                     title_: cell.model.title
                                     meta_: cell.model.cardSub || ""
                                     art: cell.model.thumbnail || ""
+                                    artSource: GridUi.srcOf(cell.model)
                                     duration: cell.model.duration || 0
                                     loading: cell.model.placeholder === true
                                     tipTitle: true
+                                    onPressed_: (down) => view.rowPress(cell.item && cell.item.track ? cell.item.track.id : "", down)
                                     onClicked_: view.activate(cell.item, secCol.items)
                                     onMenu: (sx, sy) => view.menuFor(cell.item, sx, sy)
                                 }
@@ -675,7 +862,6 @@ HostedView {
                         }
                     }
 
-                    // Fans might also like: round avatars
                     Flow {
                         visible: secCol.people
                         width: parent.width
@@ -689,7 +875,6 @@ HostedView {
                                 readonly property var item: pcell.model.placeholder ? null : secCol.items[index]
                                 width: view.cellW
                                 height: pAv.height + pName.height + pSub.height + Theme.gap(24)
-                                // hover and focus ring the circle, as a round control's face would; no card behind it
                                 activeFocusOnTab: !!item
                                 Keys.onReturnPressed: view.activate(pcell.item, secCol.items)
                                 Keys.onSpacePressed: view.activate(pcell.item, secCol.items)
@@ -765,7 +950,6 @@ HostedView {
             }
         }
     }
-    // in the grid: the scrollbar's column ruled off from the page
     Rectangle {
         visible: view.ruled && flick.visible
         x: parent.width - Theme.mainScrollGutter - view.rule
@@ -775,12 +959,10 @@ HostedView {
     }
     MScrollBar { readonly property string themeScope: "channel.pageScrollbar"; readonly property string themeLabel: "Page scrollbar"; id: flickBar; scroller: flick; mainWindow: true }
 
-    // ---------- Discography: the whole discography as one list ----------
     ChannelDiscography {
         id: disco
         objectName: "channelDiscography"
         anchors.top: topBar.bottom
-        // in the grid it runs from rule to frame and keeps the page inset inside (ChannelDiscography.inset)
         anchors.topMargin: view.ruled ? 0 : Theme.pageHeaderAir
         anchors.left: parent.left
         anchors.right: parent.right
@@ -796,7 +978,6 @@ HostedView {
         onOpenPlaylist: (pid, title, album) => view.openPlaylist(pid, title, album)
     }
 
-    // the one header, in whichever mode is shown
     ChannelHeader {
         id: head
         parent: view.discoShown && disco.headSlot ? disco.headSlot : pageSlot
@@ -817,7 +998,6 @@ HostedView {
         onMore: (sx, sy) => { if (view.creator) view.linkMenu(view.creator, sx, sy) }
     }
 
-    // ---------- a More: the whole list ----------
     GridView {
         id: grid
         objectName: "channelList"
@@ -832,7 +1012,6 @@ HostedView {
         cellWidth: view.cellW
         cellHeight: GridUi.cellHFor(cellWidth)
         visible: view.mode === "list" && view.layout === "grid"
-        // the layout's other view holds no delegates: it would build and keep a screenful unseen
         model: view.layout === "grid" ? listModel : null
         clip: true
         reuseItems: true
@@ -859,16 +1038,17 @@ HostedView {
                 title_: lcell.model.title
                 meta_: lcell.model.cardSub || ""
                 art: lcell.model.thumbnail || ""
+                artSource: GridUi.srcOf(lcell.model)
                 duration: lcell.model.duration || 0
                 loading: lcell.model.placeholder === true
                 tipTitle: true
+                onPressed_: (down) => view.rowPress(lcell.item && lcell.item.track ? lcell.item.track.id : "", down)
                 onClicked_: view.activate(lcell.item, view.listItems)
                 onMenu: (sx, sy) => view.menuFor(lcell.item, sx, sy)
             }
         }
     }
     MScrollBar { readonly property string themeScope: "channel.listScrollbar"; readonly property string themeLabel: "List scrollbar"; id: gridBar; scroller: grid; mainWindow: true }
-    // the same list as rows, in list and compact
     ListView {
         id: moreList
         objectName: "channelListRows"
@@ -901,6 +1081,7 @@ HostedView {
             compact: view.layout === "compact"
             title: model.title
             thumbnail: model.thumbnail
+            artSource: GridUi.srcOf(model)
             square: !!item && item.type !== "track"
             artists: item && item.artists ? item.artists : []
             byline: item ? (item.byline || item.sub || "") : ""
@@ -913,8 +1094,9 @@ HostedView {
             canQueue: !!item && item.type === "track" && !item.live
             onActivated: view.activate(mrow.item, view.listItems)
             onMenu: (sx, sy) => view.menuFor(mrow.item, sx, sy)
-            onQueue: if (mrow.item) Player.addToQueue([mrow.item.track])
+            onQueue: if (mrow.item) Player.addToQueue([Names.playerTrack(mrow.item.track)])
             onOpenArtist: (r) => view.open(r, true)
+            onPressed_: (down) => view.rowPress(mrow.videoId, down)
         }
     }
     MScrollBar { readonly property string themeScope: "channel.rowsScrollbar"; readonly property string themeLabel: "Rows scrollbar"; id: moreBar; scroller: moreList; mainWindow: true }

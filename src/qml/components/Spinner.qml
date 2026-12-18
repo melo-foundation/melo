@@ -1,8 +1,6 @@
 import QtQuick
 import ".."
 
-// Indeterminate progress: a three-quarter arc turning on the spot. The canvas
-// paints once — the spin is a transform, not a repaint.
 Item {
     id: root
     property bool running: true
@@ -36,7 +34,6 @@ Item {
             from: 0; to: 360; duration: 900; loops: Animation.Infinite
         }
     }
-    // Theme.spinner "text": a typed | / - \ stepping a quarter turn every 150 ms
     Loader {
         active: Theme.textSpinner
         anchors.centerIn: parent

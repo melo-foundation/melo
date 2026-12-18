@@ -2,10 +2,6 @@ import QtQuick
 import QtTest
 import "../../src/qml"
 
-// The player bar's controls sit as far from the window's sides in the mini player
-// as in the full window at the same width, whatever the corner radius: a switch
-// moves nothing sideways.
-// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -import tests/qml/stubs -input tests/qml/tst_barinset.qml
 // ctest: melo stubs
 Item {
     width: 200; height: 100
@@ -53,8 +49,6 @@ Item {
             for (const c of it.children) shapes(c, out)
             return out
         }
-        // the window's shape cuts each end of the bar by its bottom corners: the same
-        // corners on both windows, or the controls move sideways on a switch
         function test_the_bar_keeps_its_insets_across_a_switch(d) {
             Theme.ts.windowRadius = d.r
             if (d.b !== undefined) Theme.ts.windowRadiusBottom = d.b
